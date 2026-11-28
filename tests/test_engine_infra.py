@@ -149,8 +149,13 @@ class MultiPVEngine(FakeEngine):
         moves = list(root_moves or board.legal_moves)
         ranked = sorted(moves, key=lambda m: (-self._after(board, m).pov(side).score(mate_score=10000), m.uci()))
         d = self.depth_reached if self.depth_reached is not None else (limit.depth or 0)
-        infos = [{"score": self._after(board, m), "pv": [m, next(iter((lambda b: (b.push(m), b)[1])(board.copy()).legal_moves))],
-                  "depth": d, "multipv": i + 1} for i, m in enumerate(ranked[: (multipv or 1)])]
+        def pv(m):
+            nb = board.copy()
+            nb.push(m)
+            follow = next(iter(nb.legal_moves), None)       # nach Matt gibt es keinen Folgezug
+            return [m] + ([follow] if follow else [])
+        infos = [{"score": self._after(board, m), "pv": pv(m), "depth": d, "multipv": i + 1}
+                 for i, m in enumerate(ranked[: (multipv or 1)])]
         return infos if multipv and multipv > 1 else infos[0]
 
 
