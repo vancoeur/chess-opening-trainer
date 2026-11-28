@@ -250,3 +250,48 @@ def summary_counts(issues: list[PgnIssue]) -> tuple[int, int]:
     """(nicht übernommene Kapitel/Dateien, abgeschnittene Varianten)."""
     skipped = sum(1 for i in issues if i.skipped)
     return skipped, len(issues) - skipped
+
+
+# --- Strenger Validierungsmodus: Freigabe zur Theorieanalyse -----------------
+# Eine Theorieanalyse (späterer Modus) darf nur auf Dateien laufen, die
+# nachweislich VOLLSTÄNDIG eingelesen wurden — sonst würde sie ein verkürztes
+# Repertoire als »geprüft« ausweisen.
+FILE_LEVEL_KINDS = {UNREADABLE_FILE, MISSING_SOURCE}
+
+
+@dataclass(frozen=True)
+class TheoryRelease:
+    file: str
+    released: bool
+    issues: tuple = ()          # die PgnIssues, die eine Freigabe verhindern
+
+
+def theory_release(issues: list[PgnIssue], files, strict: bool = True) -> list[TheoryRelease]:
+    """Freigabe-Status je Datei.
+
+    ``strict=True`` (Standard): JEDES Protokoll-Problem einer Datei sperrt sie —
+    abgeschnittene Varianten, ausgelassene leere/ungültige Kapitel, Lesefehler.
+    ``strict=False``: nur Probleme der ganzen Datei (nicht lesbar, nicht gefunden)
+    sperren; verkürzte oder ausgelassene Kapitel werden toleriert.
+    Dateien aus ``issues``, die in ``files`` fehlen (z. B. verschwundene
+    Quellen), werden mitbewertet."""
+    names = [str(f) for f in files]
+    for i in issues:
+        if i.file and i.file not in names:
+            names.append(i.file)
+    out = []
+    for name in names:
+        mine = [i for i in issues if i.file == name]
+        blocking = tuple(i for i in mine if strict or i.kind in FILE_LEVEL_KINDS)
+        out.append(TheoryRelease(file=name, released=not blocking, issues=blocking))
+    # Probleme ohne Dateizuordnung (z. B. Abgleich ganz fehlgeschlagen) sperren immer.
+    orphan = tuple(i for i in issues if not i.file)
+    if orphan:
+        out.append(TheoryRelease(file="", released=False, issues=orphan))
+    return out
+
+
+def theory_analysis_allowed(issues: list[PgnIssue], files, strict: bool = True) -> bool:
+    """True nur, wenn es mindestens eine Datei gibt und ALLE freigegeben sind."""
+    status = theory_release(issues, files, strict)
+    return bool(status) and all(s.released for s in status)

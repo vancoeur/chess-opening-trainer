@@ -644,6 +644,11 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu.addSeparator()
         log_act = file_menu.addAction(t("PGN-Fehlerprotokoll …", "PGN error log …"))
         log_act.triggered.connect(self._show_pgn_protocol)
+        self.strict_pgn_act = file_menu.addAction(t("Strenge PGN-Prüfung (Theorie-Freigabe)",
+                                                    "Strict PGN validation (theory release)"))
+        self.strict_pgn_act.setCheckable(True)
+        self.strict_pgn_act.setChecked(self._strict_pgn())
+        self.strict_pgn_act.toggled.connect(self._set_strict_pgn)
 
         # (Das frühere »Gehe zu«-Menü ist entfallen — die feste Seitenleiste links
         #  übernimmt die Navigation. Die gewohnten Tastenkürzel bleiben über
@@ -2993,6 +2998,47 @@ class MainWindow(QtWidgets.QMainWindow):
                            f"{cut} variation(s) cut off at a faulty move"))
         return ", ".join(parts)
 
+    def _strict_pgn(self) -> bool:
+        """Strenger PGN-Validierungsmodus (Standard: an). Nur gelesen — geschrieben
+        wird erst, wenn Achim den Schalter umlegt."""
+        return self._eval_settings.value("strict_pgn_validation", True, type=bool)
+
+    def _set_strict_pgn(self, on: bool) -> None:
+        self._eval_settings.setValue("strict_pgn_validation", bool(on))
+
+    def _pgn_source_files(self) -> list:
+        from opening_trainer.tree_sync import pgn_files_of_source
+        names: list = []
+        for src in self._effective_sources():
+            for f in pgn_files_of_source(src):
+                if f.name not in names:
+                    names.append(f.name)
+        return names
+
+    def _theory_release(self):
+        """Freigabe zur Theorieanalyse für die aktuell geladenen Quellen:
+        (erlaubt?, Status je Datei). Grundlage für den späteren Theorie-Modus."""
+        from opening_trainer import pgn_errors
+        files = self._pgn_source_files()
+        strict = self._strict_pgn()
+        status = pgn_errors.theory_release(self._pgn_issues, files, strict)
+        return pgn_errors.theory_analysis_allowed(self._pgn_issues, files, strict), status
+
+    def _theory_release_text(self) -> str:
+        allowed, status = self._theory_release()
+        mode = t("strenger Modus", "strict mode") if self._strict_pgn() else t("toleranter Modus", "lenient mode")
+        if allowed:
+            return t(f"Freigabe zur Theorieanalyse ({mode}): ✓ erteilt — alle Dateien vollständig eingelesen.",
+                     f"Theory-analysis release ({mode}): ✓ granted — all files read completely.")
+        if not status:
+            return t(f"Freigabe zur Theorieanalyse ({mode}): ✗ gesperrt — keine PGN-Datei geladen.",
+                     f"Theory-analysis release ({mode}): ✗ blocked — no PGN file loaded.")
+        blocked = [s.file or t("(Abgleich)", "(sync)") for s in status if not s.released]
+        return t(f"Freigabe zur Theorieanalyse ({mode}): ✗ gesperrt — {len(blocked)} von {len(status)} "
+                 f"Datei(en) mit Importfehlern: " + ", ".join(blocked),
+                 f"Theory-analysis release ({mode}): ✗ blocked — {len(blocked)} of {len(status)} "
+                 f"file(s) with import errors: " + ", ".join(blocked))
+
     def _show_pgn_protocol(self) -> None:
         """Zeigt das PGN-Fehlerprotokoll (eine Zeile je Problem) in einem Fenster."""
         from opening_trainer import pgn_errors
@@ -3007,6 +3053,10 @@ class MainWindow(QtWidgets.QMainWindow):
               "No problems — all loaded PGN files were imported completely."))
         head.setWordWrap(True)
         lay.addWidget(head)
+        release = QtWidgets.QLabel(self._theory_release_text())
+        release.setWordWrap(True)
+        lay.addWidget(release)
+        self._pgn_release_text = release.text()          # für Tests erreichbar
         box = QtWidgets.QPlainTextEdit()
         box.setReadOnly(True)
         en = i18n.language() != "de"

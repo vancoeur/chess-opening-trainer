@@ -49,6 +49,13 @@ def data_dir() -> Path:
     Programm). Verpackt: ein plattformüblicher, beschreibbarer Ordner im
     Benutzerverzeichnis.
     """
+    override = os.environ.get("OPENING_TRAINER_DATA_DIR")
+    if override:
+        # Nur für Prüfläufe der gebauten App mit einem Wegwerf-Datenordner —
+        # so bleiben die echten Nutzerdaten unberührt.
+        p = Path(override)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
     if not _frozen():
         return Path("data")
 

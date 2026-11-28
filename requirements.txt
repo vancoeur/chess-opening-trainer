@@ -1,6 +1,10 @@
 # Laufzeit-Abhängigkeiten (Opening Trainer, Qt-Oberfläche)
 PySide6>=6.5
-chess>=1.11        # python-chess (GPL-3.0+) — Import-Name: "chess"
+chess==1.11.2      # python-chess (GPL-3.0+) — Import-Name: "chess"
+                   # FIXIERT: opening_trainer/pgn_errors.py umgeht einen Fehler in der
+                   # Fehler-Erholung des PGN-Lesers dieser Version. Vor einem Update
+                   # tests/test_pgn_strict_and_pin.py + tests/test_qa_pgn_engine.py prüfen
+                   # (der Versions-Test schlägt bewusst an) — siehe docs/ABHAENGIGKEITEN.md.
 
 # Stockfish ist KEIN pip-Paket: die App liefert es als Binary mit
 # (assets/engine/stockfish) oder findet eine System-Installation
