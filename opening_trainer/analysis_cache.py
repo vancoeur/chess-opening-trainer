@@ -7,11 +7,12 @@ rechnen. Hier wird jedes Ergebnis EINMAL abgelegt und wiederverwendet; als Datei
 Datenordner gespeichert, setzt eine abgebrochene Prüfung beim nächsten Lauf dort
 fort, wo sie aufgehört hat.
 
-Schlüssel = Engine-Name + Suchtiefe + Stellung (EPD, also ohne Zugzähler). Ein
-anderes Stockfish oder eine andere Tiefe ergibt einen anderen Schlüssel; alte
-Einträge werden dann einfach nicht mehr benutzt. Werte immer aus Sicht der Seite,
-die in der Stellung am Zug ist: ``cp`` in Centibauern, ``mate`` = Matt in N
-(positiv: die ziehende Seite setzt matt, negativ: sie wird matt gesetzt).
+Schlüssel (Format 2) = Engine-Fingerabdruck (Name, Binärdatei, neuronales Netz,
+ergebnisrelevante UCI-Optionen, MultiPV — ``engine_analysis.engine_fingerprint``)
++ Suchtiefe + Stellungsschlüssel (EPD + 50-Züge-Zähler,
+``engine_analysis.position_key``). Analysiert wird die reine Stellung ohne
+Zugverlauf, daher spielt der Weg dorthin keine Rolle. Bewertungen werden in
+Weiß-Sicht gespeichert (``engine_eval.Evaluation.to_dict``).
 """
 from __future__ import annotations
 
@@ -21,43 +22,47 @@ from pathlib import Path
 from opening_trainer.atomic_io import atomic_write_text
 
 MAX_ENTRIES = 50_000        # Deckel, damit die Datei nicht unbegrenzt wächst
+FORMAT_VERSION = 2          # v1-Einträge (Schlüssel ohne 50-Züge-Zähler/Netz/Optionen) gelten nicht mehr
 _SEP = "|"
 
 
-def _key(engine_name: str, depth: int, epd: str) -> str:
-    return f"{engine_name}{_SEP}{int(depth)}{_SEP}{epd}"
+def _key(engine_id: str, depth: int, pos_key: str) -> str:
+    return f"{engine_id}{_SEP}{int(depth)}{_SEP}{pos_key}"
 
 
 def _clean_eval(raw) -> dict | None:
-    """Ein gespeicherter Wert {cp, mate} — oder None, wenn er unbrauchbar ist."""
+    """Gespeicherte Bewertung (Weiß-Sicht): {"cp": n} oder {"mate": n, "winning": b}."""
     if not isinstance(raw, dict):
         return None
     try:
-        cp = int(raw.get("cp", 0))
-        mate = raw.get("mate")
-        mate = int(mate) if mate is not None else None
-    except (TypeError, ValueError):
+        if "mate" in raw:
+            return {"mate": int(raw["mate"]), "winning": bool(raw.get("winning", False))}
+        return {"cp": int(raw["cp"])}
+    except (KeyError, TypeError, ValueError):
         return None
-    return {"cp": cp, "mate": mate}
 
 
 class AnalysisCache:
+    """Nur VOLLSTÄNDIGE Analysen gehören hier hinein (Aufrufer prüft das vor
+    ``put_*``). Schlüssel = Engine-Fingerabdruck (Name, Binärdatei, Netz,
+    Optionen, MultiPV) + Suchtiefe + Stellungsschlüssel (EPD + 50-Züge-Zähler)."""
+
     def __init__(self) -> None:
         self.entries: dict[str, dict] = {}
         self.hits = 0               # wie oft ein Ergebnis wiederverwendet wurde (für die Anzeige)
 
     # --- Zugriff ---------------------------------------------------------
-    def best(self, engine_name: str, depth: int, epd: str) -> tuple[str, dict] | None:
-        """(bester Zug als UCI, Bewertung) — oder None, wenn noch nicht berechnet."""
-        entry = self.entries.get(_key(engine_name, depth, epd))
-        if not entry or "best" not in entry:
+    def best(self, engine_id: str, depth: int, pos_key: str) -> tuple[str, dict] | None:
+        """(bester Zug als UCI, Bewertung Weiß-Sicht als dict) — oder None."""
+        entry = self.entries.get(_key(engine_id, depth, pos_key))
+        if not entry or "best" not in entry or "eval" not in entry:
             return None
         self.hits += 1
-        return entry["best"], {"cp": entry["cp"], "mate": entry.get("mate")}
+        return entry["best"], dict(entry["eval"])
 
-    def move(self, engine_name: str, depth: int, epd: str, move_uci: str) -> dict | None:
-        """Bewertung nach genau diesem Zug — oder None."""
-        entry = self.entries.get(_key(engine_name, depth, epd))
+    def move(self, engine_id: str, depth: int, pos_key: str, move_uci: str) -> dict | None:
+        """Bewertung (Weiß-Sicht) nach genau diesem Zug — oder None."""
+        entry = self.entries.get(_key(engine_id, depth, pos_key))
         if not entry:
             return None
         val = entry.get("moves", {}).get(move_uci)
@@ -66,16 +71,14 @@ class AnalysisCache:
         self.hits += 1
         return dict(val)
 
-    def put_best(self, engine_name: str, depth: int, epd: str, best_uci: str,
-                 cp: int, mate: int | None) -> None:
-        entry = self.entries.setdefault(_key(engine_name, depth, epd), {})
-        entry.update({"best": best_uci, "cp": int(cp), "mate": mate})
+    def put_best(self, engine_id: str, depth: int, pos_key: str, best_uci: str, ev: dict) -> None:
+        entry = self.entries.setdefault(_key(engine_id, depth, pos_key), {})
+        entry.update({"best": best_uci, "eval": dict(ev)})
         self._trim()
 
-    def put_move(self, engine_name: str, depth: int, epd: str, move_uci: str,
-                 cp: int, mate: int | None) -> None:
-        entry = self.entries.setdefault(_key(engine_name, depth, epd), {})
-        entry.setdefault("moves", {})[move_uci] = {"cp": int(cp), "mate": mate}
+    def put_move(self, engine_id: str, depth: int, pos_key: str, move_uci: str, ev: dict) -> None:
+        entry = self.entries.setdefault(_key(engine_id, depth, pos_key), {})
+        entry.setdefault("moves", {})[move_uci] = dict(ev)
         self._trim()
 
     def _trim(self) -> None:
@@ -86,26 +89,27 @@ class AnalysisCache:
 
     # --- Speichern / Laden -----------------------------------------------
     def to_dict(self) -> dict:
-        return {"version": 1, "entries": self.entries}
+        return {"version": FORMAT_VERSION, "entries": self.entries}
 
     @classmethod
     def from_dict(cls, data) -> "AnalysisCache":
         cache = cls()
-        entries = data.get("entries") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or data.get("version") != FORMAT_VERSION:
+            return cache                      # altes/fremdes Format: neu rechnen statt falsch wiederverwenden
+        entries = data.get("entries")
         if not isinstance(entries, dict):
             return cache
         for key, raw in entries.items():
             if not isinstance(key, str) or not isinstance(raw, dict):
                 continue
             entry: dict = {}
-            if isinstance(raw.get("best"), str):
-                ev = _clean_eval(raw)
-                if ev is not None:
-                    entry.update({"best": raw["best"], **ev})
+            ev = _clean_eval(raw.get("eval"))
+            if isinstance(raw.get("best"), str) and ev is not None:
+                entry.update({"best": raw["best"], "eval": ev})
             moves = raw.get("moves")
             if isinstance(moves, dict):
-                clean = {m: ev for m, v in moves.items()
-                         if isinstance(m, str) and (ev := _clean_eval(v)) is not None}
+                clean = {m: e for m, v in moves.items()
+                         if isinstance(m, str) and (e := _clean_eval(v)) is not None}
                 if clean:
                     entry["moves"] = clean
             if entry:
@@ -115,8 +119,8 @@ class AnalysisCache:
 
     @classmethod
     def load(cls, path: str | Path) -> "AnalysisCache":
-        """Ein kaputter oder fehlender Zwischenspeicher ist kein Problem: dann wird
-        eben neu gerechnet (leerer Speicher statt Absturz)."""
+        """Ein kaputter, alter oder fehlender Zwischenspeicher ist kein Problem:
+        dann wird eben neu gerechnet (leerer Speicher statt Absturz)."""
         p = Path(path)
         if not p.exists():
             return cls()

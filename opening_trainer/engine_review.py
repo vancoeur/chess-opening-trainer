@@ -31,8 +31,8 @@ class MoveIssue:
     move_number: int    # menschliche Zugnummer (1, 2, 3 …)
     san: str            # gespielter Zug
     best_san: str       # was Stockfish bevorzugt
-    loss_cp: int        # um so viele Centibauern schlechter als der beste Zug
-    eval_after_cp: int  # Bewertung nach dem gespielten Zug (aus seiner Sicht)
+    loss_cp: int | None        # Centibauern schlechter als der beste Zug (None, wenn Matt im Spiel ist)
+    eval_after_cp: int | None  # Bewertung nach dem gespielten Zug, aus seiner Sicht (None bei Matt)
     severity: str       # "patzer" | "ungenau"
     # Matt gesondert (statt nur als Ersatzzahl ±10000): Matt in N aus Sicht des
     # Ziehenden — positiv = er setzt matt, negativ = er wird matt gesetzt.

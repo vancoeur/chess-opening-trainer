@@ -36,13 +36,26 @@ def _ensure_executable(path: Path) -> None:
         pass
 
 
+_custom_stockfish: Path | None = None
+
+
+def set_custom_stockfish(path: str | Path | None) -> None:
+    """Vom Nutzer eingestellter Stockfish-Pfad (Engine-Einstellungen); ``None`` =
+    mitgelieferte Engine. Gilt für alle Engine-Funktionen der App."""
+    global _custom_stockfish
+    _custom_stockfish = Path(path) if path else None
+
+
 def find_stockfish() -> Path | None:
     """Sucht die Stockfish-Programmdatei.
 
-    Zuerst die mit der App ausgelieferte Datei (damit es auch ohne Homebrew
-    läuft), dann eine System-Installation. Gibt ``None`` zurück, wenn keine
-    gefunden wird.
+    Zuerst ein in den Engine-Einstellungen gewählter Pfad (falls die Datei
+    existiert), dann die mit der App ausgelieferte Datei (damit es auch ohne
+    Homebrew läuft), dann eine System-Installation. Gibt ``None`` zurück, wenn
+    keine gefunden wird.
     """
+    if _custom_stockfish is not None and _custom_stockfish.is_file():
+        return _custom_stockfish
     bundled = bundled_stockfish()
     if bundled is not None:
         _ensure_executable(bundled)
@@ -105,16 +118,11 @@ def judge_user_move(
 
 
 def engine_name(engine) -> str:
-    """Name der laufenden Engine (z. B. »Stockfish 18«) — Teil des Cache-Schlüssels."""
+    """Name der laufenden Engine (z. B. »Stockfish 18«)."""
     try:
         return str(engine.id.get("name") or "stockfish")
     except AttributeError:
         return "stockfish"
-
-
-def _ev(score: chess.engine.PovScore, side: chess.Color) -> dict:
-    pov = score.pov(side)
-    return {"cp": pov.score(mate_score=_MATE_CP), "mate": pov.mate()}
 
 
 def review_line(
@@ -124,21 +132,26 @@ def review_line(
     limit: chess.engine.Limit,
     start_fen: str | None = None,
     cache=None,
+    engine_key: str | None = None,
 ) -> list[MoveIssue]:
     """Prüft EINE Linie und meldet verdächtige Züge *der eigenen Seite*.
 
     Für jeden Halbzug, in dem ``side`` am Zug ist, vergleicht die Funktion den
-    gespielten Zug mit Stockfishs Lieblingszug. Reicht der Unterschied an
-    ``classify_loss`` als Patzer/Ungenauigkeit durch, landet er in der Liste.
-    Matt wird gesondert geprüft (``mate_issue``): ein verpasstes erzwungenes Matt
-    ist ein Patzer, auch wenn die Stellung danach noch gewonnen aussieht.
-    ``start_fen`` = Startstellung der Linie (eigener PGN-FEN-Kopf), sonst normal.
-    ``cache`` (``AnalysisCache``, optional): schon berechnete Stellungen werden
-    wiederverwendet statt neu gerechnet — nur bei fester Suchtiefe.
+    gespielten Zug mit Stockfishs Lieblingszug (``engine_eval.judge``):
+    Centibauern-Verlust aus Sicht des Ziehenden, Matt als eigener Fall
+    (verpasstes Matt, Zug ins Matt) — ohne künstliche Verluste aus Matt-Werten.
+    Analysiert wird die reine Stellung (ohne Zugverlauf).
+    ``cache`` (``AnalysisCache``, optional): nur VOLLSTÄNDIGE Ergebnisse werden
+    abgelegt und wiederverwendet — nur bei fester Suchtiefe ohne Zeitlimit.
+    ``engine_key``: Engine-Fingerabdruck (sonst aus der Engine selbst ermittelt).
     """
+    from opening_trainer.engine_analysis import (engine_fingerprint, position_key,
+                                                 position_only, _info_complete)
+    from opening_trainer.engine_eval import Evaluation, judge
+
     use_cache = (cache is not None and limit.depth is not None and limit.time is None
                  and limit.nodes is None and limit.mate is None)
-    name = engine_name(engine) if use_cache else ""
+    eid = (engine_key or engine_fingerprint(engine)) if use_cache else ""
     depth = limit.depth or 0
     issues: list[MoveIssue] = []
     board = chess.Board(start_fen) if start_fen else chess.Board()
@@ -150,48 +163,46 @@ def review_line(
         if move not in board.legal_moves:
             break  # defekte Linie — nicht weiter prüfen
         if board.turn == side:
-            epd = board.epd()
+            pos = position_only(board)               # ohne Zugverlauf -> wegunabhängig
+            pkey = position_key(board)
             best_move = best_ev = None
-            hit = cache.best(name, depth, epd) if use_cache else None
+            hit = cache.best(eid, depth, pkey) if use_cache else None
             if hit is not None:
                 cand = chess.Move.from_uci(hit[0])
                 if cand in board.legal_moves:
-                    best_move, best_ev = cand, hit[1]
+                    best_move, best_ev = cand, Evaluation.from_dict(hit[1])
             if best_move is None:
-                info = engine.analyse(board, limit)
+                info = engine.analyse(pos, limit)
                 pv = info.get("pv") or []
-                if not pv:                      # Engine liefert keinen Zug -> Stellung überspringen
+                if not pv or "score" not in info:    # Engine liefert keinen Zug -> überspringen
                     board.push(move)
                     continue
-                best_move, best_ev = pv[0], _ev(info["score"], side)
-                if use_cache:
-                    cache.put_best(name, depth, epd, best_move.uci(), best_ev["cp"], best_ev["mate"])
+                best_move, best_ev = pv[0], Evaluation.from_pov(info["score"])
+                if use_cache and _info_complete(info, limit.depth):
+                    cache.put_best(eid, depth, pkey, best_move.uci(), best_ev.to_dict())
             if move == best_move:
-                played_ev = best_ev             # gleicher Zug -> keine zweite Rechnung nötig
+                played_ev = best_ev                  # gleicher Zug -> keine zweite Rechnung nötig
             else:
-                played_ev = cache.move(name, depth, epd, move.uci()) if use_cache else None
+                got = cache.move(eid, depth, pkey, move.uci()) if use_cache else None
+                played_ev = Evaluation.from_dict(got) if got is not None else None
                 if played_ev is None:
-                    info = engine.analyse(board, limit, root_moves=[move])
-                    played_ev = _ev(info["score"], side)
-                    if use_cache:
-                        cache.put_move(name, depth, epd, move.uci(), played_ev["cp"], played_ev["mate"])
-            loss = best_ev["cp"] - played_ev["cp"]
-            severity = None
-            if move != best_move:
-                severity = ("patzer" if mate_issue(best_ev["mate"], played_ev["mate"])
-                            else classify_loss(loss, played_ev["cp"]))
-            if severity:
+                    info = engine.analyse(pos, limit, root_moves=[move])
+                    played_ev = Evaluation.from_pov(info["score"])
+                    if use_cache and _info_complete({**info, "pv": info.get("pv") or [move]}, limit.depth):
+                        cache.put_move(eid, depth, pkey, move.uci(), played_ev.to_dict())
+            verdict = judge(best_ev, played_ev, side, same_move=(move == best_move))
+            if verdict.severity:
                 issues.append(
                     MoveIssue(
                         ply=ply,
                         move_number=board.fullmove_number,
                         san=board.san(move),
                         best_san=board.san(best_move),
-                        loss_cp=loss,
-                        eval_after_cp=played_ev["cp"],
-                        severity=severity,
-                        best_mate=best_ev["mate"],
-                        eval_after_mate=played_ev["mate"],
+                        loss_cp=verdict.loss_cp,
+                        eval_after_cp=played_ev.cp_for(side),
+                        severity=verdict.severity,
+                        best_mate=verdict.best_mate,
+                        eval_after_mate=verdict.played_mate,
                     )
                 )
         board.push(move)

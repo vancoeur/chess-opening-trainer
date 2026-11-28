@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+import os
 import random
 
 import json
@@ -288,6 +289,8 @@ class _TuvWorker(QtCore.QObject):
                 except OSError:
                     pass                      # Zwischenspeicher ist nur Beschleunigung
 
+        from opening_trainer.engine_analysis import engine_fingerprint
+        engine_key = engine_fingerprint(engine, str(sf))
         limit = chess.engine.Limit(depth=12)
         results: list = []
         total = len(self._jobs)
@@ -301,7 +304,7 @@ class _TuvWorker(QtCore.QObject):
                 self.progress.emit(i, total, line.name)
                 issues = review_line(engine, line.moves_uci, side, limit,
                                      start_fen=getattr(getattr(line, "tree", None), "start_fen", None),
-                                     cache=cache)
+                                     cache=cache, engine_key=engine_key)
                 checked += 1
                 self.checked = checked
                 if issues:
@@ -446,8 +449,10 @@ class _GameAnalysisWorker(QtCore.QObject):
         from opening_trainer.analysis_cache import AnalysisCache
         cache = AnalysisCache.load(self._cache_path) if self._cache_path else None
         try:
+            from opening_trainer.engine_analysis import engine_fingerprint
             issues = review_line(engine, self._moves, self._side, chess.engine.Limit(depth=12),
-                                 start_fen=self._start_fen, cache=cache)
+                                 start_fen=self._start_fen, cache=cache,
+                                 engine_key=engine_fingerprint(engine, str(sf)))
             self.done.emit(issues)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
@@ -503,6 +508,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.analysis_cache_path = data / "analysis_cache.json"   # Stockfish-Zwischenspeicher je Stellung
         self.pgn_log_path = data / "pgn_fehlerprotokoll.txt"        # was beim Einlesen nicht übernommen wurde
         self._pgn_issues: list = []
+        # Engine-Einstellungen (Pfad + Analyseprofile). Neue, eigene Datei; Training
+        # und Sparring benutzen die Profile NICHT.
+        from opening_trainer.engine_config import EngineSettings
+        from qt_app.engine import set_custom_stockfish
+        self.engine_settings_path = data / "engine_settings.json"
+        self.engine_settings = EngineSettings.load(self.engine_settings_path)
+        set_custom_stockfish(self.engine_settings.stockfish_path)
         try:
             run_migration(data, legacy_lines)
         except Exception:  # noqa: BLE001 — die Migration darf den Start nie verhindern
@@ -644,6 +656,8 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu.addSeparator()
         log_act = file_menu.addAction(t("PGN-Fehlerprotokoll …", "PGN error log …"))
         log_act.triggered.connect(self._show_pgn_protocol)
+        eng_act = file_menu.addAction(t("Engine-Einstellungen …", "Engine settings …"))
+        eng_act.triggered.connect(self._show_engine_settings)
         self.strict_pgn_act = file_menu.addAction(t("Strenge PGN-Prüfung (Theorie-Freigabe)",
                                                     "Strict PGN validation (theory release)"))
         self.strict_pgn_act.setCheckable(True)
@@ -2998,6 +3012,177 @@ class MainWindow(QtWidgets.QMainWindow):
                            f"{cut} variation(s) cut off at a faulty move"))
         return ", ".join(parts)
 
+    # ---- Engine-Einstellungen (Pfad, Identität, Analyseprofile) -------------
+    _PROFILE_LABELS = {"schnell": ("Schnellprüfung", "Quick check"),
+                       "theorie": ("Theorieanalyse", "Theory analysis"),
+                       "tiefe": ("Tiefenanalyse", "Deep analysis")}
+    _PROFILE_FIELDS = (("depth", ("Suchtiefe (Halbzüge)", "Depth (plies)")),
+                       ("multipv", ("MultiPV (Kandidatenzüge)", "MultiPV (candidate moves)")),
+                       ("threads", ("Threads", "Threads")),
+                       ("hash_mb", ("Hash-Speicher (MB)", "Hash (MB)")),
+                       ("time_limit_s", ("Zeitlimit (s, 0 = keins)", "Time limit (s, 0 = none)")))
+
+    def _engine_probe(self, path_text: str):
+        """Fähigkeiten der Engine am Pfad (leer = mitgelieferte). (caps, Fehler)."""
+        from opening_trainer.engine_config import probe_engine
+        from qt_app.engine import bundled_stockfish, find_stockfish
+        path = path_text.strip() or (str(bundled_stockfish() or find_stockfish() or ""))
+        if not path:
+            return None, t("Keine Stockfish-Datei gefunden.", "No Stockfish executable found.")
+        if not Path(path).is_file():
+            return None, t(f"Datei nicht gefunden: {path}", f"File not found: {path}")
+        try:
+            return probe_engine(path), None
+        except Exception as exc:  # noqa: BLE001
+            return None, t(f"Keine UCI-Engine (oder startet nicht): {exc}",
+                           f"Not a UCI engine (or it does not start): {exc}")
+
+    def _engine_caps_text(self, caps) -> str:
+        b = caps.bounds()
+        return t(
+            f"Engine: {caps.name}  ·  Version: {caps.version or '?'}  ·  Netz: {caps.network or '—'}\n"
+            f"Pfad: {caps.path}\n"
+            f"Unterstützt: MultiPV {b['multipv'][0]}–{b['multipv'][1]}, Threads {b['threads'][0]}–{b['threads'][1]}, "
+            f"Hash {b['hash_mb'][0]}–{b['hash_mb'][1]} MB  ·  dieser Mac: {os.cpu_count()} Kerne",
+            f"Engine: {caps.name}  ·  version: {caps.version or '?'}  ·  network: {caps.network or '—'}\n"
+            f"Path: {caps.path}\n"
+            f"Supported: MultiPV {b['multipv'][0]}–{b['multipv'][1]}, threads {b['threads'][0]}–{b['threads'][1]}, "
+            f"hash {b['hash_mb'][0]}–{b['hash_mb'][1]} MB  ·  this Mac: {os.cpu_count()} cores")
+
+    def _show_engine_settings(self) -> None:
+        """Dialog: Stockfish-Pfad + Identität + drei bearbeitbare Analyseprofile.
+        Grenzen der Eingabefelder kommen aus den UCI-Optionen der Engine."""
+        from opening_trainer.engine_config import PROFILE_ORDER
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(t("Engine-Einstellungen", "Engine settings"))
+        lay = QtWidgets.QVBoxLayout(dlg)
+        intro = QtWidgets.QLabel(t(
+            "Gilt für Analysen (künftiger Theorie-Modus). Training, Sparring und die "
+            "Repertoire-Prüfung bleiben unverändert.",
+            "Applies to analyses (future theory mode). Training, sparring and the "
+            "repertoire check stay unchanged."))
+        intro.setWordWrap(True)
+        intro.setObjectName("hint")
+        lay.addWidget(intro)
+        row = QtWidgets.QHBoxLayout()
+        self._eng_path = QtWidgets.QLineEdit(self.engine_settings.stockfish_path or "")
+        self._eng_path.setPlaceholderText(t("mitgelieferte Engine", "bundled engine"))
+        row.addWidget(QtWidgets.QLabel(t("Stockfish-Pfad:", "Stockfish path:")))
+        row.addWidget(self._eng_path, 1)
+        browse = QtWidgets.QPushButton(t("Durchsuchen …", "Browse …"))
+        probe_btn = QtWidgets.QPushButton(t("Engine prüfen", "Check engine"))
+        row.addWidget(browse)
+        row.addWidget(probe_btn)
+        lay.addLayout(row)
+        self._eng_info = QtWidgets.QLabel("")
+        self._eng_info.setWordWrap(True)
+        self._eng_info.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        lay.addWidget(self._eng_info)
+
+        grid = QtWidgets.QGridLayout()
+        for c, key in enumerate(PROFILE_ORDER, 1):
+            de, en = self._PROFILE_LABELS[key]
+            hdr = QtWidgets.QLabel(t(de, en))
+            hdr.setObjectName("rowname")
+            grid.addWidget(hdr, 0, c)
+        self._eng_fields: dict = {}
+        for r, (field, (de, en)) in enumerate(self._PROFILE_FIELDS, 1):
+            grid.addWidget(QtWidgets.QLabel(t(de, en)), r, 0)
+            for c, key in enumerate(PROFILE_ORDER, 1):
+                w = QtWidgets.QDoubleSpinBox() if field == "time_limit_s" else QtWidgets.QSpinBox()
+                if field == "time_limit_s":
+                    w.setDecimals(1)
+                    w.setSingleStep(1.0)
+                grid.addWidget(w, r, c)
+                self._eng_fields[(key, field)] = w
+        lay.addLayout(grid)
+        self._eng_warn = QtWidgets.QLabel("")
+        self._eng_warn.setWordWrap(True)
+        lay.addWidget(self._eng_warn)
+
+        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+        reset = btns.addButton(t("Standardprofile", "Default profiles"), QtWidgets.QDialogButtonBox.ResetRole)
+        lay.addWidget(btns)
+
+        def fill(profiles) -> None:
+            for key in PROFILE_ORDER:
+                p = profiles[key]
+                for field, _lbl in self._PROFILE_FIELDS:
+                    v = getattr(p, field)
+                    self._eng_fields[(key, field)].setValue(0 if v is None else v)
+
+        def apply_caps() -> None:
+            caps, err = self._engine_probe(self._eng_path.text())
+            self._eng_caps = caps
+            if caps is None:
+                self._eng_info.setText("✗ " + err)
+                return
+            self._eng_info.setText("✓ " + self._engine_caps_text(caps))
+            b = caps.bounds()
+            for (key, field), w in self._eng_fields.items():
+                lo, hi = b[field]
+                if field == "time_limit_s":
+                    w.setRange(0.0, float(hi))        # 0 = kein Zeitlimit
+                else:
+                    w.setRange(int(lo), int(hi))
+
+        def on_browse() -> None:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(dlg, t("Stockfish wählen", "Choose Stockfish"))
+            if path:
+                self._eng_path.setText(path)
+                apply_caps()
+
+        def on_save() -> None:
+            settings, hard, soft = self._engine_settings_from_dialog()
+            if hard:
+                self._eng_warn.setText("✗ " + hard)
+                return
+            settings.save(self.engine_settings_path)
+            self.engine_settings = settings
+            from qt_app.engine import set_custom_stockfish
+            set_custom_stockfish(settings.stockfish_path)
+            dlg.accept()
+
+        browse.clicked.connect(on_browse)
+        probe_btn.clicked.connect(apply_caps)
+        reset.clicked.connect(lambda: fill(__import__("opening_trainer.engine_config",
+                                                      fromlist=["DEFAULT_PROFILES"]).DEFAULT_PROFILES))
+        btns.accepted.connect(on_save)
+        btns.rejected.connect(dlg.reject)
+        apply_caps()
+        fill(self.engine_settings.profiles)
+        self._eng_dialog = dlg
+        self._eng_save = on_save
+        dlg.open()
+
+    def _engine_settings_from_dialog(self):
+        """Werte aus dem Dialog lesen und gegen die Engine prüfen.
+        Rückgabe: (EngineSettings, harter Fehlertext oder "", Hinweistext)."""
+        from dataclasses import replace
+        from opening_trainer.engine_config import (EngineSettings, PROFILE_ORDER,
+                                                   validate_profile)
+        caps = getattr(self, "_eng_caps", None)
+        path = self._eng_path.text().strip() or None
+        if caps is None:
+            return self.engine_settings, t("Engine nicht nutzbar — Pfad prüfen.",
+                                           "Engine not usable — check the path."), ""
+        settings = EngineSettings(stockfish_path=path, profiles=dict(self.engine_settings.profiles))
+        hard, soft = [], []
+        for key in PROFILE_ORDER:
+            vals = {}
+            for field, _l in self._PROFILE_FIELDS:
+                v = self._eng_fields[(key, field)].value()
+                vals[field] = (float(v) if v > 0 else None) if field == "time_limit_s" else int(v)
+            prof = replace(settings.profile(key), **vals)
+            for prob in validate_profile(prof, caps):
+                de, en = self._PROFILE_LABELS[key]
+                msg = f"{t(de, en)}: {prob.field} = {prob.value} ({prob.low}–{prob.high})"
+                (hard if prob.hard else soft).append(msg)
+            settings.profiles[key] = prof
+        self._eng_warn.setText(("⚠ " + t("Mehr als die Hardware hergibt: ", "More than the hardware offers: ")
+                                + "; ".join(soft)) if soft else "")
+        return settings, "; ".join(hard), "; ".join(soft)
+
     def _strict_pgn(self) -> bool:
         """Strenger PGN-Validierungsmodus (Standard: an). Nur gelesen — geschrieben
         wird erst, wenn Achim den Schalter umlegt."""
@@ -3900,6 +4085,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if mate:
             return (t(f"Matt in {mate}", f"mate in {mate}") if mate > 0
                     else t(f"du wirst in {-mate} matt", f"you get mated in {-mate}"))
+        if cp is None:
+            return "—"
         return f"{cp / 100:+.1f}"
 
     def _issue_parts(self, it) -> tuple:
@@ -5087,8 +5274,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if issue is not None:
             mark, best, ev = self._issue_parts(issue)
             # Bei Matt ist der Centibauern-Verlust eine Ersatzzahl (~100) — dann weglassen.
-            mate_involved = bool(getattr(issue, "best_mate", None) or getattr(issue, "eval_after_mate", None))
-            loss = "" if mate_involved else f"−{issue.loss_cp / 100:.1f}, "
+            # Matt im Spiel -> kein Centibauern-Verlust (loss_cp ist dann None).
+            loss = "" if issue.loss_cp is None else f"−{issue.loss_cp / 100:.1f}, "
             self.viewer_status.setText(t(
                 f"{mark} · Zug {issue.move_number}: du spieltest {issue.san} — "
                 f"besser {best} ({loss}Stellung danach {ev}).",

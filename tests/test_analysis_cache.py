@@ -39,7 +39,7 @@ class FakeEngine:
         moves = list(root_moves or board.legal_moves)
         side = board.turn
         best = max(moves, key=lambda m: (self._after(board, m).pov(side).score(mate_score=10000), m.uci()))
-        return {"score": self._after(board, best), "pv": [best]}
+        return {"score": self._after(board, best), "pv": [best], "depth": limit.depth or 0}
 
     def quit(self):
         pass
@@ -134,13 +134,26 @@ def test_second_run_needs_no_engine_and_gives_same_result(tmp_path):
 
 
 def test_transposition_reuses_the_same_position():
+    # Gleiche Stellung INKL. 50-Züge-Zähler über zwei Zugfolgen -> nur einmal gerechnet.
+    eng = FakeEngine()
+    cache = AnalysisCache()
+    review_line(eng, ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"], chess.BLACK, DEPTH, cache=cache)
+    n = len(eng.calls)
+    review_line(eng, ["e2e4", "e7e5", "f1c4", "b8c6", "g1f3", "f8c5"], chess.BLACK, DEPTH, cache=cache)
+    new = [epd for epd, _ in eng.calls[n:]]
+    assert _epd("e2e4", "e7e5", "g1f3", "b8c6", "f1c4") not in new
+
+
+def test_same_epd_with_different_fifty_move_counter_is_not_shared():
+    # Cache-Fehler (Red-Team): früher reichte die EPD. Der 50-Züge-Zähler fließt bei
+    # Stockfish aber in die Bewertung ein -> eigener Schlüssel.
     eng = FakeEngine()
     cache = AnalysisCache()
     review_line(eng, ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3"], chess.WHITE, DEPTH, cache=cache)
     n = len(eng.calls)
     review_line(eng, ["c2c4", "e7e6", "d2d4", "g8f6", "b1c3"], chess.WHITE, DEPTH, cache=cache)
     new = [epd for epd, _ in eng.calls[n:]]
-    assert _epd("d2d4", "g8f6", "c2c4", "e7e6") not in new   # gleiche Stellung, andere Zugfolge
+    assert _epd("d2d4", "g8f6", "c2c4", "e7e6") in new       # hmc 0 vs. 1 -> neu rechnen
 
 
 def test_cache_key_includes_engine_and_depth():
@@ -164,8 +177,9 @@ def test_time_limited_search_is_not_cached():
 
 def test_stale_illegal_cached_best_move_is_recomputed():
     cache = AnalysisCache()
-    cache.put_best("Stockfish Test", 12, chess.Board().epd(), "e7e5", 0, None)  # für Weiß illegal
+    from opening_trainer.engine_analysis import engine_fingerprint, position_key
     eng = FakeEngine()
+    cache.put_best(engine_fingerprint(eng), 12, position_key(chess.Board()), "e7e5", {"cp": 0})  # illegal
     review_line(eng, ["e2e4"], chess.WHITE, DEPTH, cache=cache)
     assert eng.calls                                          # nicht blind übernommen
 
@@ -182,16 +196,16 @@ def test_cache_load_survives_damage(tmp_path):
 def test_save_merges_with_concurrent_writer(tmp_path):
     f = tmp_path / "analysis_cache.json"
     a, b = AnalysisCache(), AnalysisCache()
-    a.put_best("SF", 12, "epd-a", "e2e4", 10, None)
-    b.put_best("SF", 12, "epd-b", "d2d4", 20, None)
-    b.put_move("SF", 12, "epd-a", "g1f3", 5, None)
+    a.put_best("SF", 12, "epd-a", "e2e4", {"cp": 10})
+    b.put_best("SF", 12, "epd-b", "d2d4", {"cp": 20})
+    b.put_move("SF", 12, "epd-a", "g1f3", {"cp": 5})
     a.save(f)
     b.save(f)                                                  # darf a's Eintrag nicht verlieren
     loaded = AnalysisCache.load(f)
     assert loaded.best("SF", 12, "epd-a")[0] == "e2e4"
     assert loaded.move("SF", 12, "epd-a", "g1f3")["cp"] == 5
     assert loaded.best("SF", 12, "epd-b")[0] == "d2d4"
-    assert json.loads(f.read_text())["version"] == 1
+    assert json.loads(f.read_text())["version"] == 2
 
 
 def test_cache_is_capped(monkeypatch):
@@ -199,7 +213,7 @@ def test_cache_is_capped(monkeypatch):
     monkeypatch.setattr(ac, "MAX_ENTRIES", 3)
     cache = AnalysisCache()
     for i in range(5):
-        cache.put_best("SF", 12, f"epd-{i}", "e2e4", 0, None)
+        cache.put_best("SF", 12, f"epd-{i}", "e2e4", {"cp": 0})
     assert list(cache.entries) == [f"SF|12|epd-{i}" for i in (2, 3, 4)]
     assert MAX_ENTRIES == 50_000
 
