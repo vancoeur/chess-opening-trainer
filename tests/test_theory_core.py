@@ -229,3 +229,17 @@ def test_profile_options_and_clear_hash_are_applied():
     th.TheoryRunner(_plan(), eng, DEFAULT_PROFILES["referenz"]).run()
     assert eng.configured[0] == {"Threads": 1, "Hash": 512}
     assert eng.configured.count({"Clear Hash": None}) >= _plan().total
+
+
+def test_report_is_export_ready():
+    import json
+    rep = _run(_plan(), MultiPVEngine(_evals()))
+    d = th.report_to_dict(rep)
+    back = json.loads(json.dumps(d))                                  # vollständig serialisierbar
+    assert back["format"] == "opening-trainer-theory/1" and back["state"] == th.STATE_DONE
+    own = back["own"][0]
+    for key in ("fen", "path", "move_number", "move_san", "best_san", "candidates", "move_eval",
+                "loss_cp", "reached_depth", "complete", "same_search", "priority"):
+        assert key in own
+    assert own["candidates"][0]["pv"] and "cp" in own["candidates"][0]["eval"] or "mate" in own["candidates"][0]["eval"]
+    assert back["opponent"][0]["missing"] is not None and back["endpoints"]

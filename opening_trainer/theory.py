@@ -505,3 +505,35 @@ class TheoryRunner:
         top = max((m.priority for m in missing), key=lambda p: PRIO_RANK[p], default=PRIO_NONE)
         return OpponentResult(occ.chapter, occ.path, occ.move_number, board.fen(), pa.candidates,
                               tuple(existing), tuple(missing), pa.reached_depth, complete, top, also_in)
+
+
+# --- Export-fähige Datenstruktur (der eigentliche Export folgt später) -----------
+def _plain(obj):
+    """Ergebnisobjekte rekursiv in JSON-taugliche Grunddaten umwandeln
+    (Bewertungen in Weiß-Sicht, Kandidaten mit vollständiger Zugfolge)."""
+    from dataclasses import fields, is_dataclass
+    if isinstance(obj, ee.Evaluation):
+        return obj.to_dict()
+    if isinstance(obj, Candidate):
+        return obj.to_dict()
+    if is_dataclass(obj):
+        return {f.name: _plain(getattr(obj, f.name)) for f in fields(obj)}
+    if isinstance(obj, (list, tuple)):
+        return [_plain(x) for x in obj]
+    if isinstance(obj, set):
+        return sorted(_plain(x) for x in obj)
+    if isinstance(obj, dict):
+        return {str(k): _plain(v) for k, v in obj.items()}
+    if isinstance(obj, bool) or obj is None or isinstance(obj, (int, float, str)):
+        return obj
+    return str(obj)
+
+
+def report_to_dict(report: TheoryReport) -> dict:
+    """Vollständiger Bericht als verschachteltes dict (JSON-serialisierbar):
+    Zustand, Fortschritt, Engine-Fingerabdruck, Profil, Farbe, Analyseart und
+    alle Ergebniszeilen mit FEN, Pfad, Kandidaten, Bewertungen, Tiefe, Priorität."""
+    d = _plain(report)
+    d["color"] = "white" if report.color == chess.WHITE else "black"
+    d["format"] = "opening-trainer-theory/1"
+    return d
