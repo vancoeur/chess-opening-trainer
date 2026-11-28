@@ -1,4 +1,4 @@
-"""Analyse-Bausteine für den künftigen Theorie-Modus (ohne Qt).
+"""Analyse-Bausteine für den Theorie-Modus (ohne Qt).
 
 - ``analyse_position``: MultiPV-Analyse einer Stellung mit vollständiger
   Hauptvariante je Kandidat und ehrlichem Vollständigkeits-Kennzeichen.
@@ -6,17 +6,25 @@
   ``root_moves`` bewerten — auch wenn er nicht unter den MultiPV-Kandidaten ist.
 - ``evaluate_repertoire_move``: beides zusammen + Urteil (``engine_eval.judge``).
 - ``engine_fingerprint``: Identität einer laufenden Engine für den
-  Zwischenspeicher (Name, Binärdatei, Netz, ergebnisrelevante Optionen).
+  Zwischenspeicher (Name, SHA-256 der Binärdatei, neuronale Netze inkl.
+  externer NNUE-Dateien, ergebnisrelevante Optionen, MultiPV).
 
-Analysiert wird immer die REINE Stellung (FEN ohne Zugverlauf): so hängt das
-Ergebnis nur von der Stellung ab (inkl. 50-Züge-Zähler) und nicht davon, auf
-welchem Weg sie erreicht wurde — Voraussetzung für korrektes Zwischenspeichern.
+Zwei Analysearten:
+- **stellungsbezogen** (Standard, ``history=False``): die Engine bekommt nur die
+  FEN. Das Ergebnis hängt allein von der Stellung (inkl. 50-Züge-Zähler) ab und
+  ist über Zugumstellungen hinweg wiederverwendbar.
+- **historienbezogen** (``history=True``): die Engine bekommt den Zugverlauf
+  (Wiederholungen zählen). Der Cache-Schlüssel enthält dann den Verlauf.
+
+``clear_hash=True`` leert die Hash-Tabelle vor jeder Stellung: reproduzierbar,
+unabhängig davon, was vorher gerechnet wurde (langsamer).
 """
 from __future__ import annotations
 
 import hashlib
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import chess
 import chess.engine
@@ -26,6 +34,60 @@ from opening_trainer.engine_eval import Evaluation, Verdict, judge
 # Optionen ohne Einfluss auf das Suchergebnis (Protokoll, Zeitverwaltung, Anzeige).
 _IRRELEVANT_OPTIONS = {"Debug Log File", "Ponder", "Move Overhead", "nodestime",
                        "UCI_ShowWDL", "NumaPolicy", "Clear Hash"}
+_NETWORK_OPTIONS = ("EvalFile", "EvalFileSmall")
+
+_sha_memo: dict = {}
+
+
+def file_sha256(path: str | Path) -> str | None:
+    """SHA-256 einer Datei (Ergebnis je Pfad/Größe/Änderungszeit gemerkt, damit
+    die ~100-MB-Engine nicht bei jedem Lauf neu gehasht wird). None, wenn nicht lesbar."""
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    memo_key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
+    if memo_key in _sha_memo:
+        return _sha_memo[memo_key]
+    h = hashlib.sha256()
+    try:
+        with open(p, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    _sha_memo[memo_key] = h.hexdigest()
+    return _sha_memo[memo_key]
+
+
+def network_files(engine, engine_path: str | None) -> dict:
+    """Je Netz-Option (EvalFile, EvalFileSmall): ``"embedded:<name>"``, wenn der
+    eingebaute Standard verwendet wird, sonst ``"sha256:<hash>"`` der externen
+    NNUE-Datei (gesucht wie Stockfish: absoluter Pfad, Arbeitsordner, Ordner der
+    Engine) bzw. ``"missing:<name>"``."""
+    out: dict = {}
+    try:
+        config = dict(engine.protocol.config)
+    except AttributeError:
+        config = {}
+    for opt in _NETWORK_OPTIONS:
+        spec = getattr(engine, "options", {}).get(opt) if hasattr(engine, "options") else None
+        value = str(config.get(opt, spec.default if spec is not None else "") or "")
+        default = str(spec.default) if spec is not None else None
+        if not value or value == "<empty>":
+            continue
+        candidates = [Path(value)]
+        if engine_path:
+            candidates.append(Path(engine_path).parent / value)
+        found = next((c for c in candidates if c.is_file()), None)
+        if found is not None:
+            out[opt] = f"sha256:{file_sha256(found)}"
+        elif default is not None and value == default:
+            out[opt] = f"embedded:{value}"            # im Binary eingebettet -> über Binary-Hash gedeckt
+        else:
+            out[opt] = f"missing:{value}"
+    return out
 
 
 def position_only(board: chess.Board) -> chess.Board:
@@ -39,20 +101,29 @@ def position_key(board: chess.Board) -> str:
     return f"{board.epd()} hmc{board.halfmove_clock}"
 
 
-def engine_fingerprint(engine, path: str | None = None, multipv: int = 1) -> str:
-    """Kurzer, stabiler Schlüssel für »dieselbe Engine mit denselben Einstellungen«.
+def analysis_key(board: chess.Board, history: bool = False) -> str:
+    """Cache-Schlüssel der Stellung. Historienbezogen: zusätzlich Startstellung +
+    kompletter Zugverlauf (Wiederholungen beeinflussen das Ergebnis)."""
+    if not history:
+        return position_key(board)
+    root = board.root()
+    trail = root.fen() + "|" + " ".join(m.uci() for m in board.move_stack)
+    return f"{position_key(board)} hist:{hashlib.sha256(trail.encode()).hexdigest()[:16]}"
 
-    Enthält: Name/Autor, Binärdatei (Größe + Änderungszeit, falls Pfad bekannt),
-    neuronales Netz (EvalFile/EvalFileSmall) und alle ergebnisrelevanten
-    aktuell gesetzten UCI-Optionen (Threads, Hash, Skill Level, Syzygy …) sowie
-    MultiPV."""
+
+def engine_fingerprint(engine, path: str | None = None, multipv: int = 1,
+                       clear_hash: bool = False, history: bool = False) -> str:
+    """Kurzer, stabiler Schlüssel für »dieselbe Engine unter denselben Bedingungen«.
+
+    Enthält: Name/Autor, SHA-256 der Binärdatei (falls Pfad bekannt), die
+    verwendeten neuronalen Netze (eingebettet bzw. SHA-256 externer Dateien),
+    alle ergebnisrelevanten UCI-Optionen, MultiPV, »Hash leeren« und die
+    Analyseart (stellungs-/historienbezogen)."""
     parts = [str(engine.id.get("name", "")), str(engine.id.get("author", ""))]
     if path:
-        try:
-            st = os.stat(path)
-            parts.append(f"bin:{st.st_size}:{int(st.st_mtime)}")
-        except OSError:
-            parts.append(f"bin:{path}")
+        sha = file_sha256(path)
+        parts.append(f"bin:{sha}" if sha else f"bin?:{path}")
+    parts.append(repr(sorted(network_files(engine, path).items())))
     config = {}
     try:
         config = dict(engine.protocol.config)          # aktuelle, wirksame Werte
@@ -63,15 +134,24 @@ def engine_fingerprint(engine, path: str | None = None, multipv: int = 1) -> str
             config = {}
     relevant = sorted((k, str(v)) for k, v in config.items()
                       if k not in _IRRELEVANT_OPTIONS and k != "MultiPV")
-    parts.append(f"mpv:{int(multipv)}")
+    parts.append(f"mpv:{int(multipv)}|clear:{int(bool(clear_hash))}|hist:{int(bool(history))}")
     digest = hashlib.sha256(repr((parts, relevant)).encode("utf-8")).hexdigest()[:16]
     name = str(engine.id.get("name", "engine"))
     return f"{name}#{digest}"
 
 
+def clear_hash(engine) -> None:
+    """Hash-Tabelle der Engine leeren (UCI-Knopf »Clear Hash«), falls vorhanden."""
+    try:
+        if "Clear Hash" in engine.options:
+            engine.configure({"Clear Hash": None})
+    except (AttributeError, TypeError):
+        pass
+
+
 @dataclass(frozen=True)
 class Candidate:
-    rank: int                     # 1 = bester Zug
+    rank: int                     # 1 = bester Zug (0 = per root_moves gerechneter Einzelzug)
     move_uci: str
     san: str
     eval: Evaluation              # Weiß-Sicht, nach diesem Zug (Suche ab der Stellung)
@@ -79,6 +159,23 @@ class Candidate:
     pv_san: tuple                 # dieselbe in SAN
     depth: int
     seldepth: int | None = None
+
+    def to_dict(self) -> dict:
+        return {"rank": self.rank, "move": self.move_uci, "san": self.san,
+                "eval": self.eval.to_dict(), "pv": list(self.pv_uci), "pv_san": list(self.pv_san),
+                "depth": self.depth, "seldepth": self.seldepth}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Candidate":
+        return cls(rank=int(d["rank"]), move_uci=str(d["move"]), san=str(d["san"]),
+                   eval=Evaluation.from_dict(d["eval"]), pv_uci=tuple(d["pv"]),
+                   pv_san=tuple(d["pv_san"]), depth=int(d["depth"]),
+                   seldepth=int(d["seldepth"]) if d.get("seldepth") is not None else None)
+
+
+# Endstellung ohne legale Züge
+CHECKMATE = "checkmate"
+STALEMATE = "stalemate"
 
 
 @dataclass(frozen=True)
@@ -89,6 +186,9 @@ class PositionAnalysis:
     multipv_requested: int
     candidates: tuple             # Candidate, nach Rang
     complete: bool                # alle angeforderten Linien in voller Tiefe?
+    terminal: str | None = None   # CHECKMATE / STALEMATE: Stellung ohne legale Züge
+    history: bool = False         # historienbezogen analysiert?
+    hash_cleared: bool = False    # Hash vor der Stellung geleert?
 
     @property
     def best(self) -> Candidate | None:
@@ -96,6 +196,35 @@ class PositionAnalysis:
 
     def candidate_for(self, move_uci: str) -> Candidate | None:
         return next((c for c in self.candidates if c.move_uci == move_uci), None)
+
+    @property
+    def terminal_eval(self) -> Evaluation | None:
+        """Bewertung einer Endstellung (Weiß-Sicht): Matt bzw. Patt = 0."""
+        if self.terminal == STALEMATE:
+            return Evaluation.cp(0)
+        if self.terminal == CHECKMATE:
+            mated_white = chess.Board(self.fen).turn == chess.WHITE
+            return Evaluation(-chess.engine.MateGiven if mated_white else chess.engine.MateGiven)
+        return None
+
+    @property
+    def reached_depth(self) -> int | None:
+        """Kleinste tatsächlich erreichte Tiefe über alle Kandidaten."""
+        return min((c.depth for c in self.candidates), default=None)
+
+    def to_dict(self) -> dict:
+        return {"fen": self.fen, "engine_id": self.engine_id, "depth": self.depth_requested,
+                "multipv": self.multipv_requested, "complete": self.complete,
+                "terminal": self.terminal, "history": self.history, "hash_cleared": self.hash_cleared,
+                "candidates": [c.to_dict() for c in self.candidates]}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PositionAnalysis":
+        return cls(fen=str(d["fen"]), engine_id=str(d["engine_id"]),
+                   depth_requested=d.get("depth"), multipv_requested=int(d["multipv"]),
+                   candidates=tuple(Candidate.from_dict(c) for c in d["candidates"]),
+                   complete=bool(d["complete"]), terminal=d.get("terminal"),
+                   history=bool(d.get("history", False)), hash_cleared=bool(d.get("hash_cleared", False)))
 
 
 def _pv_san(board: chess.Board, pv) -> tuple:
@@ -110,12 +239,14 @@ def _pv_san(board: chess.Board, pv) -> tuple:
 
 
 def _info_complete(info: dict, depth_requested: int | None) -> bool:
+    """Vollständig = Bewertung + Zugfolge vorhanden und die verlangte Tiefe
+    tatsächlich erreicht — AUCH bei Mattbewertungen (Red-Team: ein früh
+    abgebrochenes Matt-Ergebnis ist nicht vollständig; Stockfish rechnet
+    Mattlinien regulär bis zur verlangten Tiefe)."""
     if "score" not in info or not info.get("pv"):
         return False
     if depth_requested is None:
         return True
-    if info["score"].is_mate():
-        return True                       # Matt gefunden: Suche darf früher enden
     return int(info.get("depth", 0)) >= depth_requested
 
 
@@ -127,20 +258,32 @@ def _candidate(board: chess.Board, info: dict, rank: int) -> Candidate:
                      depth=int(info.get("depth", 0)), seldepth=info.get("seldepth"))
 
 
+def _search_board(board: chess.Board, history: bool) -> chess.Board:
+    return board.copy() if history else position_only(board)
+
+
 def analyse_position(engine, board: chess.Board, limit: chess.engine.Limit,
-                     multipv: int = 1, engine_id: str = "") -> PositionAnalysis:
-    """MultiPV-Analyse der Stellung (ohne Zugverlauf). ``complete`` ist nur True,
-    wenn so viele Linien wie möglich (min(multipv, legale Züge)) vorliegen und
-    jede die verlangte Tiefe erreicht hat — ein Zeitlimit, das früher greift,
-    ergibt also ``complete=False``."""
-    b = position_only(board)
+                     multipv: int = 1, engine_id: str = "", history: bool = False,
+                     clear_hash_first: bool = False) -> PositionAnalysis:
+    """MultiPV-Analyse der Stellung. ``complete`` ist nur True, wenn so viele
+    Linien wie möglich (min(multipv, legale Züge)) mit Zugfolge vorliegen, jede
+    die verlangte Tiefe erreicht hat und die Kandidaten verschiedene Züge sind.
+    Endstellungen (Matt/Patt) sind vollständig, ohne Kandidaten."""
+    b = _search_board(board, history)
     n_legal = b.legal_moves.count()
-    want = max(1, min(int(multipv), n_legal)) if n_legal else 0
-    infos = engine.analyse(b, limit, multipv=max(1, int(multipv))) if n_legal else []
+    if n_legal == 0:
+        return PositionAnalysis(fen=b.fen(), engine_id=engine_id, depth_requested=limit.depth,
+                                multipv_requested=int(multipv), candidates=(), complete=True,
+                                terminal=CHECKMATE if b.is_check() else STALEMATE,
+                                history=history, hash_cleared=clear_hash_first)
+    if clear_hash_first:
+        clear_hash(engine)
+    want = max(1, min(int(multipv), n_legal))
+    infos = engine.analyse(b, limit, multipv=max(1, int(multipv)))
     if isinstance(infos, dict):
         infos = [infos]
     cands = []
-    complete = n_legal > 0 and len(infos) >= want
+    complete = len(infos) >= want
     for rank, info in enumerate(infos, 1):
         if not info.get("pv"):
             complete = False
@@ -148,16 +291,19 @@ def analyse_position(engine, board: chess.Board, limit: chess.engine.Limit,
         if not _info_complete(info, limit.depth):
             complete = False
         cands.append(_candidate(b, info, rank))
+    if len({c.move_uci for c in cands}) != len(cands):
+        complete = False                      # doppelte Kandidaten = unvollständige MultiPV-Antwort
     return PositionAnalysis(fen=b.fen(), engine_id=engine_id, depth_requested=limit.depth,
                             multipv_requested=int(multipv), candidates=tuple(cands),
-                            complete=complete and len(cands) >= want)
+                            complete=complete and len(cands) >= want,
+                            history=history, hash_cleared=clear_hash_first)
 
 
 def analyse_move(engine, board: chess.Board, move: chess.Move,
-                 limit: chess.engine.Limit) -> tuple[Candidate, bool]:
+                 limit: chess.engine.Limit, history: bool = False) -> tuple[Candidate, bool]:
     """Bewertet GENAU diesen Zug (``root_moves``) — unabhängig davon, ob er unter
     den MultiPV-Kandidaten ist. Rückgabe: (Kandidat, vollständig?)."""
-    b = position_only(board)
+    b = _search_board(board, history)
     if move not in b.legal_moves:
         raise ValueError(f"illegaler Zug {move.uci()} in {b.fen()}")
     info = engine.analyse(b, limit, root_moves=[move])
@@ -173,25 +319,35 @@ class MoveEvaluation:
     played: Candidate
     played_complete: bool
     verdict: Verdict
-    from_multipv: bool            # True: Zug war unter den MultiPV-Kandidaten
+    from_multipv: bool            # True: Zug war unter den MultiPV-Kandidaten (gleiche Suche)
 
     @property
     def complete(self) -> bool:
         return self.analysis.complete and self.played_complete
 
+    @property
+    def same_search(self) -> bool:
+        """Wurden bester Zug und Repertoirezug in DERSELBEN Suche bewertet?
+        Nein (separater root_moves-Lauf) = abweichende Suchbedingungen."""
+        return self.from_multipv
+
 
 def evaluate_repertoire_move(engine, board: chess.Board, move: chess.Move,
                              limit: chess.engine.Limit, multipv: int = 1,
-                             engine_id: str = "") -> MoveEvaluation:
-    """Stellung per MultiPV analysieren und den Repertoirezug beurteilen. Ist der
-    Zug kein Kandidat, wird er separat per ``root_moves`` gerechnet."""
-    pa = analyse_position(engine, board, limit, multipv, engine_id)
+                             engine_id: str = "", history: bool = False,
+                             clear_hash_first: bool = False,
+                             analysis: PositionAnalysis | None = None) -> MoveEvaluation:
+    """Stellung per MultiPV analysieren (oder eine schon vorhandene ``analysis``
+    nutzen) und den Repertoirezug beurteilen. Ist der Zug kein Kandidat, wird er
+    separat per ``root_moves`` gerechnet (``same_search=False``)."""
+    pa = analysis or analyse_position(engine, board, limit, multipv, engine_id, history,
+                                      clear_hash_first)
     mover = board.turn
     played = pa.candidate_for(move.uci())
     from_mpv = played is not None
     played_complete = pa.complete
     if played is None:
-        played, played_complete = analyse_move(engine, board, move, limit)
+        played, played_complete = analyse_move(engine, board, move, limit, history)
     best = pa.best
     if best is None:
         verdict = Verdict("ok", None)

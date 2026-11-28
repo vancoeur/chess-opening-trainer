@@ -94,3 +94,31 @@ def test_cached_review_matches_fresh_review(engine, tmp_path):
                         cache=AnalysisCache.load(tmp_path / "c.json"), engine_key=key)
     assert [(i.san, i.severity) for i in fresh] == [(i.san, i.severity) for i in first] \
         == [(i.san, i.severity) for i in again] == [("Qxf7+", "patzer")]
+
+
+# --- Auftrag 3, Abschnitt 2: Red-Team mit echter Engine -------------------
+
+def test_real_multipv_with_mate_is_complete_at_full_depth(engine):
+    from opening_trainer import engine_analysis as ea
+    b = chess.Board("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4")
+    pa = ea.analyse_position(engine, b, chess.engine.Limit(depth=14), multipv=3)
+    assert pa.complete and len(pa.candidates) == 3
+    assert pa.best.eval.mate_for(chess.WHITE) == 1 and pa.best.san == "Qxf7#"
+    assert all(c.depth >= 14 for c in pa.candidates)
+
+
+def test_real_terminal_position(engine):
+    from opening_trainer import engine_analysis as ea
+    b = chess.Board("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4")
+    b.push_san("Qxf7#")
+    pa = ea.analyse_position(engine, b, chess.engine.Limit(depth=10), multipv=3)
+    assert pa.complete and pa.terminal == ea.CHECKMATE
+
+
+def test_real_clear_hash_and_sha_fingerprint(engine):
+    from opening_trainer import engine_analysis as ea
+    pa = ea.analyse_position(engine, chess.Board(), chess.engine.Limit(depth=8), clear_hash_first=True)
+    assert pa.complete and pa.hash_cleared
+    fp = ea.engine_fingerprint(engine, str(SF))
+    assert fp.startswith("Stockfish 18#")
+    assert ea.network_files(engine, str(SF))["EvalFile"].startswith("embedded:nn-")

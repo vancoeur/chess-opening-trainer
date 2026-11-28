@@ -81,6 +81,43 @@ class AnalysisCache:
         entry.setdefault("moves", {})[move_uci] = dict(ev)
         self._trim()
 
+    # --- vollständige MultiPV-Analysen (Theorie-Modus) ----------------------
+    def analysis(self, engine_id: str, depth: int, pos_key: str) -> dict | None:
+        """Gespeicherte VOLLSTÄNDIGE ``PositionAnalysis`` (als dict) oder None."""
+        entry = self.entries.get(_key(engine_id, depth, pos_key))
+        data = entry.get("analysis") if entry else None
+        if not isinstance(data, dict) or not data.get("complete"):
+            return None
+        self.hits += 1
+        return data
+
+    def put_analysis(self, engine_id: str, depth: int, pos_key: str, analysis: dict) -> bool:
+        """Legt eine Analyse NUR ab, wenn sie vollständig ist. Rückgabe: abgelegt?"""
+        if not isinstance(analysis, dict) or not analysis.get("complete"):
+            return False
+        entry = self.entries.setdefault(_key(engine_id, depth, pos_key), {})
+        entry["analysis"] = analysis
+        self._trim()
+        return True
+
+    def root_move(self, engine_id: str, depth: int, pos_key: str, move_uci: str) -> dict | None:
+        """Per root_moves gerechneter Einzelzug (Candidate-dict) oder None."""
+        entry = self.entries.get(_key(engine_id, depth, pos_key))
+        val = (entry or {}).get("root_moves", {}).get(move_uci)
+        if val is None:
+            return None
+        self.hits += 1
+        return val
+
+    def put_root_move(self, engine_id: str, depth: int, pos_key: str, move_uci: str,
+                      candidate: dict, complete: bool) -> bool:
+        if not complete:
+            return False
+        entry = self.entries.setdefault(_key(engine_id, depth, pos_key), {})
+        entry.setdefault("root_moves", {})[move_uci] = candidate
+        self._trim()
+        return True
+
     def _trim(self) -> None:
         overflow = len(self.entries) - MAX_ENTRIES
         if overflow > 0:                      # älteste Einträge zuerst raus
@@ -112,6 +149,11 @@ class AnalysisCache:
                          if isinstance(m, str) and (e := _clean_eval(v)) is not None}
                 if clean:
                     entry["moves"] = clean
+            if isinstance(raw.get("analysis"), dict) and raw["analysis"].get("complete"):
+                entry["analysis"] = raw["analysis"]
+            if isinstance(raw.get("root_moves"), dict):
+                entry["root_moves"] = {m: v for m, v in raw["root_moves"].items()
+                                       if isinstance(m, str) and isinstance(v, dict)}
             if entry:
                 cache.entries[key] = entry
         cache._trim()
@@ -137,9 +179,12 @@ class AnalysisCache:
         for key, entry in self.entries.items():
             merged = disk.entries.get(key, {})
             moves = {**merged.get("moves", {}), **entry.get("moves", {})}
+            roots = {**merged.get("root_moves", {}), **entry.get("root_moves", {})}
             merged = {**merged, **entry}
             if moves:
                 merged["moves"] = moves
+            if roots:
+                merged["root_moves"] = roots
             disk.entries.pop(key, None)       # ans Ende: gilt als frisch beim Kürzen
             disk.entries[key] = merged
         disk._trim()

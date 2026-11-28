@@ -14,7 +14,7 @@ from pathlib import Path
 import chess
 import chess.engine
 
-from opening_trainer.engine_review import MoveIssue, classify_loss, judge_deviation, mate_issue
+from opening_trainer.engine_review import MoveIssue
 from qt_app.paths import bundled_stockfish
 
 # Übliche Orte, an denen Stockfish liegt (Homebrew, manuelle Installation).
@@ -69,52 +69,30 @@ def find_stockfish() -> Path | None:
     return None
 
 
-# Mate-Bewertungen auf eine große Zahl abbilden, damit sie als Centibauern rechnen.
-_MATE_CP = 10000
+# (Der frühere ``judge_user_move`` — ungenutzt, mit Matt-Ersatzzahlen — ist
+#  entfernt; ``opening_trainer.engine_analysis.evaluate_repertoire_move`` deckt
+#  denselben Zweck mit korrekter Matt-Behandlung ab.)
 
 
-def _cp(score: chess.engine.PovScore, side: chess.Color) -> int:
-    return score.pov(side).score(mate_score=_MATE_CP)
+def stockfish_resolution() -> dict:
+    """Welche Engine wird WIRKLICH benutzt — und war das so gewollt?
 
-
-def judge_user_move(
-    engine: chess.engine.SimpleEngine,
-    fen_before: str,
-    expected_san: str,
-    played_uci: str,
-    limit: chess.engine.Limit,
-) -> dict | None:
-    """Beurteilt einen vom Repertoire abweichenden Zug beim Üben.
-
-    Vergleicht die Stellung nach dem gespielten Zug mit der nach dem
-    Repertoire-Zug (beide aus Sicht des Ziehenden) und stuft ein:
-    gleichwertig / ungenau / fehler. Gibt ``None`` zurück, wenn die Züge
-    nicht deutbar sind.
-    """
-    board = chess.Board(fen_before)
-    side = board.turn
-    try:
-        expected_move = board.parse_san(expected_san)
-        played_move = chess.Move.from_uci(played_uci)
-    except (ValueError, chess.InvalidMoveError):
-        return None
-    if expected_move not in board.legal_moves or played_move not in board.legal_moves:
-        return None
-
-    def eval_after(move: chess.Move) -> int:
-        b = board.copy()
-        b.push(move)
-        return _cp(engine.analyse(b, limit)["score"], side)
-
-    expected_cp = eval_after(expected_move)
-    played_cp = eval_after(played_move)
-    loss = expected_cp - played_cp
-    return {
-        "category": judge_deviation(loss, played_cp),
-        "loss_cp": loss,
-        "eval_after_cp": played_cp,
-        "expected_san": expected_san,
-    }
+    ``requested``: in den Einstellungen gewählter Pfad (oder None),
+    ``path``: tatsächlich verwendete Datei (oder None), ``source``:
+    "custom" | "bundled" | "system" | None, ``fallback``: True, wenn ein
+    gewählter Pfad nicht nutzbar war und stattdessen eine ANDERE Engine läuft."""
+    requested = str(_custom_stockfish) if _custom_stockfish is not None else None
+    path = find_stockfish()
+    if path is None:
+        source = None
+    elif _custom_stockfish is not None and path == _custom_stockfish:
+        source = "custom"
+    elif bundled_stockfish() is not None and path == bundled_stockfish():
+        source = "bundled"
+    else:
+        source = "system"
+    return {"requested": requested, "path": str(path) if path else None, "source": source,
+            "fallback": requested is not None and source != "custom"}
 
 
 def engine_name(engine) -> str:

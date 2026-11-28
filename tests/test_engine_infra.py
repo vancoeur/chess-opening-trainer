@@ -87,7 +87,8 @@ def _caps(**over):
 def test_default_profiles_match_the_order():
     rows = {k: (p.depth, p.multipv, p.threads, p.hash_mb, p.time_limit_s) for k, p in DEFAULT_PROFILES.items()}
     assert rows == {"schnell": (16, 1, 2, 128, None), "theorie": (22, 3, 4, 256, None),
-                    "tiefe": (30, 5, 4, 512, None)}
+                    "tiefe": (30, 5, 4, 512, None), "referenz": (30, 3, 1, 512, None)}
+    assert [k for k, p in DEFAULT_PROFILES.items() if p.clear_hash] == ["referenz"]
     p = DEFAULT_PROFILES["theorie"]
     assert p.limit() == chess.engine.Limit(depth=22) and p.engine_options() == {"Threads": 4, "Hash": 256}
     assert AnalysisProfile("x", 10, 1, 1, 16, 2.5).limit() == chess.engine.Limit(depth=10, time=2.5)

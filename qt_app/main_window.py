@@ -3015,7 +3015,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # ---- Engine-Einstellungen (Pfad, Identität, Analyseprofile) -------------
     _PROFILE_LABELS = {"schnell": ("Schnellprüfung", "Quick check"),
                        "theorie": ("Theorieanalyse", "Theory analysis"),
-                       "tiefe": ("Tiefenanalyse", "Deep analysis")}
+                       "tiefe": ("Tiefenanalyse", "Deep analysis"),
+                       "referenz": ("Referenz", "Reference")}
     _PROFILE_FIELDS = (("depth", ("Suchtiefe (Halbzüge)", "Depth (plies)")),
                        ("multipv", ("MultiPV (Kandidatenzüge)", "MultiPV (candidate moves)")),
                        ("threads", ("Threads", "Threads")),
@@ -3036,6 +3037,16 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as exc:  # noqa: BLE001
             return None, t(f"Keine UCI-Engine (oder startet nicht): {exc}",
                            f"Not a UCI engine (or it does not start): {exc}")
+
+    def _engine_fallback_note(self) -> str:
+        """Eindeutiger Hinweis, wenn statt der eingestellten Engine eine ANDERE läuft."""
+        from qt_app.engine import stockfish_resolution
+        r = stockfish_resolution()
+        if not r["fallback"]:
+            return ""
+        used = r["path"] or t("keine", "none")
+        return t(f"\n⚠ Eingestellte Engine nicht nutzbar ({r['requested']}) — es läuft stattdessen: {used}",
+                 f"\n⚠ Configured engine not usable ({r['requested']}) — using instead: {used}")
 
     def _engine_caps_text(self, caps) -> str:
         b = caps.bounds()
@@ -3095,6 +3106,13 @@ class MainWindow(QtWidgets.QMainWindow):
                     w.setSingleStep(1.0)
                 grid.addWidget(w, r, c)
                 self._eng_fields[(key, field)] = w
+        clear_row = len(self._PROFILE_FIELDS) + 1
+        grid.addWidget(QtWidgets.QLabel(t("Hash vor jeder Stellung leeren", "Clear hash before each position")),
+                       clear_row, 0)
+        for c, key in enumerate(PROFILE_ORDER, 1):
+            cb = QtWidgets.QCheckBox()
+            grid.addWidget(cb, clear_row, c)
+            self._eng_fields[(key, "clear_hash")] = cb
         lay.addLayout(grid)
         self._eng_warn = QtWidgets.QLabel("")
         self._eng_warn.setWordWrap(True)
@@ -3110,6 +3128,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 for field, _lbl in self._PROFILE_FIELDS:
                     v = getattr(p, field)
                     self._eng_fields[(key, field)].setValue(0 if v is None else v)
+                self._eng_fields[(key, "clear_hash")].setChecked(bool(p.clear_hash))
 
         def apply_caps() -> None:
             caps, err = self._engine_probe(self._eng_path.text())
@@ -3117,9 +3136,11 @@ class MainWindow(QtWidgets.QMainWindow):
             if caps is None:
                 self._eng_info.setText("✗ " + err)
                 return
-            self._eng_info.setText("✓ " + self._engine_caps_text(caps))
+            self._eng_info.setText("✓ " + self._engine_caps_text(caps) + self._engine_fallback_note())
             b = caps.bounds()
             for (key, field), w in self._eng_fields.items():
+                if field == "clear_hash":
+                    continue
                 lo, hi = b[field]
                 if field == "time_limit_s":
                     w.setRange(0.0, float(hi))        # 0 = kein Zeitlimit
@@ -3173,6 +3194,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for field, _l in self._PROFILE_FIELDS:
                 v = self._eng_fields[(key, field)].value()
                 vals[field] = (float(v) if v > 0 else None) if field == "time_limit_s" else int(v)
+            vals["clear_hash"] = self._eng_fields[(key, "clear_hash")].isChecked()
             prof = replace(settings.profile(key), **vals)
             for prob in validate_profile(prof, caps):
                 de, en = self._PROFILE_LABELS[key]
@@ -3948,7 +3970,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tuv_run_sig = self._repertoire_signature()   # an diesen Stand gebunden
         self.tuv_start_btn.setEnabled(False)
         self.tuv_cancel_btn.setVisible(True)
-        self.tuv_status.setText(t(f"Starte Prüfung von {len(jobs)} Varianten …", f"Checking {len(jobs)} variations …"))
+        self._tuv_engine_note = self._engine_fallback_note()
+        self.tuv_status.setText(t(f"Starte Prüfung von {len(jobs)} Varianten …", f"Checking {len(jobs)} variations …")
+                                + self._tuv_engine_note)
 
         self._tuv_thread = QtCore.QThread(self)
         self._tuv_worker = _TuvWorker(jobs, self.analysis_cache_path)
@@ -3997,7 +4021,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Repertoire — bitte erneut starten.",
                 f"✗ Check failed after {checked} of {total} variations "
                 f"({total - checked} unchecked): {msg}. This is NOT a verdict on your "
-                "repertoire — please start again."))
+                "repertoire — please start again.") + getattr(self, "_tuv_engine_note", ""))
 
     def _on_tuv_finished(self, results: list, checked: int | None = None,
                          total: int | None = None, reused: int = 0) -> None:
@@ -4029,14 +4053,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"⏹ Cancelled — {checked} of {total} variations checked, "
                 f"{total - checked} still unchecked. The result is incomplete and says nothing "
                 f"about the unchecked variations.{found} Starting again skips quickly over "
-                "positions already checked.") + reused_txt)
+                "positions already checked.") + reused_txt + getattr(self, "_tuv_engine_note", ""))
         elif not results:
             done = (t(f"✓ Vollständig geprüft ({total} von {total} Varianten) — ",
                       f"✓ Fully checked ({total} of {total} variations) — ") if total else "")
             self.tuv_status.setText(done + t(
                 "keine Auffälligkeiten. Dein Repertoire ist sauber. ✓",
                 "nothing suspicious. Your repertoire is clean. ✓",
-            ) + reused_txt)
+            ) + reused_txt + getattr(self, "_tuv_engine_note", ""))
             return
         else:
             patzer = sum(1 for r in results for i in r["issues"] if i.severity == "patzer")
@@ -4047,7 +4071,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"davon {patzer} Patzer). Klick eine Variante zum Üben.",
                 f"{len(results)} variations with findings ({total_issues} total, "
                 f"{patzer} blunders). Click a variation to train it.",
-            ) + reused_txt)
+            ) + reused_txt + getattr(self, "_tuv_engine_note", ""))
         for r in results:
             line = r["line"]
             item = QtWidgets.QListWidgetItem()

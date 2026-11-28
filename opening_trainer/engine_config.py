@@ -21,7 +21,7 @@ from opening_trainer.atomic_io import atomic_write_text
 DEPTH_MIN, DEPTH_MAX = 1, 245
 TIME_MAX_S = 3600.0
 
-PROFILE_ORDER = ("schnell", "theorie", "tiefe")
+PROFILE_ORDER = ("schnell", "theorie", "tiefe", "referenz")
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,7 @@ class AnalysisProfile:
     threads: int
     hash_mb: int
     time_limit_s: float | None = None     # optional: Suche endet spätestens nach x s
+    clear_hash: bool = False              # Hash-Tabelle vor jeder neuen Stellung leeren (reproduzierbar)
 
     def limit(self) -> chess.engine.Limit:
         return chess.engine.Limit(depth=self.depth, time=self.time_limit_s)
@@ -46,6 +47,9 @@ DEFAULT_PROFILES: dict[str, AnalysisProfile] = {
     "schnell": AnalysisProfile("schnell", depth=16, multipv=1, threads=2, hash_mb=128),
     "theorie": AnalysisProfile("theorie", depth=22, multipv=3, threads=4, hash_mb=256),
     "tiefe": AnalysisProfile("tiefe", depth=30, multipv=5, threads=4, hash_mb=512),
+    # Referenz: 1 Thread + Hash leeren je Stellung -> so reproduzierbar wie möglich
+    "referenz": AnalysisProfile("referenz", depth=30, multipv=3, threads=1, hash_mb=512,
+                                time_limit_s=None, clear_hash=True),
 }
 
 
@@ -196,7 +200,8 @@ class EngineSettings:
                     s.profiles[key] = AnalysisProfile(
                         key=key, depth=int(d["depth"]), multipv=int(d["multipv"]),
                         threads=int(d["threads"]), hash_mb=int(d["hash_mb"]),
-                        time_limit_s=float(t) if t not in (None, "") else None)
+                        time_limit_s=float(t) if t not in (None, "") else None,
+                        clear_hash=bool(d.get("clear_hash", DEFAULT_PROFILES[key].clear_hash)))
                 except (KeyError, TypeError, ValueError):
                     continue                              # kaputtes Profil -> Standard bleibt
         return s
