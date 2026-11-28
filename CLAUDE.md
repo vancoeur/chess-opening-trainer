@@ -100,14 +100,28 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-Zuletzt veröffentlicht: **v1.6.1** (2026-07-03, Patch) — Feinschliff Übe-Bildschirm:
-Drill-Überschrift kleiner (eigener `#drillname`-Stil, 15px, statt Seitentitel-27px),
-Lern-Häkchen in der Schwächen-Runde ausgeblendet (dort wirkungslos). Davor **v1.6.0**
-(2026-07-03) — Phase 5 des Umbau-Plans komplett:
-**Sitzungs-Abschluss-Kärtchen** (ehrliche Bilanz + kontext-abhängiger nächster Schritt),
-**Erst-Einstieg in 3 Schritten** für neue Nutzer, **Schwächen werden direkt abgefragt**,
-**schärfere Seitenleiste** („Frei durchspielen"; „Repertoire-Prüfung" unter Auswerten).
-Davor v1.5.0 (Phasen 1–4: Dashboard-Direktstart, anpassbarer Baum-Knopf, Bibliothek→Baum,
-„Schwächen üben"-Benennung). **Der gesamte Umbau-Plan (Phasen 1–5) ist damit ausgeliefert.**
-Der detaillierte Projektstand + nächste Schritte stehen im Auto-Memory
+**Stand 2026-11-28 (Abend), Arbeit an Entwicklungsaufträgen 1–3 (Engine/PGN/Theorie):**
+- Auf `main` + GitHub: bis `ae0119a` (Auftrag 1 + 2, Tag `qs-auftrag2-phase-a`).
+- NUR im Worktree-Zweig `claude/program-interface-overview-b4216c` (nicht gepusht, nicht auf main):
+  `6c53398` Bericht-Status · `19d6991` Red-Team Engine (Auftrag 3 Abschn. 2) · `77529b1` Theorie-Kern ·
+  `8da2549` Theorie-Seite · `5a67c8f` Export-Struktur · `169eea6` Sofort-Abbruch · `9370e09` Bericht 3 ·
+  `19daf5a` Prüfbericht 28.11. · danach dieser Stand-Nachtrag.
+- Installiert in `/Applications`: noch Stand `40a9d1a` (v1.6.3-Nummer). Test-Bundle von `169eea6` in `dist/`.
+- **Offen:** Achims Abnahme des Test-Bundles (voller Theorie-Lauf bis „✓“, Abbruch im neuen Bundle
+  noch nicht von Hand geprüft) → dann main + push + /Applications ersetzen. Kein Release, keine neue
+  Versionsnummer bisher. Berichte: `docs/QS_Auftrag_1_PGN_Engine.md`, `docs/Entwicklungsbericht_Auftrag_2.md`,
+  `docs/Entwicklungsbericht_Auftrag_3.md`, `docs/Pruefbericht_Engine_PGN_2026-11-28.md`.
+
+Neue Bausteine (nicht neu erfinden):
+- `opening_trainer/pgn_errors.py` PGN-Fehlerprotokoll + eigener Leser (umgeht Fehler-Erholung von
+  python-chess **1.11.2 — fixiert**, siehe `docs/ABHAENGIGKEITEN.md`), strenge Theorie-Freigabe.
+- `opening_trainer/engine_eval.py` (Bewertung Weiß-Sicht, Matt als Typ, Urteil), `engine_config.py`
+  (4 Profile inkl. „Referenz“, Engine-Fähigkeiten, `engine_settings.json`), `engine_analysis.py`
+  (MultiPV, root_moves, SHA-256-Fingerabdruck, Hash leeren, Stellungs-/Historienmodus, unterbrechbare Suche),
+  `analysis_cache.py` (Format 2, nur vollständige Ergebnisse), `theory.py` (Plan/Lauf/Ergebnisse).
+- `qt_app/theory_page.py` = Seite 14 „Theorieanalyse“. Engine-Dialog: Datei → Engine-Einstellungen.
+- Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
+- Tests: ~654, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+
+Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.
