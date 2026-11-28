@@ -2877,6 +2877,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
             self._explorer_reply = None
 
+        page = getattr(self, "theory_page", None)
+        if page is not None:
+            try:
+                page.stop()
+            except Exception:  # noqa: BLE001
+                pass
         worker = getattr(self, "_tuv_worker", None)
         if worker is not None:
             try:
@@ -3522,6 +3528,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self._build_due_overview_page())  # 11
         self.stack.addWidget(self._build_home_page())          # 12  (Start-Hub)
         self.stack.addWidget(self._build_repertoire_tree_page())  # 13  (Repertoire-Baum)
+        from qt_app.theory_page import TheoryPage
+        self.theory_page = TheoryPage(self)
+        self.stack.addWidget(self.theory_page)                    # 14  (Theorieanalyse)
         self.setStyleSheet(build_style(UI_THEMES[self._ui_theme]))
         self.resize(1040, 720)
         # Seitenwechsel mitschreiben (für »Zurück« zur vorigen Seite).
@@ -3546,6 +3555,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # Jede daten-abgeleitete Seite bei ANKUNFT frisch aufbauen — so heilt sie sich
         # selbst, egal welche Änderung woanders (Editor, Dialog, Laden) sie veraltet hat.
         # (Früher nur Home/Fällig; Bibliothek/Statistik/Repertoire-Baum blieben stehen.)
+        if new == 14:
+            self.theory_page.refresh_selection()
         if new == 1:
             self._refresh_library()
         elif new == 2:
@@ -3616,6 +3627,7 @@ class MainWindow(QtWidgets.QMainWindow):
             (t("ERKUNDEN", "EXPLORE"), [
                 (t("Eröffnungs-Explorer", "Opening explorer"), self._open_explorer, 6),
                 (t("Gegen Stockfish", "Play Stockfish"), self._open_sparring, 4),
+                (t("Theorieanalyse", "Theory analysis"), self._open_theory, 14),
             ]),
         ]
         for header, items in groups:
@@ -3676,6 +3688,7 @@ class MainWindow(QtWidgets.QMainWindow):
             11: t("Heute fällig", "Due today"),
             12: t("Start", "Home"),
             13: t("Repertoire-Baum", "Repertoire tree"),
+            14: t("Theorieanalyse", "Theory analysis"),
         }
         return names.get(index, "")
 
@@ -3942,6 +3955,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """Billiger Fingerabdruck des Repertoires (Baum-ID + Seite + Knotenzahl).
         Ändert er sich, gehören alte Prüf-Ergebnisse nicht mehr zum jetzigen Stand."""
         return tuple(sorted((t.id, t.side, len(t.nodes)) for t in self.tree_store.all()))
+
+    def _open_theory(self) -> None:
+        self.stack.setCurrentIndex(14)
 
     def _open_tuv(self) -> None:
         self.stack.setCurrentIndex(3)

@@ -1,0 +1,178 @@
+"""Theorieanalyse-Seite (Auftrag 3): Auswahl, Pflicht-Freigabe, Lauf im Thread,
+Fortschritt, Zustände, Ergebnisliste (Filter/Sortierung), Brett — Ersatz-Engine."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import chess  # noqa: E402
+import chess.engine  # noqa: E402
+from PySide6 import QtCore, QtWidgets  # noqa: E402
+
+from opening_trainer import theory as th  # noqa: E402
+from qt_app import theory_page as tp  # noqa: E402
+from tests.test_analysis_cache import _epd  # noqa: E402
+from tests.test_engine_infra import MultiPVEngine  # noqa: E402
+
+GOOD = ('[Event "Italienisch"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 (3. Bb5 a6) 3... Bc5 4. c3 *\n\n'
+        '[Event "Schottisch"]\n\n1. e4 e5 2. Nf3 Nc6 3. d4 exd4 *\n')
+EVALS = {_epd("e2e4", "e7e5", "g1f3", "b8c6", "f1b5"): (60, None),
+         _epd("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"): (-50, None),
+         _epd("e2e4", "e7e6"): (-30, None)}
+
+
+def _win(tmp_path, monkeypatch, text=GOOD, name="Weiss.pgn", engine=None):
+    import qt_app.engine as qe
+    import qt_app.main_window as mw
+    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    monkeypatch.setattr(qe, "_custom_stockfish", None)
+    for n in ("information", "warning", "critical", "question"):
+        monkeypatch.setattr(QtWidgets.QMessageBox, n, staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Ok))
+    win = mw.MainWindow()
+    pgn = tmp_path / name
+    pgn.write_text(text)
+    win._add_pgn_source(str(pgn))
+    win._assign_side_for_file(name, "white")
+    eng = engine or MultiPVEngine(EVALS)
+    monkeypatch.setattr(qe, "find_stockfish", lambda: tmp_path / "fake-sf")
+    monkeypatch.setattr(chess.engine.SimpleEngine, "popen_uci", staticmethod(lambda _p: eng))
+    win._open_theory()
+    return win, win.theory_page, eng
+
+
+def _wait(page, timeout_ms=15000):
+    loop = QtCore.QEventLoop()
+    t = QtCore.QElapsedTimer()
+    t.start()
+    while page._thread is not None and t.elapsed() < timeout_ms:
+        loop.processEvents(QtCore.QEventLoop.AllEvents, 50)
+    assert page._thread is None, "Lauf nicht beendet"
+
+
+def test_page_is_its_own_mode_in_the_sidebar(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    assert win.stack.currentIndex() == 14 and win._page_name(14) in ("Theorieanalyse", "Theory analysis")
+    assert page.profile.count() == 4 and page.profile.currentData() == "theorie"
+
+
+def test_scopes_select_the_right_chapters(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    page.scope.setCurrentIndex(0)
+    assert {tr.name for tr in page.selected_trees()} == {"Italienisch", "Schottisch"}
+    page.color.setCurrentIndex(1)                                   # Schwarz: keine Bäume
+    assert page.selected_trees() == [] and not page.start_btn.isEnabled()
+    page.color.setCurrentIndex(0)
+    page.scope.setCurrentIndex(1)
+    assert page.file.currentData() == "Weiss.pgn" and len(page.selected_trees()) == 2
+    page.scope.setCurrentIndex(2)
+    assert page.chapters.count() == 2 and page.selected_trees() == []
+    page.chapters.item(1).setCheckState(QtCore.Qt.Checked)
+    assert [tr.name for tr in page.selected_trees()] == ["Schottisch"]
+    assert page.start_btn.isEnabled()
+
+
+def test_strict_release_is_mandatory(tmp_path, monkeypatch):
+    bad = '[Event "Kaputt"]\n\n1. e4 e5 (1... c5 2. Ke3) 2. Nf3 *\n'
+    win, page, eng = _win(tmp_path, monkeypatch, text=bad, name="Fehler.pgn")
+    monkeypatch.setattr(win, "_strict_pgn", lambda: False)          # Menü-Schalter aus …
+    page.refresh_selection()
+    ok, text = page.release_status(page.selected_trees())
+    assert ok is False and "Fehler.pgn" in text                     # … Theorie bleibt gesperrt
+    assert not page.start_btn.isEnabled()
+    page.start()                                                    # auch direkter Aufruf blockiert
+    assert page._thread is None and eng.calls == []
+
+
+def test_full_run_in_thread_and_results(tmp_path, monkeypatch):
+    win, page, eng = _win(tmp_path, monkeypatch)
+    trees_before = win.tree_store.to_dict()
+    page.start()
+    _wait(page)
+    rep = page.report
+    assert rep.state == th.STATE_DONE
+    assert "✓" in page.status.text() and str(rep.progress.total) in page.status.text()
+    assert win.tree_store.to_dict() == trees_before                  # Repertoire unverändert
+    # Eigene Züge: sortierbar nach Priorität, dringend oben nach absteigender Sortierung
+    page.view.setCurrentIndex(0)
+    page.table.sortItems(0, QtCore.Qt.DescendingOrder)
+    top = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    assert top.move_san == "Bc4" and top.priority == th.PRIO_URGENT
+    heads = [page.table.horizontalHeaderItem(i).text() for i in range(page.table.columnCount())]
+    assert len(heads) == 10
+    # Filter
+    page.min_prio.setCurrentIndex(page.min_prio.findData(th.PRIO_RANK[th.PRIO_URGENT]))
+    assert page.table.rowCount() == 1
+    page.min_prio.setCurrentIndex(0)
+    page.text_filter.setText("Schottisch")
+    assert all(page.table.item(r, 1).text() == "Schottisch" for r in range(page.table.rowCount()))
+    page.text_filter.setText("")
+    # Gegnerstellungen mit fehlenden Fortsetzungen
+    page.view.setCurrentIndex(1)
+    texts = [page.table.item(r, 5).text() for r in range(page.table.rowCount())]
+    assert any("e6" in x for x in texts)
+    # Variantenenden
+    page.view.setCurrentIndex(2)
+    assert page.table.rowCount() == 3
+    # Stellung aufs Brett
+    page.view.setCurrentIndex(0)
+    page.table.selectRow(0)
+    obj = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    assert page.shown_fen == obj.fen and "FEN:" in page.detail.text()
+
+
+def test_cancel_and_resume(tmp_path, monkeypatch):
+    win, page, eng = _win(tmp_path, monkeypatch)
+    real = eng.analyse
+
+    def slow(*a, **k):
+        page._worker.cancel()                                       # Abbruch während der 1. Stellung
+        return real(*a, **k)
+
+    monkeypatch.setattr(eng, "analyse", slow)
+    page.start()
+    _wait(page)
+    assert page.report.state == th.STATE_CANCELLED
+    assert "⏹" in page.status.text() and "✓" not in page.status.text().split("\n")[0]
+    monkeypatch.setattr(eng, "analyse", real)
+    page.start()
+    _wait(page)
+    assert page.report.state == th.STATE_DONE and page.report.progress.from_cache >= 1
+
+
+def test_failure_is_shown_as_failed(tmp_path, monkeypatch):
+    class Boom(MultiPVEngine):
+        def analyse(self, *a, **k):
+            raise chess.engine.EngineTerminatedError("Engine weg")
+
+    win, page, eng = _win(tmp_path, monkeypatch, engine=Boom())
+    page.start()
+    _wait(page)
+    assert page.report.state == th.STATE_FAILED
+    first = page.status.text().split("\n")[0]
+    assert "✗" in first and "Engine weg" in page.status.text()
+
+
+def test_progress_text_lists_every_figure(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    p = th.Progress(total=10, done=4, from_cache=3, incomplete=1, current_chapter="K",
+                    current_path="1.e4", elapsed_s=75, state=th.STATE_RUNNING)
+    text = page.progress_text(p)
+    for part in ("10", "4", "3", "1", "5", "K", "1.e4", "0:01:15"):
+        assert part in text
+
+
+def test_engine_dialog_offers_reference_profile(tmp_path, monkeypatch):
+    from opening_trainer.engine_config import EngineCapabilities, OptionSpec
+    win, page, _ = _win(tmp_path, monkeypatch)
+    caps = EngineCapabilities("Stockfish 18", "x", "/sf", {
+        "Threads": OptionSpec("spin", 1, 1, 1024), "Hash": OptionSpec("spin", 16, 1, 99999),
+        "MultiPV": OptionSpec("spin", 1, 1, 256)})
+    monkeypatch.setattr(win, "_engine_probe", lambda _p: (caps, None))
+    win._show_engine_settings()
+    assert win._eng_fields[("referenz", "clear_hash")].isChecked()
+    assert not win._eng_fields[("theorie", "clear_hash")].isChecked()
+    win._eng_fields[("theorie", "clear_hash")].setChecked(True)
+    win._eng_save()
+    assert win.engine_settings.profile("theorie").clear_hash is True
