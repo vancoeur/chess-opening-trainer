@@ -1,13 +1,13 @@
 # Entwicklungs- und Prüfbericht: Entwicklungsauftrag 2, konfigurierbare Engine-Infrastruktur
 
-Stand: 28.11.2026 · Zweig `claude/program-interface-overview-b4216c` · **nicht auf `main`, nicht gepusht**
+Stand: 28.11.2026 · auf `main` und bei GitHub (`ae0119a`), Tag gepusht · **App noch nicht neu gebaut**
 
 ## Versionierung
 
 | Stand | Commit | Inhalt |
 |---|---|---|
 | Ausgangspunkt | `c2feee5` | Entwicklungsauftrag 1 (PGN-Fehlerprotokoll, drei Prüfzustände) |
-| **Phase A** | **`6bb8edb`**, Tag **`qs-auftrag2-phase-a`** (lokal, annotiert) | QS-Abschluss: Integrationstests mit echter Engine, strenger PGN-Modus, python-chess fixiert |
+| **Phase A** | **`6bb8edb`**, Tag **`qs-auftrag2-phase-a`** (annotiert, auf GitHub) | QS-Abschluss: Integrationstests mit echter Engine, strenger PGN-Modus, python-chess fixiert |
 | **Phase B** | **`b857dd1`** | Engine-Konfiguration, Profile, Bewertungslogik, MultiPV/root_moves, Cache-Härtung |
 | Bericht | dieser Commit | nur Dokumentation |
 
@@ -122,4 +122,4 @@ Die bestehenden Tests in `tests/test_analysis_cache.py` wurden an das neue Cache
 4. **`judge_user_move` (`qt_app/engine.py:80`)** ist weiterhin ungenutzter Altcode und rechnet noch mit Matt-Ersatzzahlen. Empfehlung: entfernen oder auf `engine_eval.judge` umstellen.
 5. **Unbestätigter eigener Stockfish-Pfad.** Ein selbst gewählter Pfad wird beim Speichern geprüft. Wird die Datei später gelöscht, fällt die App still auf die mitgelieferte Engine zurück; im Dialog ist das sichtbar, sonst nicht.
 6. **Bundle-Version:** Die gebaute App trägt weiter die Nummer 1.6.3. In `/Applications` ist noch der Stand von `40a9d1a` installiert; Auftrag 1 und 2 sind dort **nicht** enthalten.
-7. **Tag und Commits sind nur lokal.** Nichts ist auf `main` oder bei GitHub.
+7. **Kein Release.** Code und Tag sind auf `main` und bei GitHub. Es gibt aber weder eine neue Versionsnummer noch ein GitHub-Release, und das App-Bundle ist noch nicht neu gebaut.
