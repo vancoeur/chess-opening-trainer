@@ -10,7 +10,8 @@ from pathlib import Path
 
 import chess.pgn
 
-from opening_trainer.pgn_loader import _build_name, _read_games_from_text
+from opening_trainer.pgn_loader import _build_name
+from opening_trainer import pgn_errors
 from opening_trainer.repertoire_tree import RepertoireTree
 
 
@@ -58,13 +59,43 @@ def _dedupe_names(trees: list[RepertoireTree]) -> None:
             tr.name = f"{base} ({seen[base]})" if base else f"({seen[base]})"
 
 
-def import_pgn_text(pgn_text: str, side: str = "none") -> list[RepertoireTree]:
-    """Ein Baum pro Spiel im PGN-Text (Varianten erhalten)."""
-    trees = [tree_from_game(game, side) for game in _read_games_from_text(pgn_text)]
-    _dedupe_names(trees)
+def import_pgn_text(pgn_text: str, side: str = "none", source_name: str = "",
+                    issues: list | None = None) -> list[RepertoireTree]:
+    """Ein Baum pro Spiel im PGN-Text (Varianten erhalten).
+
+    Nichts geht stillschweigend verloren: jedes Problem landet als
+    ``pgn_errors.PgnIssue`` in ``issues`` (falls übergeben).
+    - Kapitel mit ungültiger Startstellung (FEN) oder ganz ohne Züge werden NICHT
+      übernommen (vorher: Absturz der ganzen Datei bzw. leeres Kapitel »?«).
+    - An einem illegalen/unlesbaren Zug bleibt der gültige Teil davor erhalten
+      (wie bisher), die abgeschnittene Stelle wird aber mit Ort protokolliert."""
+    log = issues if issues is not None else []
+    kept: list = []
+    for game in pgn_errors.read_games_traced(pgn_text):
+        headers = {str(k): str(v) for k, v in game.headers.items()}
+        try:
+            game.board()                                   # FEN-Kopf gültig?
+        except ValueError as exc:
+            log.append(pgn_errors.PgnIssue(
+                file=source_name, chapter=_build_name(headers, [], None),
+                kind=pgn_errors.BAD_START, detail=str(exc)[:160]))
+            continue
+        tree = tree_from_game(game, side)
+        kept.append((tree, game))
+    _dedupe_names([tr for tr, _g in kept])
+    trees: list[RepertoireTree] = []
+    for tree, game in kept:
+        log.extend(pgn_errors.issues_for_game(game, source_name, tree.name))
+        if len(tree.nodes) <= 1:                           # nur die Wurzel: kein einziger Zug
+            log.append(pgn_errors.PgnIssue(
+                file=source_name, chapter=tree.name, kind=pgn_errors.EMPTY_CHAPTER))
+            continue
+        trees.append(tree)
     return trees
 
 
-def import_pgn_file(path: str | Path, side: str = "none") -> list[RepertoireTree]:
+def import_pgn_file(path: str | Path, side: str = "none",
+                    issues: list | None = None) -> list[RepertoireTree]:
     p = Path(path)
-    return import_pgn_text(p.read_text(encoding="utf-8-sig"), side=side)
+    return import_pgn_text(p.read_text(encoding="utf-8-sig"), side=side,
+                           source_name=p.name, issues=issues)

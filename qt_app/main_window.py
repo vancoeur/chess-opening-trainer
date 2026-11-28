@@ -257,6 +257,8 @@ class _TuvWorker(QtCore.QObject):
         self._jobs = jobs                     # [(line, chess.Color), …]
         self._cancel = False
         self._cache_path = cache_path
+        self.checked = 0                      # fertig geprüfte Varianten (auch für »fehlgeschlagen nach …«)
+        self.total = len(jobs)
 
     def cancel(self) -> None:
         self._cancel = True
@@ -301,6 +303,7 @@ class _TuvWorker(QtCore.QObject):
                                      start_fen=getattr(getattr(line, "tree", None), "start_fen", None),
                                      cache=cache)
                 checked += 1
+                self.checked = checked
                 if issues:
                     results.append({"line": line, "issues": issues})
                 if time.monotonic() - last_save > self.SAVE_EVERY_S:
@@ -498,6 +501,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.trees_path = data / "repertoire_trees.json"
         self.position_schedule_path = data / "position_schedule.json"
         self.analysis_cache_path = data / "analysis_cache.json"   # Stockfish-Zwischenspeicher je Stellung
+        self.pgn_log_path = data / "pgn_fehlerprotokoll.txt"        # was beim Einlesen nicht übernommen wurde
+        self._pgn_issues: list = []
         try:
             run_migration(data, legacy_lines)
         except Exception:  # noqa: BLE001 — die Migration darf den Start nie verhindern
@@ -636,6 +641,9 @@ class MainWindow(QtWidgets.QMainWindow):
         trees_act.triggered.connect(self._manage_trees)
         reset_act = file_menu.addAction(t("Repertoire leeren …", "Clear repertoire …"))
         reset_act.triggered.connect(self._reset_repertoire)
+        file_menu.addSeparator()
+        log_act = file_menu.addAction(t("PGN-Fehlerprotokoll …", "PGN error log …"))
+        log_act.triggered.connect(self._show_pgn_protocol)
 
         # (Das frühere »Gehe zu«-Menü ist entfallen — die feste Seitenleiste links
         #  übernimmt die Navigation. Die gewohnten Tastenkürzel bleiben über
@@ -1920,6 +1928,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_sub.setObjectName("hint")
         outer.addWidget(self.home_sub)
 
+        # Hinweis, wenn beim Einlesen etwas NICHT (vollständig) übernommen wurde —
+        # nichts soll beim automatischen Abgleich kommentarlos wegfallen.
+        self.home_pgn_warn = QtWidgets.QFrame()
+        warn = QtWidgets.QHBoxLayout(self.home_pgn_warn)
+        warn.setContentsMargins(0, 0, 0, 0)
+        self.home_pgn_warn_label = self._plain_label("")
+        self.home_pgn_warn_label.setWordWrap(True)
+        warn.addWidget(self.home_pgn_warn_label, 1)
+        warn_btn = QtWidgets.QPushButton(t("Details ansehen", "Show details"))
+        warn_btn.setObjectName("more")
+        warn_btn.clicked.connect(self._show_pgn_protocol)
+        warn.addWidget(warn_btn, 0)
+        self.home_pgn_warn.setVisible(False)
+        outer.addWidget(self.home_pgn_warn)
+
         # --- Hero-Karte: heutige Übung (sichtbar, sobald ein Repertoire da ist) ---
         self.home_hero = QtWidgets.QFrame()
         self.home_hero.setObjectName("hero")
@@ -2083,6 +2106,12 @@ class MainWindow(QtWidgets.QMainWindow):
             for k in fc:
                 fc[k] += f[k]
         has_rep = bool(self.tree_store.all())
+        if self._pgn_issues:
+            self.home_pgn_warn_label.setText(
+                t("⚠ Beim Einlesen deiner PGN-Dateien gab es Probleme: ",
+                  "⚠ There were problems reading your PGN files: ")
+                + self._pgn_issue_summary() + ".")
+        self.home_pgn_warn.setVisible(bool(self._pgn_issues))
         total = len(self._due_items())
         # »diese Woche« KUMULATIV (fällig in 7 Tagen, inkl. heute/morgen) — die
         # disjunkten Eimer von due_forecast bleiben unangetastet, nur die Anzeige
@@ -2924,13 +2953,77 @@ class MainWindow(QtWidgets.QMainWindow):
         """Hält die automatisch erzeugten Repertoire-Bäume + Positions-Karten mit den
         geladenen Quellen + Seiten-Zuordnungen in Sync (speist die Tagessitzung).
         Idempotent, additiv — Editor-Bäume bleiben. Darf den Ablauf nie verhindern."""
+        from opening_trainer import pgn_errors
         try:
-            sync_auto_trees(self._effective_sources(), self.opening_sides,
-                            self.schedule_store, self.tree_store, self.position_schedule)
+            report = sync_auto_trees(self._effective_sources(), self.opening_sides,
+                                     self.schedule_store, self.tree_store, self.position_schedule)
+            self._pgn_issues = list(report.issues)
             self.tree_store.save(self.trees_path)
             self.position_schedule.save(self.position_schedule_path)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 — darf den Start nie verhindern, aber nicht still
+            self._pgn_issues = [pgn_errors.PgnIssue(
+                file="", chapter="", kind=pgn_errors.OTHER,
+                detail=t("Abgleich der PGN-Quellen fehlgeschlagen: ", "Syncing the PGN sources failed: ")
+                + f"{type(exc).__name__}: {exc}"[:160])]
+        self._write_pgn_log()
+
+    def _write_pgn_log(self) -> None:
+        """Schreibt das aktuelle PGN-Fehlerprotokoll als Textdatei in den Datenordner."""
+        from datetime import datetime
+        from opening_trainer import pgn_errors
+        from opening_trainer.atomic_io import atomic_write_text
+        try:
+            atomic_write_text(self.pgn_log_path, pgn_errors.protocol_text(
+                self._pgn_issues, datetime.now().strftime("%Y-%m-%d %H:%M"),
+                en=(i18n.language() != "de")))
+        except OSError:
             pass
+
+    def _pgn_issue_summary(self, issues=None) -> str:
+        """Kurzer Satz für Hinweise: »N Kapitel nicht übernommen, M Varianten abgeschnitten«."""
+        from opening_trainer import pgn_errors
+        issues = self._pgn_issues if issues is None else issues
+        skipped, cut = pgn_errors.summary_counts(issues)
+        parts = []
+        if skipped:
+            parts.append(t(f"{skipped} Kapitel/Datei(en) nicht übernommen",
+                           f"{skipped} chapter(s)/file(s) not imported"))
+        if cut:
+            parts.append(t(f"{cut} Variante(n) an einem fehlerhaften Zug abgeschnitten",
+                           f"{cut} variation(s) cut off at a faulty move"))
+        return ", ".join(parts)
+
+    def _show_pgn_protocol(self) -> None:
+        """Zeigt das PGN-Fehlerprotokoll (eine Zeile je Problem) in einem Fenster."""
+        from opening_trainer import pgn_errors
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(t("PGN-Fehlerprotokoll", "PGN error log"))
+        dlg.resize(760, 420)
+        lay = QtWidgets.QVBoxLayout(dlg)
+        head = QtWidgets.QLabel(
+            (t("Probleme beim Einlesen deiner PGN-Dateien: ", "Problems reading your PGN files: ")
+             + self._pgn_issue_summary() + ".") if self._pgn_issues else
+            t("Keine Probleme — alle geladenen PGN-Dateien wurden vollständig übernommen.",
+              "No problems — all loaded PGN files were imported completely."))
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        box = QtWidgets.QPlainTextEdit()
+        box.setReadOnly(True)
+        en = i18n.language() != "de"
+        box.setPlainText("\n\n".join(pgn_errors.format_issue(i, en) for i in self._pgn_issues))
+        box.setVisible(bool(self._pgn_issues))
+        lay.addWidget(box, 1)
+        where = QtWidgets.QLabel(t(f"Gespeichert als: {self.pgn_log_path}", f"Saved as: {self.pgn_log_path}"))
+        where.setObjectName("hint")
+        where.setWordWrap(True)
+        where.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        lay.addWidget(where)
+        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok)
+        btns.accepted.connect(dlg.accept)
+        lay.addWidget(btns)
+        self._pgn_protocol_dialog = dlg          # für Tests erreichbar
+        self._pgn_protocol_text = box.toPlainText()
+        dlg.open()
 
     def _add_pgn_source(self, path: str) -> int:
         """Fügt eine PGN-Quelle (Datei ODER Ordner) HINZU (ersetzt nicht). Gibt die
@@ -3649,16 +3742,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tuv_cancel_btn.setVisible(False)
 
     def _on_tuv_failed(self, msg: str) -> None:
+        worker = self._tuv_worker
+        checked = getattr(worker, "checked", 0)
+        total = getattr(worker, "total", 0)
         self._teardown_tuv_thread()
+        self._tuv_shown_sig = None                 # ein Fehlschlag ist KEIN Prüfergebnis
+        self.tuv_list.clear()
         if msg == "nostockfish":
             self.tuv_status.setText(t(
-                "Stockfish nicht gefunden. Installiere es einmalig im Terminal mit "
-                "»brew install stockfish« — danach läuft die Prüfung.",
-                "Stockfish not found. Install it once in the Terminal with "
+                "✗ Prüfung fehlgeschlagen: Stockfish nicht gefunden. Installiere es einmalig im "
+                "Terminal mit »brew install stockfish« — danach läuft die Prüfung.",
+                "✗ Check failed: Stockfish not found. Install it once in the Terminal with "
                 "»brew install stockfish« — then the check will run.",
             ))
         else:
-            self.tuv_status.setText(t(f"Prüfung fehlgeschlagen: {msg}", f"Check failed: {msg}"))
+            self.tuv_status.setText(t(
+                f"✗ Prüfung fehlgeschlagen nach {checked} von {total} Varianten "
+                f"({total - checked} ungeprüft): {msg}. Das ist KEIN Ergebnis über dein "
+                "Repertoire — bitte erneut starten.",
+                f"✗ Check failed after {checked} of {total} variations "
+                f"({total - checked} unchecked): {msg}. This is NOT a verdict on your "
+                "repertoire — please start again."))
 
     def _on_tuv_finished(self, results: list, checked: int | None = None,
                          total: int | None = None, reused: int = 0) -> None:
@@ -3683,21 +3787,27 @@ class MainWindow(QtWidgets.QMainWindow):
                        f" So far {len(results)} variations with findings.") if results
                      else t(" Bisher keine Auffälligkeit.", " Nothing suspicious so far."))
             self.tuv_status.setText(t(
-                f"Abgebrochen nach {checked} von {total} Varianten — das Ergebnis ist "
-                f"unvollständig.{found} Ein neuer Start macht dort weiter, wo die Prüfung "
-                "aufgehört hat (schon geprüfte Stellungen gehen schnell).",
-                f"Cancelled after {checked} of {total} variations — the result is "
-                f"incomplete.{found} Starting again picks up where it stopped "
-                "(already checked positions are quick).") + reused_txt)
+                f"⏹ Abgebrochen — {checked} von {total} Varianten geprüft, "
+                f"{total - checked} noch ungeprüft. Das Ergebnis ist unvollständig und sagt "
+                f"nichts über die ungeprüften Varianten.{found} Ein neuer Start geht schnell über "
+                "die schon geprüften Stellungen hinweg.",
+                f"⏹ Cancelled — {checked} of {total} variations checked, "
+                f"{total - checked} still unchecked. The result is incomplete and says nothing "
+                f"about the unchecked variations.{found} Starting again skips quickly over "
+                "positions already checked.") + reused_txt)
         elif not results:
-            self.tuv_status.setText(t(
-                "Geprüft — keine Auffälligkeiten. Dein Repertoire ist sauber. ✓",
-                "Checked — nothing suspicious. Your repertoire is clean. ✓",
+            done = (t(f"✓ Vollständig geprüft ({total} von {total} Varianten) — ",
+                      f"✓ Fully checked ({total} of {total} variations) — ") if total else "")
+            self.tuv_status.setText(done + t(
+                "keine Auffälligkeiten. Dein Repertoire ist sauber. ✓",
+                "nothing suspicious. Your repertoire is clean. ✓",
             ) + reused_txt)
             return
         else:
             patzer = sum(1 for r in results for i in r["issues"] if i.severity == "patzer")
-            self.tuv_status.setText(t(
+            done = (t(f"✓ Vollständig geprüft ({total} von {total} Varianten) — ",
+                      f"✓ Fully checked ({total} of {total} variations) — ") if total else "")
+            self.tuv_status.setText(done + t(
                 f"{len(results)} Varianten mit Auffälligkeiten ({total_issues} insgesamt, "
                 f"davon {patzer} Patzer). Klick eine Variante zum Üben.",
                 f"{len(results)} variations with findings ({total_issues} total, "
@@ -5606,23 +5716,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_auto_trees()
         self._refresh_all_views()
 
-    def _pgn_error_count(self, paths) -> int:
-        """Zahl der Kapitel mit PGN-Lesefehlern (python-chess kürzt eine Linie am
-        ersten kaputten Zug still ab) — damit der Import nicht heimlich verkürzt."""
-        import chess.pgn
-        n = 0
-        for p in paths:
-            try:
-                with open(p, encoding="utf-8-sig", errors="replace") as fh:
-                    while True:
-                        g = chess.pgn.read_game(fh)
-                        if g is None:
-                            break
-                        if g.errors:
-                            n += 1
-            except OSError:
-                continue
-        return n
+    def _pgn_issues_for(self, paths) -> list:
+        """Protokoll-Einträge (aus dem letzten Abgleich), die diese Dateien betreffen."""
+        names = {Path(p).name for p in paths}
+        return [i for i in self._pgn_issues if i.file in names]
 
     def _load_pgn_dialog(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -5648,11 +5745,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lib_sub.setText(t(
             f"{added} Eröffnungen hinzugefügt — {len(self._catalog())} insgesamt. Klick eine an, um sie im Repertoire-Baum zu öffnen.",
             f"Added {added} openings — {len(self._catalog())} in total. Click one to open it in the repertoire tree."))
-        errs = self._pgn_error_count([path])
+        errs = self._pgn_issues_for([path])
         if errs:
-            self.lib_sub.setText(self.lib_sub.text() + t(
-                f"   ⚠ {errs} Kapitel mit PGN-Fehlern — evtl. unvollständig importiert.",
-                f"   ⚠ {errs} chapter(s) had PGN errors — may be imported incompletely."))
+            self.lib_sub.setText(self.lib_sub.text() + "   ⚠ " + self._pgn_issue_summary(errs) + t(
+                " — Details: Datei → PGN-Fehlerprotokoll.", " — details: File → PGN error log."))
         self._show_tree_report(source=path)  # Bericht + »Jetzt diese Datei üben«
 
     def _tree_report_lines(self) -> list:
@@ -5763,10 +5859,10 @@ class MainWindow(QtWidgets.QMainWindow):
             msg_en += (f" {unassigned} without a color — pick them via the »Unassigned« filter "
                        "and assign them to White/Black.")
         from opening_trainer.tree_sync import pgn_files_of_source
-        errs = self._pgn_error_count(pgn_files_of_source(folder))
+        errs = self._pgn_issues_for(pgn_files_of_source(folder))
         if errs:
-            msg_de += f" ⚠ {errs} Kapitel mit PGN-Fehlern — evtl. unvollständig importiert."
-            msg_en += f" ⚠ {errs} chapter(s) had PGN errors — may be imported incompletely."
+            msg_de += " ⚠ " + self._pgn_issue_summary(errs) + " — Details: Datei → PGN-Fehlerprotokoll."
+            msg_en += " ⚠ " + self._pgn_issue_summary(errs) + " — details: File → PGN error log."
         self._open_library()                  # Ergebnis sichtbar machen (Feedback am richtigen Ort)
         self.lib_sub.setText(t(msg_de, msg_en))
         self._show_tree_report(source=folder)  # Bericht + »Jetzt diesen Ordner üben«

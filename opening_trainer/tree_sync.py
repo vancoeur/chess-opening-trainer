@@ -14,13 +14,14 @@ Reines Modul (kein Qt) — wie ``migration_v2`` aufgebaut und testbar.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import chess
 
 from opening_trainer.repertoire_tree import RepertoireTree, WHITE, BLACK, NONE
 from opening_trainer.pgn_tree_import import import_pgn_file
+from opening_trainer import pgn_errors
 from opening_trainer.scheduler import is_new
 
 AUTO = "_auto"
@@ -37,6 +38,9 @@ class SyncReport:
     sided: int = 0
     positions_seeded: int = 0
     removed_legacy: int = 0
+    # Alles, was beim Einlesen nicht (vollständig) übernommen wurde — nichts wird
+    # mehr kommentarlos übersprungen (``pgn_errors.PgnIssue``).
+    issues: list = field(default_factory=list)
 
 
 def dominant_side(sides, source_name: str) -> str:
@@ -118,6 +122,11 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
     seen_files: set = set()                # aufgelöste Dateipfade -> jede Datei NUR EINMAL
     built_keys: set = set()                # (Quellname, Kapitelname) -> nie zwei gleiche Einträge
     for src in sources:
+        if not Path(src).exists():
+            report.issues.append(pgn_errors.PgnIssue(
+                file=Path(src).name, chapter="", kind=pgn_errors.MISSING_SOURCE,
+                detail=str(src)))
+            continue
         for f in pgn_files_of_source(src):
             try:
                 key = f.resolve()          # dieselbe PGN über Ordner UND Datei geladen? nur 1×
@@ -129,8 +138,14 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
             source_name = f.name
             side = dominant_side(sides, source_name)
             try:
-                trees = import_pgn_file(f, side=side)
-            except Exception:  # noqa: BLE001 — eine kaputte Quelle blockiert die anderen nicht
+                trees = import_pgn_file(f, side=side, issues=report.issues)
+            except Exception as exc:  # noqa: BLE001 — eine kaputte Quelle blockiert die anderen nicht …
+                # … wird aber PROTOKOLLIERT statt still übersprungen.
+                cause = ("Zeichenkodierung ist kein UTF-8" if isinstance(exc, UnicodeDecodeError)
+                         else f"{type(exc).__name__}: {exc}")
+                report.issues.append(pgn_errors.PgnIssue(
+                    file=source_name, chapter="", kind=pgn_errors.UNREADABLE_FILE,
+                    detail=cause[:160]))
                 continue
             for tr in trees:
                 if (source_name, tr.name) in owned:
