@@ -34,6 +34,14 @@ class MoveIssue:
     loss_cp: int        # um so viele Centibauern schlechter als der beste Zug
     eval_after_cp: int  # Bewertung nach dem gespielten Zug (aus seiner Sicht)
     severity: str       # "patzer" | "ungenau"
+    # Matt gesondert (statt nur als Ersatzzahl ±10000): Matt in N aus Sicht des
+    # Ziehenden — positiv = er setzt matt, negativ = er wird matt gesetzt.
+    best_mate: int | None = None        # Matt, das der beste Zug erzwungen hätte
+    eval_after_mate: int | None = None  # Matt-Bewertung nach dem gespielten Zug
+
+    @property
+    def missed_mate(self) -> bool:
+        return mate_issue(self.best_mate, self.eval_after_mate) == "matt_verpasst"
 
 
 # Schwellen für die Bewertung eines vom Repertoire abweichenden Zuges beim Üben.
@@ -92,6 +100,20 @@ def judge_deviation(loss_cp: int, eval_after_cp: int) -> str:
     if loss_cp > DEVIATION_OK:
         return "ungenau"
     return "gleichwertig"
+
+
+def mate_issue(best_mate: int | None, played_mate: int | None) -> str | None:
+    """Matt-Fälle, die die Centibauern-Rechnung nicht sauber erfasst.
+
+    ``"matt_verpasst"``: der beste Zug hätte ein Matt erzwungen, der gespielte Zug
+    nicht mehr (auch wenn die Stellung danach noch gewonnen aussieht).
+    ``"ins_matt"``: nach dem gespielten Zug wird man matt gesetzt, obwohl der beste
+    Zug das vermieden hätte. Sonst ``None`` (auch wenn man ohnehin matt geht)."""
+    if best_mate is not None and best_mate > 0 and (played_mate is None or played_mate <= 0):
+        return "matt_verpasst"
+    if played_mate is not None and played_mate < 0 and (best_mate is None or best_mate > 0):
+        return "ins_matt"
+    return None
 
 
 def classify_loss(loss_cp: int, eval_after_cp: int) -> str | None:

@@ -245,13 +245,18 @@ class _TuvWorker(QtCore.QObject):
     """Läuft im Hintergrund-Thread: prüft jede Repertoire-Variante mit Stockfish."""
 
     progress = QtCore.Signal(int, int, str)   # erledigt, gesamt, Linienname
-    finished = QtCore.Signal(list)            # [{"line": …, "issues": [MoveIssue, …]}]
+    # [{"line": …, "issues": [MoveIssue, …]}], fertig geprüfte Varianten, Varianten gesamt,
+    # wiederverwendete Stellungen aus dem Zwischenspeicher
+    finished = QtCore.Signal(list, int, int, int)
     failed = QtCore.Signal(str)               # Fehlertext ("nostockfish" o. Ä.)
 
-    def __init__(self, jobs: list) -> None:
+    SAVE_EVERY_S = 3.0                        # Zwischenspeicher spätestens alle 3 s sichern
+
+    def __init__(self, jobs: list, cache_path=None) -> None:
         super().__init__()
         self._jobs = jobs                     # [(line, chess.Color), …]
         self._cancel = False
+        self._cache_path = cache_path
 
     def cancel(self) -> None:
         self._cancel = True
@@ -270,24 +275,49 @@ class _TuvWorker(QtCore.QObject):
             self.failed.emit(str(exc))
             return
 
+        import time
+        from opening_trainer.analysis_cache import AnalysisCache
+        cache = AnalysisCache.load(self._cache_path) if self._cache_path else None
+
+        def save_cache() -> None:
+            if cache is not None:
+                try:
+                    cache.save(self._cache_path)
+                except OSError:
+                    pass                      # Zwischenspeicher ist nur Beschleunigung
+
         limit = chess.engine.Limit(depth=12)
         results: list = []
         total = len(self._jobs)
+        checked = 0
+        last_save = time.monotonic()
+        error: str | None = None
         try:
             for i, (line, side) in enumerate(self._jobs, 1):
                 if self._cancel:
                     break
                 self.progress.emit(i, total, line.name)
                 issues = review_line(engine, line.moves_uci, side, limit,
-                                     start_fen=getattr(getattr(line, "tree", None), "start_fen", None))
+                                     start_fen=getattr(getattr(line, "tree", None), "start_fen", None),
+                                     cache=cache)
+                checked += 1
                 if issues:
                     results.append({"line": line, "issues": issues})
+                if time.monotonic() - last_save > self.SAVE_EVERY_S:
+                    save_cache()              # Fortschritt sichern -> Wiederaufnahme nach Abbruch/Absturz
+                    last_save = time.monotonic()
+        except Exception as exc:  # noqa: BLE001 — Engine-Absturz mitten im Lauf
+            error = str(exc) or type(exc).__name__
         finally:
+            save_cache()
             try:
                 engine.quit()
             except Exception:  # noqa: BLE001
                 pass
-        self.finished.emit(results)
+        if error is not None:
+            self.failed.emit(error)           # sonst bliebe die Prüfung ewig »laufend«
+            return
+        self.finished.emit(results, checked, total, cache.hits if cache is not None else 0)
 
 
 
@@ -389,11 +419,13 @@ class _GameAnalysisWorker(QtCore.QObject):
     done = QtCore.Signal(list)     # list[MoveIssue]
     failed = QtCore.Signal(str)
 
-    def __init__(self, moves_uci: list, side: int, start_fen: str | None = None) -> None:
+    def __init__(self, moves_uci: list, side: int, start_fen: str | None = None,
+                 cache_path=None) -> None:
         super().__init__()
         self._moves = moves_uci
         self._side = side
         self._start_fen = start_fen
+        self._cache_path = cache_path
 
     @QtCore.Slot()
     def run(self) -> None:
@@ -408,13 +440,20 @@ class _GameAnalysisWorker(QtCore.QObject):
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
             return
+        from opening_trainer.analysis_cache import AnalysisCache
+        cache = AnalysisCache.load(self._cache_path) if self._cache_path else None
         try:
             issues = review_line(engine, self._moves, self._side, chess.engine.Limit(depth=12),
-                                 start_fen=self._start_fen)
+                                 start_fen=self._start_fen, cache=cache)
             self.done.emit(issues)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
         finally:
+            if cache is not None:
+                try:
+                    cache.save(self._cache_path)
+                except OSError:
+                    pass
             try:
                 engine.quit()
             except Exception:  # noqa: BLE001
@@ -458,6 +497,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # Migration der linearen Bestandsdaten, danach laden + synchronisieren.
         self.trees_path = data / "repertoire_trees.json"
         self.position_schedule_path = data / "position_schedule.json"
+        self.analysis_cache_path = data / "analysis_cache.json"   # Stockfish-Zwischenspeicher je Stellung
         try:
             run_migration(data, legacy_lines)
         except Exception:  # noqa: BLE001 — die Migration darf den Start nie verhindern
@@ -3583,7 +3623,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tuv_status.setText(t(f"Starte Prüfung von {len(jobs)} Varianten …", f"Checking {len(jobs)} variations …"))
 
         self._tuv_thread = QtCore.QThread(self)
-        self._tuv_worker = _TuvWorker(jobs)
+        self._tuv_worker = _TuvWorker(jobs, self.analysis_cache_path)
         self._tuv_worker.moveToThread(self._tuv_thread)
         self._tuv_thread.started.connect(self._tuv_worker.run)
         self._tuv_worker.progress.connect(self._on_tuv_progress)
@@ -3620,7 +3660,8 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.tuv_status.setText(t(f"Prüfung fehlgeschlagen: {msg}", f"Check failed: {msg}"))
 
-    def _on_tuv_finished(self, results: list) -> None:
+    def _on_tuv_finished(self, results: list, checked: int | None = None,
+                         total: int | None = None, reused: int = 0) -> None:
         self._teardown_tuv_thread()
         self.tuv_list.clear()
         if self._repertoire_signature() != self._tuv_run_sig:
@@ -3633,19 +3674,35 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._tuv_shown_sig = self._tuv_run_sig
         total_issues = sum(len(r["issues"]) for r in results)
-        if not results:
+        incomplete = checked is not None and total is not None and checked < total
+        reused_txt = (t(f"  ·  {reused} schon geprüfte Stellungen wiederverwendet",
+                        f"  ·  reused {reused} already checked positions") if reused else "")
+        if incomplete:
+            # Abgebrochen: NIE »sauber« melden — ungeprüfte Varianten sind ungeprüft.
+            found = (t(f" Bisher {len(results)} Varianten mit Auffälligkeiten.",
+                       f" So far {len(results)} variations with findings.") if results
+                     else t(" Bisher keine Auffälligkeit.", " Nothing suspicious so far."))
+            self.tuv_status.setText(t(
+                f"Abgebrochen nach {checked} von {total} Varianten — das Ergebnis ist "
+                f"unvollständig.{found} Ein neuer Start macht dort weiter, wo die Prüfung "
+                "aufgehört hat (schon geprüfte Stellungen gehen schnell).",
+                f"Cancelled after {checked} of {total} variations — the result is "
+                f"incomplete.{found} Starting again picks up where it stopped "
+                "(already checked positions are quick).") + reused_txt)
+        elif not results:
             self.tuv_status.setText(t(
                 "Geprüft — keine Auffälligkeiten. Dein Repertoire ist sauber. ✓",
                 "Checked — nothing suspicious. Your repertoire is clean. ✓",
-            ))
+            ) + reused_txt)
             return
-        patzer = sum(1 for r in results for i in r["issues"] if i.severity == "patzer")
-        self.tuv_status.setText(t(
-            f"{len(results)} Varianten mit Auffälligkeiten ({total_issues} insgesamt, "
-            f"davon {patzer} Patzer). Klick eine Variante zum Üben.",
-            f"{len(results)} variations with findings ({total_issues} total, "
-            f"{patzer} blunders). Click a variation to train it.",
-        ))
+        else:
+            patzer = sum(1 for r in results for i in r["issues"] if i.severity == "patzer")
+            self.tuv_status.setText(t(
+                f"{len(results)} Varianten mit Auffälligkeiten ({total_issues} insgesamt, "
+                f"davon {patzer} Patzer). Klick eine Variante zum Üben.",
+                f"{len(results)} variations with findings ({total_issues} total, "
+                f"{patzer} blunders). Click a variation to train it.",
+            ) + reused_txt)
         for r in results:
             line = r["line"]
             item = QtWidgets.QListWidgetItem()
@@ -3665,19 +3722,38 @@ class MainWindow(QtWidgets.QMainWindow):
         name.setObjectName("rowname")
         box.addWidget(name)
         for it in issues:
-            mark = (t("⛔ Patzer", "⛔ Blunder") if it.severity == "patzer"
-                    else t("⚠ Ungenau", "⚠ Inaccuracy"))
-            ev = it.eval_after_cp / 100
+            mark, best, ev = self._issue_parts(it)
             text = t(
                 f"{mark} · Zug {it.move_number}: {it.san} — "
-                f"besser {it.best_san}  (Stellung danach {ev:+.1f})",
+                f"besser {best}  (Stellung danach {ev})",
                 f"{mark} · move {it.move_number}: {it.san} — "
-                f"better {it.best_san}  (eval after {ev:+.1f})",
+                f"better {best}  (eval after {ev})",
             )
             lbl = QtWidgets.QLabel(text)
             lbl.setObjectName("rowsub")
             box.addWidget(lbl)
         return widget
+
+    @staticmethod
+    def _fmt_eval(cp: int, mate) -> str:
+        """Bewertung lesbar: Matt als »Matt in N« statt als Ersatzzahl ±100."""
+        if mate:
+            return (t(f"Matt in {mate}", f"mate in {mate}") if mate > 0
+                    else t(f"du wirst in {-mate} matt", f"you get mated in {-mate}"))
+        return f"{cp / 100:+.1f}"
+
+    def _issue_parts(self, it) -> tuple:
+        """(Marke, bester Zug mit Matt-Hinweis, Bewertung danach) für einen Prüf-Fund."""
+        mate_after = getattr(it, "eval_after_mate", None)
+        best_mate = getattr(it, "best_mate", None)
+        if getattr(it, "missed_mate", False):
+            mark = t("⛔ Matt verpasst", "⛔ Missed mate")
+            best = f"{it.best_san} ({self._fmt_eval(0, best_mate)})"
+        else:
+            mark = (t("⛔ Patzer", "⛔ Blunder") if it.severity == "patzer"
+                    else t("⚠ Ungenau", "⚠ Inaccuracy"))
+            best = it.best_san
+        return mark, best, self._fmt_eval(it.eval_after_cp, mate_after)
 
     def _train_from_tuv(self, item: QtWidgets.QListWidgetItem) -> None:
         path = item.data(QtCore.Qt.UserRole)
@@ -4849,13 +4925,15 @@ class MainWindow(QtWidgets.QMainWindow):
         dev = self._viewer_dev
         issue = self._viewer_issues.get(self._viewer_pos - 1)
         if issue is not None:
-            mark = t("⛔ Patzer", "⛔ Blunder") if issue.severity == "patzer" else t("⚠ Ungenau", "⚠ Inaccuracy")
-            ev = issue.eval_after_cp / 100
+            mark, best, ev = self._issue_parts(issue)
+            # Bei Matt ist der Centibauern-Verlust eine Ersatzzahl (~100) — dann weglassen.
+            mate_involved = bool(getattr(issue, "best_mate", None) or getattr(issue, "eval_after_mate", None))
+            loss = "" if mate_involved else f"−{issue.loss_cp / 100:.1f}, "
             self.viewer_status.setText(t(
                 f"{mark} · Zug {issue.move_number}: du spieltest {issue.san} — "
-                f"besser {issue.best_san} (−{issue.loss_cp / 100:.1f}, Stellung danach {ev:+.1f}).",
+                f"besser {best} ({loss}Stellung danach {ev}).",
                 f"{mark} · move {issue.move_number}: you played {issue.san} — "
-                f"better {issue.best_san} (−{issue.loss_cp / 100:.1f}, eval after {ev:+.1f}).",
+                f"better {best} ({loss}eval after {ev}).",
             ))
         elif dev is not None and self._viewer_pos == dev.ply:
             self.viewer_status.setText(t(
@@ -4916,7 +4994,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._viewer_anal_thread = QtCore.QThread(self)
         self._viewer_anal_owner = self._viewer_moves    # Ergebnisse gehören zu GENAU dieser Partie
         self._viewer_anal_worker = _GameAnalysisWorker(
-            list(self._viewer_moves), self._viewer_color, self._viewer_start_fen)
+            list(self._viewer_moves), self._viewer_color, self._viewer_start_fen,
+            self.analysis_cache_path)
         self._viewer_anal_worker.moveToThread(self._viewer_anal_thread)
         self._viewer_anal_thread.started.connect(self._viewer_anal_worker.run)
         self._viewer_anal_worker.done.connect(self._on_viewer_analysis)
