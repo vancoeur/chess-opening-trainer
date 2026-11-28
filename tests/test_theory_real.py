@@ -78,3 +78,19 @@ def test_real_reference_profile_clears_hash_and_runs(engine):
     plan = th.build_plan(import_pgn_text('[Event "K"]\n\n1. e4 e5 2. Nf3 *\n', "white"), chess.WHITE)
     rep = th.TheoryRunner(plan, engine, prof, str(SF)).run()
     assert rep.state == th.STATE_DONE and engine.protocol.config["Threads"] == 1
+
+
+def test_real_cancel_interrupts_the_running_search_quickly(engine):
+    import threading
+    import time
+    plan = th.build_plan(import_pgn_text('[Event "K"]\n\n1. e4 e5 2. Nf3 Nc6 *\n', "white"), chess.WHITE)
+    flag = {"c": False}
+    threading.Timer(1.0, lambda: flag.update(c=True)).start()
+    t0 = time.monotonic()
+    cache = AnalysisCache()
+    rep = th.TheoryRunner(plan, engine, replace(DEFAULT_PROFILES["tiefe"], threads=1, hash_mb=32),
+                          str(SF), cache=cache, should_cancel=lambda: flag["c"]).run()
+    assert rep.state == th.STATE_CANCELLED
+    assert time.monotonic() - t0 < 4.0                      # nicht erst nach der ganzen Tiefe-30-Suche
+    assert not any("analysis" in e for e in cache.entries.values())   # Teilergebnis nie gespeichert
+    assert rep.own == [] and rep.progress.done == 0

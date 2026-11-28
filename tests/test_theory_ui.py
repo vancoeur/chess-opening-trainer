@@ -176,3 +176,13 @@ def test_engine_dialog_offers_reference_profile(tmp_path, monkeypatch):
     win._eng_fields[("theorie", "clear_hash")].setChecked(True)
     win._eng_save()
     assert win.engine_settings.profile("theorie").clear_hash is True
+
+
+def test_colour_defaults_to_the_side_that_has_a_repertoire(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    for tr in win.tree_store.all():
+        tr.set_side("black")
+    page.color.setCurrentIndex(0)
+    page.scope.setCurrentIndex(0)
+    page.refresh_selection()
+    assert page.color.currentData() == chess.BLACK and len(page.selected_trees()) == 2

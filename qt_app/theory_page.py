@@ -332,6 +332,11 @@ class TheoryPage(QtWidgets.QWidget):
                 dominant = max(set(sides), key=sides.count)
                 if dominant in ("white", "black"):
                     self.color.setCurrentIndex(0 if dominant == "white" else 1)
+        if scope == SCOPE_ALL:                  # gewählte Farbe ohne Repertoire? -> die andere vorschlagen
+            want = "white" if self.color.currentData() == chess.WHITE else "black"
+            other = "black" if want == "white" else "white"
+            if not any(tr.side == want for tr in trees) and any(tr.side == other for tr in trees):
+                self.color.setCurrentIndex(0 if other == "white" else 1)
         self._update_release()
 
     def selected_trees(self) -> list:

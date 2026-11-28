@@ -282,6 +282,9 @@ class TheoryReport:
 
 
 # --- Lauf -----------------------------------------------------------------------
+class _Cancelled(Exception):
+    """Abbruch während einer Stellung (die Stellung zählt dann nicht)."""
+
 def _score_for(ev: ee.Evaluation | None, color: chess.Color):
     return None if ev is None else ev.for_side(color)
 
@@ -326,7 +329,8 @@ class TheoryRunner:
                     pass
         pa = analyse_position(self.engine, board, self.limit, self.profile.multipv,
                               self.engine_id, history=self.plan.history,
-                              clear_hash_first=self.profile.clear_hash)
+                              clear_hash_first=self.profile.clear_hash,
+                              should_stop=self.should_cancel)
         if self.cache is not None:
             self.cache.put_analysis(self.engine_id, self._depth(), task.key, pa.to_dict())
         return pa, False
@@ -342,7 +346,8 @@ class TheoryRunner:
         if self.profile.clear_hash:
             from opening_trainer.engine_analysis import clear_hash
             clear_hash(self.engine)
-        cand, complete = analyse_move(self.engine, board, move, self.limit, self.plan.history)
+        cand, complete = analyse_move(self.engine, board, move, self.limit, self.plan.history,
+                                      should_stop=self.should_cancel)
         if self.cache is not None:
             self.cache.put_root_move(self.engine_id, self._depth(), task.key, move.uci(),
                                      cand.to_dict(), complete)
@@ -359,7 +364,9 @@ class TheoryRunner:
             if self.profile.clear_hash:
                 from opening_trainer.engine_analysis import clear_hash
                 clear_hash(self.engine)
-            infos = self.engine.analyse(b, self.limit, multipv=2, root_moves=[best, rep])
+            from opening_trainer.engine_analysis import run_search
+            infos = run_search(self.engine, b, self.limit, multipv=2, root_moves=[best, rep],
+                               should_stop=self.should_cancel)
             if isinstance(infos, dict):
                 infos = [infos]
             got = {}
@@ -399,8 +406,19 @@ class TheoryRunner:
                     prog.state = STATE_CANCELLED
                     break
                 prog.current_chapter, prog.current_path = task.chapter, task.path
-                pa, cached = self._analysis(task)
-                self._collect(task, pa, report)
+                try:
+                    pa, cached = self._analysis(task)
+                    if self.should_cancel():
+                        raise _Cancelled()            # mitten in der Stellung abgebrochen: nicht werten
+                    self._collect(task, pa, report)
+                except _Cancelled:
+                    prog.state = STATE_CANCELLED
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    if self.should_cancel():       # Abbruch-Folge (z. B. leere Teilantwort)
+                        prog.state = STATE_CANCELLED
+                        break
+                    raise exc
                 if pa.complete:
                     prog.done += 1
                     prog.from_cache += 1 if cached else 0

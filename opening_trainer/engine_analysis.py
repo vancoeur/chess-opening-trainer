@@ -258,13 +258,39 @@ def _candidate(board: chess.Board, info: dict, rank: int) -> Candidate:
                      depth=int(info.get("depth", 0)), seldepth=info.get("seldepth"))
 
 
+def run_search(engine, board: chess.Board, limit: chess.engine.Limit, multipv: int | None = None,
+               root_moves=None, should_stop=None):
+    """Eine Engine-Suche, die sich auf Wunsch SOFORT abbrechen lässt.
+
+    Ohne ``should_stop`` wie ``engine.analyse``. Mit ``should_stop`` läuft die Suche
+    über ``engine.analysis`` und wird bei jeder Engine-Meldung gefragt; ein True
+    stoppt die Engine (UCI ``stop``) — das Teilergebnis erreicht die verlangte
+    Tiefe nicht und gilt damit als unvollständig (wird nie zwischengespeichert)."""
+    kw = {}
+    if multipv:
+        kw["multipv"] = multipv
+    if root_moves:
+        kw["root_moves"] = root_moves
+    if should_stop is None or not hasattr(engine, "analysis"):
+        return engine.analyse(board, limit, **kw)
+    with engine.analysis(board, limit, **kw) as an:
+        for _info in an:
+            if should_stop():
+                an.stop()
+                break
+        infos = [dict(i) for i in an.multipv]
+    if multipv:
+        return infos
+    return infos[0] if infos else {}
+
+
 def _search_board(board: chess.Board, history: bool) -> chess.Board:
     return board.copy() if history else position_only(board)
 
 
 def analyse_position(engine, board: chess.Board, limit: chess.engine.Limit,
                      multipv: int = 1, engine_id: str = "", history: bool = False,
-                     clear_hash_first: bool = False) -> PositionAnalysis:
+                     clear_hash_first: bool = False, should_stop=None) -> PositionAnalysis:
     """MultiPV-Analyse der Stellung. ``complete`` ist nur True, wenn so viele
     Linien wie möglich (min(multipv, legale Züge)) mit Zugfolge vorliegen, jede
     die verlangte Tiefe erreicht hat und die Kandidaten verschiedene Züge sind.
@@ -279,7 +305,7 @@ def analyse_position(engine, board: chess.Board, limit: chess.engine.Limit,
     if clear_hash_first:
         clear_hash(engine)
     want = max(1, min(int(multipv), n_legal))
-    infos = engine.analyse(b, limit, multipv=max(1, int(multipv)))
+    infos = run_search(engine, b, limit, multipv=max(1, int(multipv)), should_stop=should_stop)
     if isinstance(infos, dict):
         infos = [infos]
     cands = []
@@ -300,17 +326,24 @@ def analyse_position(engine, board: chess.Board, limit: chess.engine.Limit,
 
 
 def analyse_move(engine, board: chess.Board, move: chess.Move,
-                 limit: chess.engine.Limit, history: bool = False) -> tuple[Candidate, bool]:
+                 limit: chess.engine.Limit, history: bool = False,
+                 should_stop=None) -> tuple[Candidate, bool]:
     """Bewertet GENAU diesen Zug (``root_moves``) — unabhängig davon, ob er unter
     den MultiPV-Kandidaten ist. Rückgabe: (Kandidat, vollständig?)."""
     b = _search_board(board, history)
     if move not in b.legal_moves:
         raise ValueError(f"illegaler Zug {move.uci()} in {b.fen()}")
-    info = engine.analyse(b, limit, root_moves=[move])
+    info = run_search(engine, b, limit, root_moves=[move], should_stop=should_stop)
+    if "score" not in info:
+        raise _Interrupted()
     if not info.get("pv"):
         info = {**info, "pv": [move]}
     cand = _candidate(b, info, rank=0)
     return cand, _info_complete(info, limit.depth)
+
+
+class _Interrupted(Exception):
+    """Suche wurde abgebrochen, bevor die Engine überhaupt eine Bewertung lieferte."""
 
 
 @dataclass(frozen=True)
