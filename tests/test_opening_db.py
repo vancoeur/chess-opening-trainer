@@ -114,12 +114,13 @@ def test_request_has_token_user_agent_and_host():
 def test_score_formula_and_difference_total_vs_returned():
     r = _client().query(MASTERS, _fen("e2e4"))
     assert r.status == odb.ST_OK and r.total == 1000
-    assert r.moves_total == 976 and len(r.moves) == 4 and r.truncated     # 24 Partien ohne zurückgegebene Fortsetzung
+    assert r.moves_total == 976 and len(r.moves) == 4 and not r.truncated and r.uncovered_games == 24
     assert odb.score(500, 300, 200, chess.WHITE) == pytest.approx(0.65)
     assert odb.score(500, 300, 200, chess.BLACK) == pytest.approx(0.35)
     assert odb.score(0, 0, 0, chess.WHITE) is None
+    one = odb.DbProfile("eins", "masters", moves=1)
     limited = _client(transport=FakeTransport({" ".join(_fen("e2e4").split()[:4]):
-                                               _resp(1000, 0, 0, [("e7e5", "e5", 600, 0, 0)])})).query(MASTERS, _fen("e2e4"))
+                                               _resp(1000, 0, 0, [("e7e5", "e5", 600, 0, 0)])})).query(one, _fen("e2e4"))
     assert limited.moves_total == 600 and limited.total == 1000 and limited.truncated
 
 

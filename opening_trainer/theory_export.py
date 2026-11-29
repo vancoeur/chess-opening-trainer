@@ -501,6 +501,7 @@ def _db_position_json(report, db, key: str, r) -> dict:
         "score_white": odb.score(r.white, r.draws, r.black, _c.WHITE) if ok else None,
         "score_black": odb.score(r.white, r.draws, r.black, _c.BLACK) if ok else None,
         "returned_games": r.moves_total if ok else None, "list_limited": bool(ok and r.truncated),
+        "uncovered_games": r.uncovered_games if ok else None,
         "opening": r.opening,
         "moves": [_db_move_json(report, db, key, r, m) for m in r.moves],
         "reference_games": [_game_json(g) for g in r.top_games],

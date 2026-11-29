@@ -137,10 +137,11 @@ class DbSettings:
         return d
 
     @classmethod
-    def from_dict(cls, d) -> "DbSettings":
+    def parse(cls, d) -> tuple["DbSettings | None", list]:
+        """Werte prüfen. Rückgabe (Einstellungen, []) oder (None, Probleme)."""
         base = cls()
         if not isinstance(d, dict):
-            return base
+            return None, ["kein Objekt"]
         try:
             s = cls(int(d.get("modern_since", base.modern_since)), int(d.get("recent_years", base.recent_years)),
                     tuple(int(x) for x in d.get("practice_ratings", base.practice_ratings)),
@@ -148,12 +149,23 @@ class DbSettings:
                     int(d.get("moves", base.moves)), int(d.get("top_games", base.top_games)),
                     float(d.get("freq_threshold_pct", base.freq_threshold_pct)),
                     int(d.get("min_games", base.min_games)), int(d.get("stale_days", base.stale_days)))
-        except (TypeError, ValueError):
-            return base
-        if any(p.validate() for p in s.profiles().values()) or not (1 <= s.recent_years <= 50) \
-                or not (0 <= s.freq_threshold_pct <= 100) or s.min_games < 0 or s.stale_days < 1:
-            return base
-        return s
+        except (TypeError, ValueError) as e:
+            return None, [f"keine Zahl: {e}"]
+        probs = []
+        if not 1 <= s.recent_years <= 50:
+            probs.append("Jahre 1…50")
+        if not 0 <= s.freq_threshold_pct <= 100:
+            probs.append("Häufigkeit 0…100 %")
+        if s.min_games < 0 or s.stale_days < 1:
+            probs.append("Mindestpartien ≥ 0, Alter ≥ 1 Tag")
+        for prof in s.profiles().values():
+            probs += [f"{prof.key}: {x}" for x in prof.validate()]
+        return (None, probs) if probs else (s, [])
+
+    @classmethod
+    def from_dict(cls, d) -> "DbSettings":
+        s, _probs = cls.parse(d)
+        return s if s is not None else cls()
 
     @classmethod
     def load(cls, path) -> "DbSettings":
@@ -256,7 +268,15 @@ class DbResult:
 
     @property
     def truncated(self) -> bool:
-        return self.status == ST_OK and (self.moves_total < self.total or len(self.moves) >= int(self.params.get("moves", 0)))
+        """Kandidatenliste begrenzt: die API lieferte so viele Züge wie angefragt
+        (``moves``) — weitere Fortsetzungen können fehlen."""
+        return self.status == ST_OK and len(self.moves) >= int(self.params.get("moves", 0) or 0) > 0
+
+    @property
+    def uncovered_games(self) -> int:
+        """Partien der Stellung ohne zurückgegebene Fortsetzung (Grund nennt die API nicht;
+        z. B. begrenzte Liste oder Partie endete in der Stellung)."""
+        return max(0, self.total - self.moves_total) if self.status == ST_OK else 0
 
     def move(self, uci: str) -> DbMove | None:
         return next((m for m in self.moves if m.uci == uci), None)

@@ -305,6 +305,8 @@ def test_every_csv_column_is_documented():
     from pathlib import Path
     doc = (Path(__file__).parent.parent / "docs" / "EXPORT_FORMAT.md").read_text(encoding="utf-8")
     cols = set(tx.OWN_COLUMNS) | set(tx.OPP_COLUMNS) | set(tx.END_COLUMNS) | set(tx.SUMMARY_COLUMNS)
+    cols |= set(tx.DB_POS_COLUMNS) | set(tx.DB_MOVE_COLUMNS) | set(tx.DB_CMP_COLUMNS) \
+        | set(tx.DB_MISS_COLUMNS) | set(tx.DB_GAME_COLUMNS) | set(tx.DB_SUPP_COLUMNS)
     missing = sorted(c for c in cols if c not in doc)
     assert missing == []
 

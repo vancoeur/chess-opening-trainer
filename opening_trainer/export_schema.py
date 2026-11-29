@@ -267,6 +267,8 @@ def database_problems(doc: dict) -> list[str]:
             p.append(f"database.positions[{i}]: fehlgeschlagen ohne Fehlerangabe")
         if not ok and (x["games_total"] is not None or x["moves"]):
             p.append(f"database.positions[{i}]: Zahlen trotz {x['status']} (wäre als Meisterpraxis missverständlich)")
+        if ok and x["uncovered_games"] != (x["games_total"] or 0) - (x["returned_games"] or 0):
+            p.append(f"database.positions[{i}]: uncovered_games ≠ Partien − zurückgegebene Partien")
         if ok and x["returned_games"] is not None and x["returned_games"] > x["games_total"]:
             p.append(f"database.positions[{i}]: Summe der Fortsetzungen > Partien der Stellung")
         if x["status"] == "ok" and x["fetched_at"] is None:

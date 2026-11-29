@@ -4766,7 +4766,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.explorer_status.setText(t("Lädt von Lichess …", "Loading from Lichess …"))
         self.explorer_list.clear()
-        url = QtCore.QUrl("https://explorer.lichess.ovh/lichess")
+        url = QtCore.QUrl("https://explorer.lichess.org/lichess")
         q = QtCore.QUrlQuery()
         q.addQueryItem("fen", fen)
         q.addQueryItem("moves", "12")

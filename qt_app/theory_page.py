@@ -17,6 +17,7 @@ from opening_trainer import theory_export as tx
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app.i18n import t
+from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
 
 SCOPE_ALL, SCOPE_FILE, SCOPE_CHAPTERS = "all", "file", "chapters"
 VIEW_OWN, VIEW_OPP, VIEW_END, VIEW_SUM = "own", "opp", "end", "sum"
@@ -210,7 +211,7 @@ class ReferenceWorker(QtCore.QObject):
             self.finished.emit(res)
 
 
-class TheoryPage(QtWidgets.QWidget):
+class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
     def __init__(self, win) -> None:
         super().__init__()
         self.win = win                     # MainWindow (Bäume, Einstellungen, Protokoll)
@@ -320,6 +321,7 @@ class TheoryPage(QtWidgets.QWidget):
             acts.addWidget(b)
         acts.addStretch(1)
         outer.addLayout(acts)
+        self._build_db_bar(outer)
 
         # Ergebnisse
         filt = QtWidgets.QHBoxLayout()
@@ -328,6 +330,7 @@ class TheoryPage(QtWidgets.QWidget):
         self.view.addItem(t("Gegnerische Stellungen", "Opponent positions"), VIEW_OPP)
         self.view.addItem(t("Variantenenden", "Variation ends"), VIEW_END)
         self.view.addItem(t("Kapitelübersicht", "Chapter summary"), VIEW_SUM)
+        self.view.addItem(t("Datenbank (Meisterpraxis)", "Database (master practice)"), VIEW_DB)
         self.criterion = QtWidgets.QComboBox()
         self.criterion.addItem(t("nach Zugqualität (relativ)", "by move quality (relative)"), CRIT_REL)
         self.criterion.addItem(t("nach Stellungsqualität (absolut)", "by position quality (absolute)"), CRIT_ABS)
@@ -479,6 +482,7 @@ class TheoryPage(QtWidgets.QWidget):
         self.open_btn.setEnabled(idle)
         self.thr_btn.setEnabled(idle)
         self.ref_btn.setEnabled(idle and have and getattr(self, "shown_obj", None) is not None)
+        self._db_actions(idle)
 
     # ---------- Quellen / Programm ----------
     def settings_path(self):
@@ -597,7 +601,8 @@ class TheoryPage(QtWidgets.QWidget):
         self._running_progress = rep.progress
         self.status.setText(t(f"Geladener Bericht ({rep.started_at[:16].replace('T', ' ')}):\n",
                               f"Loaded report ({rep.started_at[:16].replace('T', ' ')}):\n")
-                            + self.progress_text(rep.progress))
+                            + self.progress_text(rep.progress)
+                            + (("\n" + self.db_summary()) if rep.database is not None else ""))
         self.fill_table()
         return rep
 
@@ -803,6 +808,8 @@ class TheoryPage(QtWidgets.QWidget):
             return [], []
         view = self.view.currentData()
         R = th.PRIO_RANK
+        if view == VIEW_DB:
+            return self.db_rows()
         if view == VIEW_SUM:
             heads = [t("Kapitel", "Chapter"), t("Stellungen (eindeutig)", "Positions (unique)"),
                      t("Fundstellen", "Occurrences"), t("vollständig", "complete"),
@@ -975,6 +982,8 @@ class TheoryPage(QtWidgets.QWidget):
                            "Missing candidates are things to investigate, not confirmed gaps."))
         for ref in self.references_for(obj):
             lines.append(self.reference_text(ref))
+        lines[1:1] = self.conflict_lines(obj)
+        lines += self.db_detail_lines(obj)
         self.detail.setText("\n".join(lines))
         self.shown_fen = obj.fen
         self.shown_obj = obj

@@ -2105,6 +2105,13 @@
      "items": {
       "$ref": "#/$defs/db_game"
      }
+    },
+    "uncovered_games": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
     }
    },
    "required": [
@@ -2126,6 +2133,7 @@
     "score_white",
     "stale",
     "status",
+    "uncovered_games",
     "white"
    ],
    "additionalProperties": false

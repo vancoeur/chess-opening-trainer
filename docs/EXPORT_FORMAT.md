@@ -1,4 +1,4 @@
-# Theorieanalyse – Exportformate (Auftrag 4)
+# Theorieanalyse – Exportformate (Auftrag 4, erweitert in Auftrag 5)
 
 Ein Export legt **immer einen neuen Ordner** an (`Theorieanalyse_<Farbe>_<Datum>_<Uhrzeit>`,
 bei unvollständigen Läufen mit Zusatz `_UNVOLLSTAENDIG`; gibt es den Namen schon:
@@ -7,7 +7,8 @@ bei unvollständigen Läufen mit Zusatz `_UNVOLLSTAENDIG`; gibt es den Namen sch
 | Datei | Zweck |
 |---|---|
 | `bericht.json` | **maßgebliches Austauschformat** (vollständig, versioniert); zugleich Speicherformat („Bericht öffnen …“) |
-| `theory-export-v1.schema.json` | maschinenlesbares JSON-Schema (Draft 2020-12) zum Nachprüfen |
+| `theory-export-v2.schema.json` | maschinenlesbares JSON-Schema (Draft 2020-12) zum Nachprüfen (aktuelle Version 2) |
+| `db_*.csv` | Datenbanktabellen (nur wenn eine Datenbankabfrage zum Bericht gehört), siehe Abschnitt 6 |
 | `own_moves.csv` | eigene Repertoirezüge |
 | `opponent_positions.csv` | gegnerische Stellungen / fehlende Untersuchungskandidaten |
 | `endpoints.csv` | Variantenendstellungen |
@@ -198,3 +199,75 @@ Gegnerstellungen, Variantenenden), absolute_high, absolute_urgent, mate_findings
 opponent_positions_with_missing, missing_opponent_candidates, critical_endpoints (bis zu 3)`.
 Eine Stellung, die in mehreren Kapiteln vorkommt, zählt in jedem dieser Kapitel; die Summe der
 `positions_unique` kann daher größer sein als die Zahl eindeutiger Stellungen des Laufs.
+
+
+## 6. Schema-Version 2 (Auftrag 5): Datenbank und Widersprüche
+
+**Versionen.** Neue Exporte haben `schema_version: 2` (Schema `theory-export-v2.schema.json`). Berichte der
+Version 1 (`theory-export-v1.schema.json`) werden weiterhin geöffnet und gegen ihr eigenes Schema geprüft.
+**Migration 1 → 2:** beim Öffnen unverändert übernommen; `database` = `null`; `own_moves[].conflicts` wird
+(abgeleitet) beim nächsten Export berechnet. Speichern/Exportieren schreibt immer eine NEUE Datei der Version 2 —
+die Datei der Version 1 bleibt byte-gleich. Engine-Ergebnisse ändern sich durch die Migration nicht (Test).
+
+**`own_moves[].conflicts`** — Kennzeichnung widersprüchlicher Ergebnisse, nichts wird verändert:
+`{kind: "priority_mismatch" | "best_move_mismatch", between: ["original", "control_search" | "reference[i]"],
+original, other, original_loss_cp?, other_loss_cp?}`.
+
+**`database`** — `null` oder:
+```text
+source            "masters" (Meisterdatenbank, primär) | "lichess" (Lichess-Spielerdatenbank, getrennt)
+source_label, api ("https://explorer.lichess.org"), api_doc
+profile {key, source, since, until, moves, top_games, speeds[], ratings[]}   tatsächlich verwendete Abfrage
+settings {modern_since, recent_years, practice_ratings, practice_speeds, moves, top_games,
+          freq_threshold_pct, min_games, stale_days}
+started_at, finished_at, message
+state   "complete" | "incomplete" (einzelne Abfragen fehlgeschlagen) | "cancelled" | "stopped_rate_limit"
+counts  {planned, ok, empty, failed, not_queried, from_cache, stale, limited}
+positions[]  je eindeutige Stellung:
+  position_key, fen, status "ok" | "empty" | "failed" | "not_queried", fetched_at, from_cache, stale,
+  params (vollständige Abfrage), error {kind network|timeout|http|rate_limited|auth|invalid_response, message,
+  http_status} | null, games_total, white, draws, black, score_white, score_black, returned_games,
+  list_limited, opening {eco,name}|null,
+  moves[] {uci, san, games, white, draws, black, frequency, score_white, score_black, average_rating,
+           engine_eval, engine_basis}
+  reference_games[] {id, source, uci, white{name,rating,title}, black{…}, year, month, winner, result,
+           pgn_url, page_url: null, event: null, unavailable[]}
+own_comparisons[]   Repertoirezug ⇔ Meisterpraxis ⇔ Engine (Häufigkeit, Erfolgsquote, Stichprobe, Flags)
+opponent_missing[]  fehlende gegnerische Fortsetzungen mit classification
+supplemental[]      ergänzende Stockfish-Bewertungen (basis "db_supplemental_root_moves")
+```
+Regeln:
+* **Erfolgsquote** = (Siege + ½ Remis) / Partien, je Farbe; `frequency` = Partien des Zuges / Partien der Stellung.
+* `games_total` (alle Partien der Stellung) ≠ `returned_games` (Summe der zurückgegebenen Fortsetzungen):
+  `list_limited` = die API lieferte so viele Züge wie angefragt (`params.moves`), weitere können fehlen;
+  `uncovered_games` = Partien ohne zurückgegebene Fortsetzung (den Grund nennt die API nicht).
+* **Fehlgeschlagen / nicht abgefragt** haben **keine Zahlen** (`games_total = null`, `moves = []`) — sie sind nie
+  „keine Meisterpraxis“. `empty` = erfolgreiche Abfrage ohne Partien.
+* `stale` = älter als `settings.stale_days` (Abrufzeitpunkt `fetched_at`).
+* `engine_basis`: `multipv` / `root_moves` (aus der Theorieanalyse) oder `db_supplemental_root_moves`
+  (ergänzende Datenbank-Nachanalyse) oder `null` (keine Bewertung vorhanden).
+* `classification`: `frequent` (≥ Häufigkeitsschwelle), `rare`, `engine_critical` (Engine-Kandidat mit
+  Priorität ≥ untersuchen bzw. ≥ 30 cp besser für den Gegner als seine beste vorhandene Antwort),
+  `frequent_and_engine_critical`, `insufficient_data` (< Mindestpartien). Engine-kritische Züge erscheinen
+  auch dann, wenn die Datenbank sie nicht liefert (`in_database_list: false`). Alles sind
+  Untersuchungskandidaten, keine bestätigten Lücken.
+* Flags in `own_comparisons`: `position_not_in_database`, `repertoire_move_not_in_returned_list[_list_limited]`,
+  `repertoire_move_small_sample`, `most_played_differs_from_engine_best`, `most_played_equals_engine_best`,
+  `repertoire_move_is_most_played`, `practice_and_engine_disagree` (Erfolgsquote und Engine ordnen zwei Züge
+  mit ausreichender Stichprobe gegenläufig, ab 30 cp Engine-Unterschied). Sie beschreiben, sie bewerten nicht.
+* Referenzpartien: genau die API-Angaben. `event` und `page_url` liefert die API nicht (`null`, in
+  `unavailable` begründet); das Turnier steht nur in der PGN über `pgn_url` (nur Meisterpartien dokumentiert).
+* Prüfung (`export_schema.database_problems`): Zähler je Status, Partien = W+R+S, Erfolgsquoten nachgerechnet,
+  Status-Logik (ok ⇒ Partien, leer ⇒ keine, fehlgeschlagen ⇒ Fehlerangabe, keine Zahlen ohne Erfolg),
+  Summe der Fortsetzungen ≤ Partien, Abrufzeitpunkt, bekannte Stellungskennungen, **keine Vermischung der Quellen**.
+
+### CSV-Tabellen der Datenbank (UTF-8 mit BOM, Komma; Prozentangaben 0–100)
+
+* `db_positions.csv`: `source, position_key, fen, status, error_kind, error_message, fetched_at, from_cache, stale, games_total, white, draws, black, score_white, score_black, returned_games, list_limited, moves_returned, reference_games, opening_eco, opening_name, since, until, moves_param, top_games_param, speeds, ratings`
+* `db_moves.csv`: `source, position_key, fen, uci, san, games, frequency, white, draws, black, score_white, score_black, average_rating, engine_eval_type, engine_eval_cp_white, engine_eval_mate_white, engine_eval_mate_winner, engine_basis`
+* `db_comparisons.csv`: `source, chapter, path, position_key, repertoire_move, db_status, position_games, repertoire_games, repertoire_frequency, repertoire_score_mover, repertoire_small_sample, most_played, most_played_games, alternatives, flags, list_limited`
+* `db_missing.csv`: `source, chapter, path, position_key, db_status, position_games, san, uci, classification, games, frequency, score_opponent, in_database_list, small_sample, engine_diff_cp_for_opponent, engine_basis, engine_eval_type, engine_eval_cp_white, engine_eval_mate_white, engine_eval_mate_winner, note`
+* `db_reference_games.csv`: `source, position_key, game_id, uci, white_name, white_title, white_rating, black_name, black_title, black_rating, year, month, result, pgn_url, page_url, event, unavailable`
+* `db_supplemental.csv`: `position_key, fen, move_uci, san, eval_type, eval_cp_white, eval_mate_white, eval_mate_winner, depth, complete, basis, reason, analysed_at, profile_key, engine_fingerprint`
+
+In `db_reference_games.csv` stehen `event` und `page_url` immer als „nicht verfügbar“.
