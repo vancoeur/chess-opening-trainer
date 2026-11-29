@@ -12,3 +12,6 @@ dist/
 
 # Mitgeliefertes Stockfish-Binary (gross, plattformspezifisch) - nicht versionieren
 assets/engine/
+
+# vom Build-Skript erzeugter Programmstand
+opening_trainer/data/build_info.json

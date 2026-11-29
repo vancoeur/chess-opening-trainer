@@ -13,12 +13,14 @@ from PySide6 import QtCore, QtWidgets
 
 from opening_trainer import pgn_errors
 from opening_trainer import theory as th
+from opening_trainer import theory_export as tx
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app.i18n import t
 
 SCOPE_ALL, SCOPE_FILE, SCOPE_CHAPTERS = "all", "file", "chapters"
-VIEW_OWN, VIEW_OPP, VIEW_END = "own", "opp", "end"
+VIEW_OWN, VIEW_OPP, VIEW_END, VIEW_SUM = "own", "opp", "end", "sum"
+CRIT_REL, CRIT_ABS, CRIT_MAX = "rel", "abs", "max"
 
 _PRIO_TEXT = {
     th.PRIO_NONE: ("–", "–"),
@@ -61,6 +63,21 @@ def verdict_text(v: str | None) -> str:
     return t(de, en)
 
 
+def _ev_key(ev):
+    """Sortierschlüssel einer Bewertung (Weiß-Sicht; Matt jenseits aller cp-Werte)."""
+    if ev is None:
+        return 0
+    return ev.white.score(mate_score=100000)
+
+
+def _ev_short(d) -> str:
+    if not d:
+        return "—"
+    if d["type"] == "mate":
+        return f"#{d['mate_white']}"
+    return f"{d['cp_white'] / 100:+.2f}"
+
+
 def eval_text(ev, color=chess.WHITE) -> str:
     """Bewertung aus Weiß-Sicht lesbar (Matt gesondert)."""
     if ev is None:
@@ -96,10 +113,12 @@ class TheoryWorker(QtCore.QObject):
     finished = QtCore.Signal(object)     # theory.TheoryReport
     failed = QtCore.Signal(str)
 
-    def __init__(self, plan, profile, cache_path, compare: bool = True) -> None:
+    def __init__(self, plan, profile, cache_path, compare: bool = True,
+                 thresholds: th.ThresholdSettings | None = None) -> None:
         super().__init__()
         self._plan, self._profile, self._cache_path = plan, profile, cache_path
         self._compare = compare
+        self._thr = thresholds or th.ThresholdSettings()
         self._cancel = False
 
     def cancel(self) -> None:
@@ -134,7 +153,8 @@ class TheoryWorker(QtCore.QObject):
                 self._plan, engine, self._profile, engine_path=str(sf), cache=cache,
                 on_progress=lambda p: self.progress.emit(copy.copy(p)),
                 should_cancel=lambda: self._cancel, on_save=save,
-                compare_same_conditions=self._compare)
+                compare_same_conditions=self._compare,
+                thresholds=self._thr.relative, abs_thresholds=self._thr.absolute)
             report = runner.run()
         finally:
             try:
@@ -142,6 +162,50 @@ class TheoryWorker(QtCore.QObject):
             except Exception:  # noqa: BLE001
                 pass
         self.finished.emit(report)
+
+
+class ReferenceWorker(QtCore.QObject):
+    """Referenzanalyse EINER Stellung im Hintergrund (eigene Engine)."""
+
+    finished = QtCore.Signal(object)     # theory.ReferenceResult
+    failed = QtCore.Signal(str)
+
+    def __init__(self, obj, profile, thresholds: th.Thresholds) -> None:
+        super().__init__()
+        self._obj, self._profile, self._thr = obj, profile, thresholds
+        self._cancel = False
+
+    def cancel(self) -> None:
+        self._cancel = True
+
+    @QtCore.Slot()
+    def run(self) -> None:
+        import chess.engine
+        from qt_app.engine import find_stockfish
+        sf = find_stockfish()
+        if sf is None:
+            self.failed.emit("nostockfish")
+            return
+        try:
+            engine = chess.engine.SimpleEngine.popen_uci(str(sf))
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+            return
+        try:
+            res = th.reference_analysis(engine, self._obj, self._profile, str(sf),
+                                        thresholds=self._thr, should_stop=lambda: self._cancel)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            return
+        finally:
+            try:
+                engine.quit()
+            except Exception:  # noqa: BLE001
+                pass
+        if self._cancel:
+            self.failed.emit("cancelled")
+        else:
+            self.finished.emit(res)
 
 
 class TheoryPage(QtWidgets.QWidget):
@@ -153,6 +217,9 @@ class TheoryPage(QtWidgets.QWidget):
         self._worker = None
         self._running_progress: th.Progress | None = None
         self._clock = QtCore.QElapsedTimer()
+        self._pending_meta: dict = {}
+        self.shown_obj = None
+        self.thresholds = th.ThresholdSettings.load(self.settings_path())
         self._build()
 
     # ---------- Aufbau ----------
@@ -235,6 +302,22 @@ class TheoryPage(QtWidgets.QWidget):
         self.status = QtWidgets.QLabel(t("Noch keine Analyse.", "No analysis yet."))
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
+        acts = QtWidgets.QHBoxLayout()
+        self.export_btn = QtWidgets.QPushButton(t("Exportieren (JSON · CSV · PGN) …", "Export (JSON · CSV · PGN) …"))
+        self.export_btn.clicked.connect(self.export_report)
+        self.save_btn = QtWidgets.QPushButton(t("Bericht speichern …", "Save report …"))
+        self.save_btn.clicked.connect(self.save_report)
+        self.open_btn = QtWidgets.QPushButton(t("Bericht öffnen …", "Open report …"))
+        self.open_btn.clicked.connect(self.open_report)
+        self.thr_btn = QtWidgets.QPushButton(t("Prüfschwellen …", "Thresholds …"))
+        self.thr_btn.clicked.connect(self.edit_thresholds)
+        self.ref_btn = QtWidgets.QPushButton(t("Referenzanalyse der gewählten Stellung", "Reference analysis of selected position"))
+        self.ref_btn.clicked.connect(self.start_reference)
+        for b in (self.export_btn, self.save_btn, self.open_btn, self.thr_btn, self.ref_btn):
+            b.setObjectName("more")
+            acts.addWidget(b)
+        acts.addStretch(1)
+        outer.addLayout(acts)
 
         # Ergebnisse
         filt = QtWidgets.QHBoxLayout()
@@ -242,6 +325,11 @@ class TheoryPage(QtWidgets.QWidget):
         self.view.addItem(t("Eigene Züge", "Own moves"), VIEW_OWN)
         self.view.addItem(t("Gegnerische Stellungen", "Opponent positions"), VIEW_OPP)
         self.view.addItem(t("Variantenenden", "Variation ends"), VIEW_END)
+        self.view.addItem(t("Kapitelübersicht", "Chapter summary"), VIEW_SUM)
+        self.criterion = QtWidgets.QComboBox()
+        self.criterion.addItem(t("nach Zugqualität (relativ)", "by move quality (relative)"), CRIT_REL)
+        self.criterion.addItem(t("nach Stellungsqualität (absolut)", "by position quality (absolute)"), CRIT_ABS)
+        self.criterion.addItem(t("nach höchster von beiden", "by the higher of both"), CRIT_MAX)
         self.min_prio = QtWidgets.QComboBox()
         self.min_prio.addItem(t("alle Prioritäten", "all priorities"), -1)
         for p in (th.PRIO_CHECK, th.PRIO_HIGH, th.PRIO_URGENT):
@@ -249,7 +337,7 @@ class TheoryPage(QtWidgets.QWidget):
         self.min_prio.addItem(t("nur Matt", "mate only"), 99)
         self.text_filter = QtWidgets.QLineEdit()
         self.text_filter.setPlaceholderText(t("Filter: Kapitel, Zug, Pfad …", "Filter: chapter, move, path …"))
-        for w in (self.view, self.min_prio):
+        for w in (self.view, self.criterion, self.min_prio):
             filt.addWidget(w)
         filt.addWidget(self.text_filter, 1)
         outer.addLayout(filt)
@@ -288,6 +376,7 @@ class TheoryPage(QtWidgets.QWidget):
         self.chapters.itemChanged.connect(lambda _i: self._update_release())
         self.view.currentIndexChanged.connect(self.fill_table)
         self.min_prio.currentIndexChanged.connect(self.fill_table)
+        self.criterion.currentIndexChanged.connect(self.fill_table)
         self.text_filter.textChanged.connect(self.fill_table)
         self._tick = QtCore.QTimer(self)
         self._tick.setInterval(1000)
@@ -376,6 +465,218 @@ class TheoryPage(QtWidgets.QWidget):
         ok, text = self.release_status(self.selected_trees())
         self.release.setText(text + self.win._engine_fallback_note())
         self.start_btn.setEnabled(ok and self._thread is None)
+        self._update_actions()
+
+    def _update_actions(self) -> None:
+        if not hasattr(self, "export_btn"):
+            return
+        idle = self._thread is None
+        have = self.report is not None
+        self.export_btn.setEnabled(idle and have)
+        self.save_btn.setEnabled(idle and have)
+        self.open_btn.setEnabled(idle)
+        self.thr_btn.setEnabled(idle)
+        self.ref_btn.setEnabled(idle and have and getattr(self, "shown_obj", None) is not None)
+
+    # ---------- Quellen / Programm ----------
+    def settings_path(self):
+        from pathlib import Path
+        return Path(self.win.analysis_cache_path).parent / "theory_settings.json"
+
+    def source_paths(self, trees=None) -> dict:
+        """Dateiname -> Pfad der PGN-Quellen (der gewählten Bäume bzw. aller)."""
+        from opening_trainer.tree_sync import pgn_files_of_source
+        wanted = None if trees is None else {self.source_of(tr) for tr in trees}
+        out = {}
+        for src in self.win._effective_sources():
+            try:
+                files = pgn_files_of_source(src)
+            except OSError:
+                continue
+            for f in files:
+                if wanted is None or f.name in wanted:
+                    out.setdefault(f.name, f)
+        return out
+
+    @staticmethod
+    def program_version() -> str:
+        import qt_app.main_window as mw
+        return getattr(mw, "APP_VERSION", "")
+
+    # ---------- Export / Speichern / Öffnen ----------
+    def _report_sources(self) -> dict:
+        from pathlib import Path
+        out = {}
+        for e in (self.report.sources if self.report else []):
+            p = Path(e.get("path", ""))
+            if p.is_file():
+                out[e.get("file") or p.name] = p
+        return out
+
+    def export_report(self, parent: str | None = None) -> dict | None:
+        if self.report is None:
+            return None
+        if parent is None:
+            parent = QtWidgets.QFileDialog.getExistingDirectory(
+                self, t("Ordner für den Export wählen", "Choose a folder for the export"))
+        if not parent:
+            return None
+        srcs = self._report_sources()
+        changed = [e["file"] for e in self.report.sources
+                   if e.get("sha256") and tx.sha256_file(e.get("path", "")) not in (None, e["sha256"])]
+        for f in changed:                                    # PGN seit der Analyse verändert -> nicht annotieren
+            srcs.pop(f, None)
+        try:
+            res = tx.export_folder(self.report, parent, self.program_version(), srcs)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, t("Export", "Export"), str(exc))
+            return None
+        lines = [t(f"Neuer Ordner: {res['folder']}", f"New folder: {res['folder']}"),
+                 t("bericht.json (maßgeblich) · 5 CSV-Tabellen", "bericht.json (authoritative) · 5 CSV tables")]
+        for chk in res["pgn_checks"]:
+            ok = chk["identical"] and chk["source_unchanged"]
+            lines.append((t("✓ ", "✓ ") if ok else "✗ ") + t(
+                f"{chk['output'].split('/')[-1]}: Rückimport {'identisch' if chk['identical'] else 'ABWEICHEND'}"
+                f" ({chk['annotated_positions']} Stellungen annotiert, Quelldatei unverändert)",
+                f"{chk['output'].split('/')[-1]}: re-import {'identical' if chk['identical'] else 'DIFFERENT'}"
+                f" ({chk['annotated_positions']} positions annotated, source unchanged)"))
+            lines += chk["differences"][:5]
+        for f in changed:
+            lines.append(t(f"⚠ {f} wurde seit der Analyse geändert — keine annotierte PGN erzeugt.",
+                           f"⚠ {f} changed since the analysis — no annotated PGN written."))
+        if self.report.state != th.STATE_DONE:
+            lines.append(t("⚠ Der Bericht ist UNVOLLSTÄNDIG (im Export so gekennzeichnet).",
+                           "⚠ The report is INCOMPLETE (marked as such in the export)."))
+        QtWidgets.QMessageBox.information(self, t("Export", "Export"), "\n".join(lines))
+        return res
+
+    def save_report(self, path: str | None = None):
+        if self.report is None:
+            return None
+        if path is None:
+            from pathlib import Path
+            start = str(Path.home() / (tx.default_name(self.report) + ".json"))
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, t("Bericht speichern", "Save report"), start, "JSON (*.json)",
+                options=QtWidgets.QFileDialog.DontConfirmOverwrite)
+        if not path:
+            return None
+        target = tx.save_report(self.report, path, self.program_version())   # überschreibt nie
+        note = "" if str(target) == str(path) else t(
+            "\n(Datei gab es schon — unter neuem Namen gespeichert, nichts überschrieben.)",
+            "\n(File existed — saved under a new name, nothing overwritten.)")
+        QtWidgets.QMessageBox.information(self, t("Bericht gespeichert", "Report saved"), f"{target}{note}")
+        return target
+
+    def open_report(self, path: str | None = None):
+        if path is None:
+            path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, t("Bericht öffnen", "Open report"), "", "JSON (*.json)")
+        if not path:
+            return None
+        try:
+            rep = tx.load_report(path)
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(self, t("Bericht öffnen", "Open report"),
+                                          t(f"Kein lesbarer Theorieanalyse-Bericht:\n{exc}",
+                                            f"Not a readable theory-analysis report:\n{exc}"))
+            return None
+        self.report = rep
+        self.shown_obj = None
+        self._running_progress = rep.progress
+        self.status.setText(t(f"Geladener Bericht ({rep.started_at[:16].replace('T', ' ')}):\n",
+                              f"Loaded report ({rep.started_at[:16].replace('T', ' ')}):\n")
+                            + self.progress_text(rep.progress))
+        self.fill_table()
+        return rep
+
+    # ---------- Prüfschwellen ----------
+    def edit_thresholds(self) -> None:
+        dlg = QtWidgets.QDialog(self)
+        dlg.setWindowTitle(t("Prüfschwellen", "Thresholds"))
+        lay = QtWidgets.QFormLayout(dlg)
+        lay.addRow(QtWidgets.QLabel(t(
+            "Die Schwellen ordnen nur die Durchsicht — sie lehnen keine Variante ab.\n"
+            "Zugqualität: Verlust gegenüber dem besten Enginezug (cp).\n"
+            "Stellungsqualität: Nachteil der Repertoirefarbe (cp).",
+            "Thresholds only order the review — they reject no variation.\n"
+            "Move quality: loss against the best engine move (cp).\n"
+            "Position quality: disadvantage of the repertoire colour (cp).")))
+        spins = {}
+        for grp, obj, label in (("relative", self.thresholds.relative, t("Zugqualität", "Move quality")),
+                                ("absolute", self.thresholds.absolute, t("Stellungsqualität", "Position quality"))):
+            for f, name in (("investigate", t("untersuchen ab", "investigate from")),
+                            ("high", t("hoch ab", "high from")), ("urgent", t("dringend ab", "urgent from"))):
+                sp = QtWidgets.QSpinBox()
+                sp.setRange(0, 5000)
+                sp.setSuffix(" cp")
+                sp.setValue(getattr(obj, f))
+                spins[(grp, f)] = sp
+                lay.addRow(f"{label}: {name}", sp)
+        btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel
+                                          | QtWidgets.QDialogButtonBox.RestoreDefaults)
+        lay.addRow(btns)
+
+        def defaults():
+            d = th.ThresholdSettings()
+            for (grp, f), sp in spins.items():
+                sp.setValue(getattr(getattr(d, grp), f))
+
+        def save():
+            raw = {g: {f: spins[(g, f)].value() for f in ("investigate", "high", "urgent")}
+                   for g in ("relative", "absolute")}
+            new = th.ThresholdSettings.from_dict(raw)
+            if new.to_dict() != raw:
+                QtWidgets.QMessageBox.warning(dlg, t("Prüfschwellen", "Thresholds"), t(
+                    "Die Werte müssen aufsteigen: untersuchen ≤ hoch ≤ dringend.",
+                    "Values must ascend: investigate ≤ high ≤ urgent."))
+                return
+            self.thresholds = new
+            try:
+                new.save(self.settings_path())
+            except OSError:
+                pass
+            dlg.accept()
+
+        btns.accepted.connect(save)
+        btns.rejected.connect(dlg.reject)
+        btns.button(QtWidgets.QDialogButtonBox.RestoreDefaults).clicked.connect(defaults)
+        self._thr_dialog = dlg
+        self._thr_spins = spins
+        dlg.open()
+
+    # ---------- Referenzanalyse ----------
+    def start_reference(self) -> None:
+        obj = getattr(self, "shown_obj", None)
+        if obj is None or self._thread is not None or self.report is None:
+            return
+        profile = self.win.engine_settings.profile("referenz")
+        self._thread = QtCore.QThread(self)
+        self._worker = ReferenceWorker(obj, profile, self.thresholds.relative)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.finished.connect(self._on_ref_finished)
+        self._worker.failed.connect(self._on_ref_failed)
+        self.start_btn.setEnabled(False)
+        self.cancel_btn.setVisible(True)
+        self._update_actions()
+        self._ref_status_before = self.status.text()
+        self.status.setText(t(f"Referenzanalyse läuft (Tiefe {profile.depth}, 1 Stellung) …",
+                              f"Reference analysis running (depth {profile.depth}, 1 position) …"))
+        self._thread.start()
+
+    def _on_ref_finished(self, res) -> None:
+        self._teardown()
+        self.report.reference.append(res)              # zusätzlich — das frühere Ergebnis bleibt
+        self.status.setText(getattr(self, "_ref_status_before", ""))
+        if getattr(self, "shown_obj", None) is not None:
+            self.show_result(self.shown_obj)
+
+    def _on_ref_failed(self, msg: str) -> None:
+        self._teardown()
+        self.status.setText(getattr(self, "_ref_status_before", "") + "\n" + (
+            t("Referenzanalyse abgebrochen — nichts gespeichert.", "Reference analysis cancelled — nothing stored.")
+            if msg == "cancelled" else t("Referenzanalyse fehlgeschlagen: ", "Reference analysis failed: ") + msg))
 
     # ---------- Lauf ----------
     def start(self) -> None:
@@ -396,7 +697,10 @@ class TheoryPage(QtWidgets.QWidget):
         self._running_progress = th.Progress(total=plan.total, state=th.STATE_RUNNING)
         self._clock.start()
         self._thread = QtCore.QThread(self)
-        self._worker = TheoryWorker(plan, profile, self.win.analysis_cache_path, self.compare.isChecked())
+        self._pending_meta = {"sources": tx.source_entries(self.source_paths(trees).values()),
+                              "pgn_validation": {"released": True, "strict": True, "text": text}}
+        self._worker = TheoryWorker(plan, profile, self.win.analysis_cache_path, self.compare.isChecked(),
+                                    self.thresholds)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.progress.connect(self._on_progress)
@@ -459,6 +763,8 @@ class TheoryPage(QtWidgets.QWidget):
 
     def _on_finished(self, report) -> None:
         self._teardown()
+        report.sources = list(self._pending_meta.get("sources", []))
+        report.pgn_validation = dict(self._pending_meta.get("pgn_validation", {}))
         self.report = report
         self._running_progress = report.progress
         text = self.progress_text(report.progress)
@@ -478,11 +784,35 @@ class TheoryPage(QtWidgets.QWidget):
 
     # ---------- Ergebnisse ----------
     def _rows(self):
+        """(Spalten, Zeilen); Zeile = (Zellen, Objekt, Rang relativ, Rang absolut, FEN)."""
         if self.report is None:
             return [], []
         view = self.view.currentData()
+        R = th.PRIO_RANK
+        if view == VIEW_SUM:
+            heads = [t("Kapitel", "Chapter"), t("Stellungen (eindeutig)", "Positions (unique)"),
+                     t("Fundstellen", "Occurrences"), t("vollständig", "complete"),
+                     t("eigene Züge zu prüfen", "own moves to check"), t("Zug: hoch", "move: high"),
+                     t("Zug: dringend", "move: urgent"), t("Stellungsprobleme", "position problems"),
+                     t("Stellung: hoch", "position: high"), t("Stellung: dringend", "position: urgent"),
+                     t("Matt-Befunde", "mate findings"), t("fehlende Gegnerkandidaten", "missing opponent candidates"),
+                     t("kritischste Variantenenden", "most critical variation ends")]
+            rows = []
+            for c in tx.chapter_summary(self.report):
+                crit = " | ".join(f"{x['path']} ({_ev_short(x['eval'])})" for x in c["critical_endpoints"]) or "—"
+                vals = [c["positions_unique"], c["occurrences"]]
+                cells = [(c["chapter"], c["chapter"])] + [(str(v), v) for v in vals] + [
+                    (f"{c['completeness_pct']:.0f} %", c["completeness_pct"])] + [
+                    (str(c[k]), c[k]) for k in ("own_moves_investigate", "relative_high", "relative_urgent",
+                                                "absolute_problems", "absolute_high", "absolute_urgent",
+                                                "mate_findings", "missing_opponent_candidates")] + [(crit, crit)]
+                rank = 4 if c["mate_findings"] else 3 if (c["relative_urgent"] or c["absolute_urgent"]) else \
+                    2 if (c["relative_high"] or c["absolute_high"]) else 1 if (c["own_moves_investigate"] or c["absolute_problems"]) else 0
+                rows.append((cells, None, rank, rank, None))
+            return heads, rows
         if view == VIEW_OWN:
-            heads = [t("Priorität", "Priority"), t("Kapitel", "Chapter"), t("Variantenpfad", "Variation path"),
+            heads = [t("Zugqualität", "Move quality"), t("Stellungsqualität", "Position quality"),
+                     t("Kapitel", "Chapter"), t("Variantenpfad", "Variation path"),
                      t("Zug", "Move no."), t("Repertoirezug", "Repertoire move"),
                      t("Engine-Empfehlung", "Engine choice"), t("Bewertung", "Evaluation"),
                      t("Verlust (cp)", "Loss (cp)"), t("Tiefe", "Depth"), t("Suche", "Search")]
@@ -497,16 +827,18 @@ class TheoryPage(QtWidgets.QWidget):
                     search += t(" · unvollständig", " · incomplete")
                 loss = r.loss_cp
                 rows.append(([
-                    (prio_text(r.priority), th.PRIO_RANK[r.priority]), (r.chapter, r.chapter),
+                    (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
+                    (r.chapter, r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (r.move_san, r.move_san), (r.best_san or "—", r.best_san or ""),
-                    (eval_text(r.move_eval), r.move_eval.cp_for(chess.WHITE) if r.move_eval and not r.move_eval.is_mate else 0),
+                    (eval_text(r.move_eval), _ev_key(r.move_eval)),
                     ("—" if loss is None else str(loss), -1 if loss is None else loss),
                     (str(r.reached_depth or "—"), r.reached_depth or 0), (search, search)],
-                    r, th.PRIO_RANK[r.priority], r.fen))
+                    r, R[r.priority], R[r.abs_priority], r.fen))
             return heads, rows
         if view == VIEW_OPP:
-            heads = [t("Priorität", "Priority"), t("Kapitel", "Chapter"), t("Variantenpfad", "Variation path"),
+            heads = [t("Fehlende Züge", "Missing moves"), t("Stellungsqualität", "Position quality"),
+                     t("Kapitel", "Chapter"), t("Variantenpfad", "Variation path"),
                      t("Zug", "Move no."), t("Vorhandene Antworten", "Existing replies"),
                      t("Fehlende gegnerische Fortsetzungen", "Missing opponent continuations"),
                      t("Stärkste Fortsetzung", "Strongest continuation"), t("Bewertung", "Evaluation"),
@@ -520,31 +852,36 @@ class TheoryPage(QtWidgets.QWidget):
                     for m in r.missing) or "—"
                 best = r.strongest[0] if r.strongest else None
                 rows.append(([
-                    (prio_text(r.priority), th.PRIO_RANK[r.priority]), (r.chapter, r.chapter),
+                    (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
+                    (r.chapter, r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (existing, existing), (missing, missing), (best.san if best else "—", best.san if best else ""),
-                    (eval_text(best.eval) if best else "—", best.eval.cp_for(chess.WHITE) if best and not best.eval.is_mate else 0),
+                    (eval_text(best.eval) if best else "—", _ev_key(best.eval) if best else 0),
                     (str(r.reached_depth or "—"), r.reached_depth or 0)],
-                    r, th.PRIO_RANK[r.priority], r.fen))
+                    r, R[r.priority], R[r.abs_priority], r.fen))
             return heads, rows
-        heads = [t("Kapitel", "Chapter"), t("Variantenpfad", "Variation path"), t("Zug", "Move no."),
+        heads = [t("Stellungsqualität", "Position quality"), t("Kapitel", "Chapter"),
+                 t("Variantenpfad", "Variation path"), t("Zug", "Move no."),
                  t("Bewertung", "Evaluation"), t("Beste Fortsetzung", "Best continuation"), t("Tiefe", "Depth")]
         rows = []
         for r in self.report.endpoints:
             cont = " ".join(r.pv_san) if r.pv_san else ({"checkmate": t("Matt", "mate"),
                                                           "stalemate": t("Patt", "stalemate")}.get(r.terminal, "—"))
-            rows.append(([(r.chapter, r.chapter), (r.path, r.path), (str(r.move_number), r.move_number),
-                          (eval_text(r.eval), r.eval.cp_for(chess.WHITE) if r.eval and not r.eval.is_mate else 0),
+            rows.append(([(prio_text(r.abs_priority), R[r.abs_priority]), (r.chapter, r.chapter),
+                          (r.path, r.path), (str(r.move_number), r.move_number),
+                          (eval_text(r.eval), _ev_key(r.eval)),
                           (cont, cont), (str(r.reached_depth or "—"), r.reached_depth or 0)],
-                         r, 0, r.fen))
+                         r, 0, R[r.abs_priority], r.fen))
         return heads, rows
 
     def fill_table(self) -> None:
         heads, rows = self._rows()
         need = self.min_prio.currentData()
         needle = self.text_filter.text().strip().lower()
+        crit = self.criterion.currentData()
         shown = []
-        for cells, obj, rank, fen in rows:
+        for cells, obj, rel, ab, fen in rows:
+            rank = rel if crit == CRIT_REL else ab if crit == CRIT_ABS else max(rel, ab)
             if need == 99 and rank != th.PRIO_RANK[th.PRIO_MATE]:
                 continue
             if need not in (-1, 99) and rank < need:
@@ -568,6 +905,7 @@ class TheoryPage(QtWidgets.QWidget):
                 self.table.setItem(r, c, it)
         self.table.setSortingEnabled(True)
         self.table.resizeColumnsToContents()
+        self._update_actions()
 
     def _show_selected(self) -> None:
         """Stellung des gewählten Eintrags aufs Brett übernehmen + Details zeigen."""
@@ -575,6 +913,9 @@ class TheoryPage(QtWidgets.QWidget):
         if not rows:
             return
         obj = self.table.item(rows[0].row(), 0).data(QtCore.Qt.UserRole)
+        if obj is None:                          # Kapitelübersicht: keine einzelne Stellung
+            self._update_actions()
+            return
         self.show_result(obj)
 
     def show_result(self, obj) -> None:
@@ -588,34 +929,89 @@ class TheoryPage(QtWidgets.QWidget):
         if last:
             self.board.show_solution(*last)        # Repertoirezug markieren
         lines = [f"FEN: {obj.fen}"]
+        if isinstance(obj, th.OwnMoveResult):
+            lines.append(t(f"Repertoirezug {obj.move_san}: {eval_text(obj.move_eval)} · Verlust "
+                           f"{'—' if obj.loss_cp is None else obj.loss_cp} cp · Urteil: {verdict_text(obj.verdict)}"
+                           f" · Priorität: {prio_text(obj.priority)}",
+                           f"Repertoire move {obj.move_san}: {eval_text(obj.move_eval)} · loss "
+                           f"{'—' if obj.loss_cp is None else obj.loss_cp} cp · verdict: {verdict_text(obj.verdict)}"
+                           f" · priority: {prio_text(obj.priority)}"))
+            if not obj.same_search:
+                lines.append(t("Hinweis: Repertoirezug in getrennter Suche (root_moves) bewertet — "
+                               "abweichende Suchbedingungen.",
+                               "Note: repertoire move evaluated in a separate search (root_moves) — "
+                               "different search conditions."))
+                if obj.compare_verdict is not None:
+                    cl = "—" if obj.compare_loss_cp is None else obj.compare_loss_cp
+                    lines.append(t(f"Gegenprobe unter gleichen Suchbedingungen ({obj.best_san} und "
+                                   f"{obj.move_san} in EINER Suche): Verlust {cl} cp · "
+                                   f"Urteil: {verdict_text(obj.compare_verdict)}",
+                                   f"Cross-check under equal search conditions ({obj.best_san} and "
+                                   f"{obj.move_san} in ONE search): loss {cl} cp · "
+                                   f"verdict: {verdict_text(obj.compare_verdict)}"))
+        lines.append(self.absolute_text(obj))
         cands = getattr(obj, "candidates", None) or getattr(obj, "strongest", None) or ()
         if cands:
             lines.append(t("Engine-Kandidaten (Weiß-Sicht, erreichte Tiefe, Fortsetzung):",
                            "Engine candidates (White's view, depth reached, continuation):"))
         for c in cands:
             lines.append(f"{c.rank}. {c.san}  {eval_text(c.eval)}  (d{c.depth})  " + " ".join(c.pv_san))
-        if isinstance(obj, th.OwnMoveResult):
-            lines.insert(1, t(f"Repertoirezug {obj.move_san}: {eval_text(obj.move_eval)} · Verlust "
-                              f"{'—' if obj.loss_cp is None else obj.loss_cp} cp · Urteil: {verdict_text(obj.verdict)}"
-                              f" · Priorität: {prio_text(obj.priority)}",
-                              f"Repertoire move {obj.move_san}: {eval_text(obj.move_eval)} · loss "
-                              f"{'—' if obj.loss_cp is None else obj.loss_cp} cp · verdict: {verdict_text(obj.verdict)}"
-                              f" · priority: {prio_text(obj.priority)}"))
-            if not obj.same_search:
-                lines.insert(2, t("Hinweis: Repertoirezug in getrennter Suche (root_moves) bewertet — "
-                                  "abweichende Suchbedingungen.",
-                                  "Note: repertoire move evaluated in a separate search (root_moves) — "
-                                  "different search conditions."))
-                if obj.compare_verdict is not None:
-                    cl = "—" if obj.compare_loss_cp is None else obj.compare_loss_cp
-                    lines.insert(3, t(f"Gegenprobe unter gleichen Suchbedingungen ({obj.best_san} und "
-                                      f"{obj.move_san} in EINER Suche): Verlust {cl} cp · "
-                                      f"Urteil: {verdict_text(obj.compare_verdict)}",
-                                      f"Cross-check under equal search conditions ({obj.best_san} and "
-                                      f"{obj.move_san} in ONE search): loss {cl} cp · "
-                                      f"verdict: {verdict_text(obj.compare_verdict)}"))
         if isinstance(obj, th.OpponentResult) and obj.missing:
             lines.append(t("Fehlende Kandidaten sind Untersuchungskandidaten, keine festgestellten Lücken.",
                            "Missing candidates are things to investigate, not confirmed gaps."))
+        for ref in self.references_for(obj):
+            lines.append(self.reference_text(ref))
         self.detail.setText("\n".join(lines))
         self.shown_fen = obj.fen
+        self.shown_obj = obj
+        self._update_actions()
+
+    def absolute_text(self, obj) -> str:
+        """Absolute Stellungsqualität (aus Sicht der Repertoirefarbe) — getrennt vom Zugverlust."""
+        d = getattr(obj, "abs_disadvantage_cp", None)
+        what = (t("nach dem Repertoirezug", "after the repertoire move") if isinstance(obj, th.OwnMoveResult)
+                else t("bei bestem Gegenspiel", "with best opposing play") if isinstance(obj, th.OpponentResult)
+                else t("am Variantenende", "at the variation end"))
+        if d is None:
+            val = t("Matt-Bewertung", "mate evaluation")
+        elif d > 0:
+            val = t(f"{d / 100:.2f} Bauern Nachteil", f"{d / 100:.2f} pawns worse")
+        else:
+            val = t(f"{-d / 100:.2f} Bauern Vorteil", f"{-d / 100:.2f} pawns better")
+        return t(f"Stellungsqualität {what}: {val} · Priorität: {prio_text(obj.abs_priority)}",
+                 f"Position quality {what}: {val} · priority: {prio_text(obj.abs_priority)}")
+
+    def references_for(self, obj) -> list:
+        if self.report is None:
+            return []
+        key = getattr(obj, "position_key", "")
+        mv = getattr(obj, "move_uci", None) if isinstance(obj, th.OwnMoveResult) else None
+        return [r for r in self.report.reference
+                if (r.position_key == key or r.fen == obj.fen) and (mv is None or r.move_uci in (None, mv))]
+
+    def reference_text(self, ref) -> str:
+        best = ref.candidates[0] if ref.candidates else None
+        prev = ref.previous or {}
+        p = ref.profile
+        head = t(f"Referenzanalyse {ref.analysed_at[:16].replace('T', ' ')} (Tiefe {p.get('depth')}, "
+                 f"MultiPV {p.get('multipv')}, Threads {p.get('threads')}, Hash geleert: "
+                 f"{'ja' if p.get('clear_hash') else 'nein'})",
+                 f"Reference analysis {ref.analysed_at[:16].replace('T', ' ')} (depth {p.get('depth')}, "
+                 f"MultiPV {p.get('multipv')}, threads {p.get('threads')}, hash cleared: "
+                 f"{'yes' if p.get('clear_hash') else 'no'})")
+        parts = [head + (t("" if ref.complete else " — UNVOLLSTÄNDIG", "" if ref.complete else " — INCOMPLETE"))]
+        if best is not None:
+            parts.append(t(f"  bester Zug jetzt: {best.san} {eval_text(best.eval)} (d{best.depth}) · "
+                           f"früher: {prev.get('best_san') or '—'} {_ev_short(prev.get('best_eval') or prev.get('eval'))}",
+                           f"  best move now: {best.san} {eval_text(best.eval)} (d{best.depth}) · "
+                           f"before: {prev.get('best_san') or '—'} {_ev_short(prev.get('best_eval') or prev.get('eval'))}"))
+        if ref.move_uci:
+            parts.append(t(f"  gezielter Vergleich {best.san if best else '?'} ⇔ {ref.move_san}: Verlust "
+                           f"{'—' if ref.cmp_loss_cp is None else ref.cmp_loss_cp} cp · Urteil "
+                           f"{verdict_text(ref.cmp_verdict)} · früher: Verlust "
+                           f"{'—' if prev.get('loss_cp') is None else prev.get('loss_cp')} cp",
+                           f"  targeted comparison {best.san if best else '?'} ⇔ {ref.move_san}: loss "
+                           f"{'—' if ref.cmp_loss_cp is None else ref.cmp_loss_cp} cp · verdict "
+                           f"{verdict_text(ref.cmp_verdict)} · before: loss "
+                           f"{'—' if prev.get('loss_cp') is None else prev.get('loss_cp')} cp"))
+        return "\n".join(parts)

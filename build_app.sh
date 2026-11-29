@@ -30,6 +30,14 @@ if [ ! -f assets/engine/stockfish ]; then
   echo "Stockfish aus $src nach assets/engine/ kopiert."
 fi
 
+# Programmstand (Git-Commit) fuer die Analyse-Exporte ins Paket schreiben
+# (opening_trainer/data/build_info.json, nicht versioniert). "+dirty" = mit
+# nicht committeten Aenderungen gebaut.
+commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then commit="${commit}+dirty"; fi
+printf '{"git_commit": "%s"}\n' "$commit" > opening_trainer/data/build_info.json
+echo "Programmstand im Paket: $commit"
+
 python3 -m PyInstaller \
   --name "Opening Trainer" \
   --windowed \

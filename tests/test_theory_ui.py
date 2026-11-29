@@ -100,17 +100,17 @@ def test_full_run_in_thread_and_results(tmp_path, monkeypatch):
     top = page.table.item(0, 0).data(QtCore.Qt.UserRole)
     assert top.move_san == "Bc4" and top.priority == th.PRIO_URGENT
     heads = [page.table.horizontalHeaderItem(i).text() for i in range(page.table.columnCount())]
-    assert len(heads) == 10
+    assert len(heads) == 11                                         # + Stellungsqualität (Auftrag 4)
     # Filter
     page.min_prio.setCurrentIndex(page.min_prio.findData(th.PRIO_RANK[th.PRIO_URGENT]))
     assert page.table.rowCount() == 1
     page.min_prio.setCurrentIndex(0)
     page.text_filter.setText("Schottisch")
-    assert all(page.table.item(r, 1).text() == "Schottisch" for r in range(page.table.rowCount()))
+    assert all(page.table.item(r, 2).text() == "Schottisch" for r in range(page.table.rowCount()))
     page.text_filter.setText("")
     # Gegnerstellungen mit fehlenden Fortsetzungen
     page.view.setCurrentIndex(1)
-    texts = [page.table.item(r, 5).text() for r in range(page.table.rowCount())]
+    texts = [page.table.item(r, 6).text() for r in range(page.table.rowCount())]
     assert any("e6" in x for x in texts)
     # Variantenenden
     page.view.setCurrentIndex(2)
