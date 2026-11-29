@@ -62,7 +62,8 @@ def _variants():
 # --- 1. Schema --------------------------------------------------------------------
 def test_schema_file_is_valid_json_schema_2020_12():
     sch = es.load_schema()
-    assert sch["$schema"].endswith("2020-12/schema") and sch["properties"]["schema_version"]["const"] == 2
+    assert sch["$schema"].endswith("2020-12/schema") and sch["properties"]["schema_version"]["const"] == 3
+    assert es.load_schema(2)["properties"]["schema_version"]["const"] == 2
     assert es.load_schema(1)["properties"]["schema_version"]["const"] == 1
 
 
@@ -81,7 +82,7 @@ def test_schema_rejects_tampered_documents():
     d = copy.deepcopy(good); d["own_moves"][0]["repertoire_move"]["uci"] = "e9e4"; bad.append(d)
     d = copy.deepcopy(good); d["endpoints"][-1]["eval"] = {"type": "mate", "mate_white": 0}; bad.append(d)  # ohne winner
     d = copy.deepcopy(good); d["own_moves"][0]["unbekannt"] = 1; bad.append(d)
-    d = copy.deepcopy(good); d["schema_version"] = 3; bad.append(d)
+    d = copy.deepcopy(good); d["schema_version"] = 4; bad.append(d)
     for d in bad:
         assert es.validate_schema(d), "Manipulation nicht erkannt"
 
@@ -344,7 +345,7 @@ def test_version_1_report_opens_validates_and_is_not_modified(tmp_path):
     rep = tx.report_from_export(doc)
     assert rep.database is None and len(rep.own) == len(doc["own_moves"])
     new = tx.build_export(rep, "1.6.3", commit="x")                       # Migration: neues Dokument, Version 2
-    assert new["schema_version"] == 2 and new["database"] is None
+    assert new["schema_version"] == 3 and new["database"] is None
     assert es.check_export(json.loads(tx.dumps(new))) == []
     for k in ("own_moves", "opponent_positions", "endpoints"):
         old_rows = [{f: v for f, v in r.items() if f != "conflicts"} for r in doc[k]]

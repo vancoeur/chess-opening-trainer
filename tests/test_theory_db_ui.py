@@ -141,7 +141,7 @@ def test_export_save_open_with_database(tmp_path, monkeypatch):
     names = {p.name for p in res["csv"]}
     assert "db_moves.csv" in names and "db_missing.csv" in names
     doc = json.loads(res["json"].read_text(encoding="utf-8"))
-    assert doc["schema_version"] == 2 and doc["database"]["source"] == "masters"
+    assert doc["schema_version"] == 3 and doc["database"]["source"] == "masters"
     assert es.check_export(doc) == []
     p = page.save_report(str(tmp_path / "b.json"))
     page.report = None

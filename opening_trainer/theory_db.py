@@ -38,6 +38,9 @@ class DbAnalysis:
     results: dict = field(default_factory=dict)        # position_key -> DbResult
     supplemental: list = field(default_factory=list)   # SupplementalEval
     message: str = ""
+    run_id: str = ""                   # eindeutige Kennung des Laufs (Vergleiche, Export)
+    scope: list | None = None          # None = alle Stellungen, sonst gezielt abgefragte Stellungen
+    purpose: str = "full"              # full | requery_limit | period_comparison
 
     @property
     def source(self) -> str:
@@ -75,7 +78,7 @@ class DbRunner:
     def __init__(self, report, client, profile: odb.DbProfile, settings: odb.DbSettings,
                  cache: odb.DbCache | None = None, refresh: str = "none",
                  should_cancel=None, on_progress=None, on_save=None,
-                 rate_wait_s: float = 60.0, sleep=time.sleep) -> None:
+                 rate_wait_s: float = 60.0, sleep=time.sleep, keys=None, purpose: str = "full") -> None:
         self.report, self.client, self.profile, self.settings = report, client, profile, settings
         self.cache = cache
         self.refresh = refresh            # "none" | "stale" | "all"
@@ -83,6 +86,8 @@ class DbRunner:
         self.on_progress = on_progress or (lambda done, total, key: None)
         self.on_save = on_save or (lambda: None)
         self.rate_wait_s, self.sleep = rate_wait_s, sleep
+        self.keys = list(keys) if keys is not None else None
+        self.purpose = purpose
 
     def _from_cache(self, params):
         if self.cache is None or self.refresh == "all":
@@ -98,7 +103,11 @@ class DbRunner:
         ana = DbAnalysis(profile={**asdict(self.profile), "speeds": list(self.profile.speeds),
                                   "ratings": list(self.profile.ratings)},
                          settings=self.settings.to_dict(), started_at=odb.now_iso())
+        import uuid
+        ana.run_id, ana.scope, ana.purpose = uuid.uuid4().hex[:12], self.keys, self.purpose
         entries = db_position_entries(self.report)
+        if self.keys is not None:
+            entries = [p for p in entries if p["position_key"] in set(self.keys)]
         for p in entries:
             ana.results[p["position_key"]] = odb.DbResult(odb.ST_NOT_QUERIED, self.profile.source, self.profile.key,
                                                           self.profile.params(p["fen"]))
@@ -263,12 +272,16 @@ def own_comparison(report, db: DbAnalysis, row: th.OwnMoveResult) -> dict | None
     moves = []
     for m in r.moves:
         ev, basis = engine_eval_for(report, db, row.position_key, m.uci)
+        st = odb.score_stats(m.white, m.draws, m.black, mover)
         moves.append({"uci": m.uci, "san": m.san, "games": m.total,
                       "frequency": odb.frequency(m.total, r.total),
-                      "score_mover": odb.score(m.white, m.draws, m.black, mover),
+                      "score_mover": st["score"] if st else None,
+                      # Unsicherheit, Stichprobe und Auswahl/Spielstärke getrennt:
+                      "uncertainty": None if not st else {"se": st["se"], "ci95": list(st["ci95"]),
+                                                          "variance": st["variance"]},
                       "small_sample": m.total < min_games, "average_rating": m.average_rating,
                       "engine_eval": ev, "engine_basis": basis,
-                      "is_repertoire": m.uci == row.move_uci})
+                      "is_repertoire": m.uci == row.move_uci, "_stats": st})
     rep = next((x for x in moves if x["is_repertoire"]), None)
     most = max(moves, key=lambda x: x["games"], default=None)
     flags = []
@@ -285,20 +298,37 @@ def own_comparison(report, db: DbAnalysis, row: th.OwnMoveResult) -> dict | None
         flags.append("most_played_equals_engine_best")
     if rep and most and rep["uci"] == most["uci"]:
         flags.append("repertoire_move_is_most_played")
-    # Erfolgsquote vs. Engine gegenläufig? (nur mit ausreichender Stichprobe beider Züge)
-    if rep and not rep["small_sample"] and rep["score_mover"] is not None:
+    # Erfolgsquote vs. Engine gegenläufig? Nur mit ausreichender Stichprobe beider Züge und wenn der
+    # Unterschied der Erfolgsquoten ≥ 3 Prozentpunkte UND ≥ 2 Standardfehler (Varianz aus 1/½/0) ist.
+    selection = []
+    if rep and not rep["small_sample"] and rep["_stats"]:
         for x in moves:
-            if x is rep or x["small_sample"] or x["score_mover"] is None:
+            if x is rep or x["small_sample"] or not x["_stats"]:
                 continue
             e_rep, e_x = _pov_cp(rep["engine_eval"], mover), _pov_cp(x["engine_eval"], mover)
             if e_rep is None or e_x is None:
                 continue
             gap = x["score_mover"] - rep["score_mover"]
             if gap * (e_x - e_rep) < 0 and abs(e_x - e_rep) >= DISAGREE_MIN_CP \
-                    and abs(gap) >= max(DISAGREE_MIN_SCORE, 2 * score_se(rep, x)):
+                    and abs(gap) >= max(DISAGREE_MIN_SCORE, 2 * odb.diff_se(rep["_stats"], x["_stats"])):
                 flags.append("practice_and_engine_disagree")
+                if rep["average_rating"] and x["average_rating"] \
+                        and abs(rep["average_rating"] - x["average_rating"]) >= RATING_GAP:
+                    flags.append("rating_gap_possible_selection_bias")
                 break
+    # Spielstärkeunterschiede als mögliche Verzerrung — unabhängig vom Widerspruch
+    if rep and rep["average_rating"]:
+        for x in moves:
+            if x is not rep and x["average_rating"] and not x["small_sample"] \
+                    and abs(x["average_rating"] - rep["average_rating"]) >= RATING_GAP:
+                selection.append({"san": x["san"], "rating_diff": x["average_rating"] - rep["average_rating"]})
+    for x in moves:
+        x.pop("_stats", None)
     base.update({"position_games": r.total, "returned_games": r.moves_total, "list_limited": r.truncated,
+                 "coverage": r.coverage, "unassigned_games": r.uncovered_games,
+                 "selection_bias": {"rating_differences": selection,
+                                    "note": "Unterschiede der Durchschnittswertung können Erfolgsquoten verzerren "
+                                            f"(Hinweis ab {RATING_GAP} Punkten)."},
                  "repertoire": rep, "alternatives": [x for x in moves if not x["is_repertoire"]],
                  "flags": flags,
                  "note": "Häufigkeit und Erfolgsquote beschreiben die Praxis, nicht die objektive Zugqualität; "
@@ -309,15 +339,7 @@ def own_comparison(report, db: DbAnalysis, row: th.OwnMoveResult) -> dict | None
 DISAGREE_MIN_CP = 30          # Engine-Unterschied, ab dem eine gegenläufige Erfolgsquote erwähnt wird
 DISAGREE_MIN_SCORE = 0.03     # … und Unterschied der Erfolgsquote (3 Prozentpunkte)
 
-def score_se(a: dict, b: dict) -> float:
-    """Näherung des Standardfehlers der Differenz zweier Erfolgsquoten (Remis vernachlässigt,
-    dadurch eher zu groß = vorsichtig)."""
-    import math
-    var = 0.0
-    for x in (a, b):
-        s, n = x["score_mover"], max(1, x["games"])
-        var += s * (1 - s) / n
-    return math.sqrt(var)
+RATING_GAP = 50              # Unterschied der Durchschnittswertung, ab dem auf Verzerrung hingewiesen wird
 
 
 MISS_FREQUENT = "frequent"
@@ -428,3 +450,105 @@ def db_from_dict(d: dict) -> DbAnalysis:
     db.supplemental = [SupplementalEval(**{**{k: v for k, v in s.items() if k != "eval"},
                                            "eval": eval_from_json(s.get("eval"))}) for s in d.get("supplemental", [])]
     return db
+
+
+# --- Mehrere Datenbankläufe: Zeiträume vergleichen, gezielte Nachabfrage (Auftrag 6, 3–4) -----
+def period_profiles(boundaries, settings: odb.DbSettings | None = None) -> list:
+    """Disjunkte Meister-Zeiträume aus Jahresgrenzen, z. B. [2000, 2010, 2020] ->
+    bis 1999 · 2000–2009 · 2010–2019 · ab 2020 (``until`` = Dezember des Jahres laut API)."""
+    settings = settings or odb.DbSettings()
+    b = sorted({int(x) for x in boundaries})
+    spans = []
+    prev = None
+    for y in b:
+        spans.append((prev, y - 1))
+        prev = y
+    spans.append((prev, None))
+    out = []
+    for since, until in spans:
+        key = f"zeitraum_{since or 'anfang'}-{until or 'heute'}"
+        out.append(odb.DbProfile(key, odb.SOURCE_MASTERS, str(since) if since else None,
+                                 str(until) if until else None, settings.moves, settings.top_games))
+    return out
+
+
+def requery_profile(profile: odb.DbProfile, moves: int = 100) -> odb.DbProfile:
+    """Gleiche Abfrage mit erhöhter Kandidatenbegrenzung (API: kein Maximum dokumentiert;
+    das Programm erlaubt bis 100)."""
+    from dataclasses import replace
+    return replace(profile, key=f"{profile.key}_moves{moves}", moves=int(moves))
+
+
+def _span(profile: dict) -> tuple:
+    def y(v, default):
+        return int(str(v)[:4]) if v else default
+    return y(profile.get("since"), 1952), y(profile.get("until"), 9999)
+
+
+def periods_overlap(a: dict, b: dict) -> bool:
+    (a0, a1), (b0, b1) = _span(a), _span(b)
+    return a0 <= b1 and b0 <= a1
+
+
+POP_MIN_PP = 0.05             # Popularitätsänderung erst ab 5 Prozentpunkten …
+POP_MIN_GAMES = 20            # … und mindestens so vielen Partien je Zeitraum
+
+
+def compare_runs(runs: list, key: str) -> dict | None:
+    """Stellungsbezogener Vergleich mehrerer Datenbankläufe (keiner wird überschrieben).
+    Vergleicht Häufigkeit, Partienzahl, Erfolgsquote (mit Unsicherheit), Stichprobe,
+    Durchschnittswertung, neue Fortsetzungen und Popularitätsänderungen. Überlappende
+    Zeiträume werden gekennzeichnet. Ergebnis ist ein Untersuchungsanlass, keine Neubewertung."""
+    import math
+    rows = [(run, run.results.get(key)) for run in runs]
+    rows = [(run, r) for run, r in rows if r is not None and r.status in (odb.ST_OK, odb.ST_EMPTY)]
+    if len(rows) < 2:
+        return None
+    mover = chess.Board(rows[0][1].params["fen"]).turn
+    sources = {run.source for run, _ in rows}
+    periods = [{"run_id": run.run_id, "profile_key": run.profile.get("key"), "source": run.source,
+                "since": run.profile.get("since"), "until": run.profile.get("until"),
+                "moves_limit": r.params.get("moves"), "games_total": r.total, "fetched_at": r.fetched_at,
+                "coverage": r.coverage, "list_limited": r.truncated}
+               for run, r in rows]
+    overlaps = [[periods[i]["run_id"], periods[j]["run_id"]]
+                for i in range(len(rows)) for j in range(i + 1, len(rows))
+                if periods_overlap(rows[i][0].profile, rows[j][0].profile)]
+    ucis = []
+    for _run, r in rows:
+        for m in r.moves:
+            if m.uci not in ucis:
+                ucis.append(m.uci)
+    moves = []
+    for u in ucis:
+        per = []
+        for run, r in rows:
+            m = r.move(u)
+            st = odb.score_stats(m.white, m.draws, m.black, mover) if m else None
+            per.append({"run_id": run.run_id, "games": m.total if m else 0,
+                        "frequency": odb.frequency(m.total, r.total) if m else (0.0 if r.total else None),
+                        "score_mover": st["score"] if st else None, "se": st["se"] if st else None,
+                        "average_rating": m.average_rating if m else None,
+                        "listed": m is not None, "list_limited": r.truncated})
+        san = next((r.move(u).san for _run, r in rows if r.move(u)), u)
+        changes = []
+        for i in range(1, len(per)):
+            a, b = per[i - 1], per[i]
+            ra, rb = rows[i - 1][1], rows[i][1]
+            if a["frequency"] is None or b["frequency"] is None:
+                continue
+            if not a["listed"] and b["listed"] and b["games"] >= POP_MIN_GAMES and not ra.truncated:
+                changes.append({"kind": "new_continuation", "from": a["run_id"], "to": b["run_id"]})
+            d = b["frequency"] - a["frequency"]
+            se = math.sqrt(a["frequency"] * (1 - a["frequency"]) / max(1, ra.total)
+                           + b["frequency"] * (1 - b["frequency"]) / max(1, rb.total))
+            if abs(d) >= POP_MIN_PP and abs(d) >= 2 * se and min(ra.total, rb.total) >= POP_MIN_GAMES:
+                changes.append({"kind": "popularity_up" if d > 0 else "popularity_down",
+                                "from": a["run_id"], "to": b["run_id"], "delta_pp": round(100 * d, 2)})
+        moves.append({"uci": u, "san": san, "per_run": per, "changes": changes})
+    return {"position_key": key, "fen": rows[0][1].params["fen"], "periods": periods,
+            "overlapping_periods": overlaps, "mixed_sources": len(sources) > 1,
+            "moves": moves,
+            "note": "Popularitätsänderungen sind Untersuchungsanlässe, keine theoretische Neubewertung. "
+                    + ("ACHTUNG: überlappende Zeiträume — Partien zählen mehrfach. " if overlaps else "")
+                    + ("ACHTUNG: unterschiedliche Datenquellen. " if len(sources) > 1 else "")}

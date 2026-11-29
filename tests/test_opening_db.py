@@ -358,10 +358,10 @@ def test_export_with_database_validates_and_restores(tmp_path):
     rep.database = _db_run(rep)
     tdb.supplemental_analysis(MultiPVEngine({}), rep, rep.database, DEFAULT_PROFILES["schnell"], "/sf")
     doc = json.loads(tx.dumps(tx.build_export(rep, "1.6.3", commit="x")))
-    assert doc["schema_version"] == 2 and doc["database"]["source"] == "masters"
+    assert doc["schema_version"] == 3 and doc["database"]["source"] == "masters"
     assert es.check_export(doc) == []
     jsonschema = pytest.importorskip("jsonschema")
-    jsonschema.Draft202012Validator(es.load_schema(2)).validate(doc)
+    jsonschema.Draft202012Validator(es.load_schema(3)).validate(doc)
     back = tx.report_from_export(doc)
     assert back.database.results == rep.database.results
     assert back.database.supplemental == rep.database.supplemental
@@ -413,8 +413,29 @@ def test_conflicts_between_original_control_and_reference():
 
 
 def test_small_samples_do_not_trigger_practice_engine_disagreement():
-    a = {"score_mover": 0.538, "games": 1_368_125}
-    small = {"score_mover": 0.625, "games": 20}
-    big = {"score_mover": 0.60, "games": 50_000}
-    assert abs(small["score_mover"] - a["score_mover"]) < 2 * tdb.score_se(a, small)
-    assert abs(big["score_mover"] - a["score_mover"]) > 2 * tdb.score_se(a, big)
+    big_rep = odb.score_stats(431551, 610338, 326236, chess.WHITE)        # 1.e4 in der Meisterdatenbank
+    small = odb.score_stats(10, 5, 5, chess.WHITE)                          # 20 Partien, 62,5 %
+    big = odb.score_stats(25000, 10000, 15000, chess.WHITE)
+    assert abs(small["score"] - big_rep["score"]) < 2 * odb.diff_se(big_rep, small)
+    assert abs(big["score"] - big_rep["score"]) > 2 * odb.diff_se(big_rep, big)
+
+
+def test_score_variance_uses_results_one_half_zero():
+    import math
+    s = odb.score_stats(1, 0, 1, chess.WHITE)                               # 1 und 0
+    assert s["score"] == 0.5 and s["variance"] == pytest.approx(0.25) and s["se"] == pytest.approx(math.sqrt(0.125))
+    d = odb.score_stats(0, 10, 0, chess.WHITE)                              # nur Remis: keine Streuung
+    assert d["score"] == 0.5 and d["variance"] == 0 and d["se"] == 0
+    m = odb.score_stats(3, 2, 5, chess.BLACK)                               # Schwarz: 5 Siege, 2 Remis
+    x = [1] * 5 + [0.5] * 2 + [0] * 3
+    mean = sum(x) / 10
+    assert m["score"] == pytest.approx(mean)
+    assert m["variance"] == pytest.approx(sum((v - mean) ** 2 for v in x) / 10)
+    assert m["ci95"][0] >= 0 and m["ci95"][1] <= 1
+    assert odb.score_stats(0, 0, 0, chess.WHITE) is None
+
+
+def test_coverage_and_unassigned_games():
+    r = _client().query(MASTERS, _fen("e2e4"))
+    assert r.coverage == pytest.approx(0.976) and r.uncovered_games == 24
+    assert _client().query(MASTERS, _fen("a2a3", "h7h6", "h2h3", "a7a6")).coverage is None

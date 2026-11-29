@@ -273,6 +273,11 @@ class DbResult:
         return self.status == ST_OK and len(self.moves) >= int(self.params.get("moves", 0) or 0) > 0
 
     @property
+    def coverage(self) -> float | None:
+        """Anteil der Partien, die einer zurückgegebenen Fortsetzung zugeordnet sind (0…1)."""
+        return None if self.status != ST_OK or self.total <= 0 else self.moves_total / self.total
+
+    @property
     def uncovered_games(self) -> int:
         """Partien der Stellung ohne zurückgegebene Fortsetzung (Grund nennt die API nicht;
         z. B. begrenzte Liste oder Partie endete in der Stellung)."""
@@ -304,6 +309,35 @@ def score(white: int, draws: int, black: int, color: chess.Color) -> float | Non
 
 def frequency(part: int, whole: int) -> float | None:
     return None if whole <= 0 else part / whole
+
+
+def score_stats(white: int, draws: int, black: int, color: chess.Color) -> dict | None:
+    """Erfolgsquote mit statistischer Unsicherheit (Auftrag 6, Abschnitt 2).
+
+    Jede Partie ist ein Ergebniswert x ∈ {1 (Sieg), 0,5 (Remis), 0 (Niederlage)} aus Sicht von
+    ``color``. Mit n Partien, w Siegen, d Remis:
+      Erfolgsquote  s = (w + d/2) / n
+      Varianz       σ² = E[x²] − s² = (w + d/4)/n − s²        (Remis zählen 0,25 in E[x²])
+      Standardfehler SE = √(σ² / n);  95-%-Intervall s ± 1,96·SE (auf [0, 1] begrenzt)
+    Voraussetzungen: unabhängige Partien gleicher Grundgesamtheit, n groß genug für die
+    Normalnäherung (bei n < 20 nur grob). Die Formel misst NUR den Zufallsfehler — nicht
+    Stichprobenauswahl, Spielstärkeunterschiede oder Zeitraum (Selektionsverzerrung)."""
+    import math
+    n = white + draws + black
+    if n <= 0:
+        return None
+    w = white if color == chess.WHITE else black
+    s = (w + draws / 2) / n
+    var = max(0.0, (w + draws / 4) / n - s * s)
+    se = math.sqrt(var / n)
+    return {"score": s, "games": n, "variance": var, "se": se,
+            "ci95": (max(0.0, s - 1.96 * se), min(1.0, s + 1.96 * se))}
+
+
+def diff_se(a: dict, b: dict) -> float:
+    """Standardfehler der Differenz zweier unabhängiger Erfolgsquoten: √(σ²₁/n₁ + σ²₂/n₂)."""
+    import math
+    return math.sqrt(a["variance"] / max(1, a["games"]) + b["variance"] / max(1, b["games"]))
 
 
 # --- (De-)Serialisierung -------------------------------------------------------------------

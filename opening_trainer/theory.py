@@ -394,6 +394,8 @@ class TheoryReport:
     pgn_validation: dict = field(default_factory=dict)   # Freigabe-Status zum Startzeitpunkt
     reference: list = field(default_factory=list)        # ReferenceResult (gezielte Nachanalysen)
     database: object = None                              # theory_db.DbAnalysis (Auftrag 5) oder None
+    db_runs: list = field(default_factory=list)          # weitere Datenbankläufe (Zeiträume, Nachabfragen)
+    revision: object = None                              # revision.RevisionState (Auftrag 6) oder None
 
     @property
     def is_complete(self) -> bool:

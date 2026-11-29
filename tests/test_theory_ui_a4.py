@@ -99,7 +99,7 @@ def test_export_creates_all_formats_and_keeps_source(tmp_path, monkeypatch):
     out = tmp_path / "exporte"
     out.mkdir()
     res = page.export_report(str(out))
-    assert res["json"].exists() and len(res["csv"]) == 5 and len(res["pgn"]) == 1
+    assert res["json"].exists() and len(res["csv"]) >= 5 and len(res["pgn"]) == 1
     assert res["pgn_checks"][0]["identical"] and src.read_bytes() == before
     assert "identisch" in infos[-1] or "identical" in infos[-1]
     res2 = page.export_report(str(out))

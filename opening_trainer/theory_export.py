@@ -28,8 +28,8 @@ from opening_trainer import theory as th
 from opening_trainer.engine_analysis import Candidate
 
 SCHEMA = "opening-trainer-theory-export"
-SCHEMA_VERSION = 2          # 2 = + Datenbankteil (Auftrag 5) + Widerspruchskennzeichnung; 1 wird weiter gelesen
-READABLE_VERSIONS = (1, 2)
+SCHEMA_VERSION = 3          # 3 = + Revision/Datenbankläufe (Auftrag 6); 2 = + Datenbank (Auftrag 5); 1 und 2 werden gelesen
+READABLE_VERSIONS = (1, 2, 3)
 
 STATE_LABELS = {
     th.STATE_DONE: "complete",
@@ -345,6 +345,8 @@ def build_export(report: th.TheoryReport, program_version: str = "", commit: str
         "endpoints": [_end_json(e, report, occ) for e in report.endpoints],
         "reference_analyses": [reference_json(x) for x in report.reference],
         "database": db_json(report),
+        "database_runs": [db_json(report, x) for x in report.db_runs],
+        "revision": revision_json(report),
     }
 
 
@@ -415,6 +417,9 @@ def report_from_export(doc: dict) -> th.TheoryReport:
             e["absolute_quality"]["priority"]))
     rep.reference = [reference_from_json(x) for x in doc.get("reference_analyses", [])]
     rep.database = db_from_json(doc.get("database"))
+    # Migration 2 -> 3: Version 2 hat keine weiteren Datenbankläufe und keinen Revisionsteil.
+    rep.db_runs = [db_from_json(x) for x in doc.get("database_runs", []) if x]
+    rep.revision = revision_from_json(doc.get("revision"))
     return rep
 
 
@@ -502,6 +507,7 @@ def _db_position_json(report, db, key: str, r) -> dict:
         "score_black": odb.score(r.white, r.draws, r.black, _c.BLACK) if ok else None,
         "returned_games": r.moves_total if ok else None, "list_limited": bool(ok and r.truncated),
         "uncovered_games": r.uncovered_games if ok else None,
+        "coverage": r.coverage if ok else None,
         "opening": r.opening,
         "moves": [_db_move_json(report, db, key, r, m) for m in r.moves],
         "reference_games": [_game_json(g) for g in r.top_games],
@@ -518,13 +524,14 @@ def _jsonable(x):
     return x
 
 
-def db_json(report) -> dict | None:
-    db = report.database
+def db_json(report, db=None) -> dict | None:
+    db = report.database if db is None else db
     if db is None:
         return None
     from opening_trainer import opening_db as odb
     from opening_trainer.theory_db import opponent_missing, own_comparison
     return {
+        "run_id": db.run_id, "scope": db.scope, "purpose": db.purpose,
         "source": db.source, "source_label": SOURCE_LABELS.get(db.source, db.source),
         "api": odb.HOST, "api_doc": odb.API_DOC,
         "profile": dict(db.profile), "settings": dict(db.settings),
@@ -546,7 +553,8 @@ def db_from_json(d):
     from opening_trainer import opening_db as odb
     from opening_trainer.theory_db import DbAnalysis, SupplementalEval
     db = DbAnalysis(dict(d["profile"]), dict(d["settings"]), d.get("started_at", ""), d.get("finished_at", ""),
-                    d.get("state", ""), message=d.get("message", ""))
+                    d.get("state", ""), message=d.get("message", ""), run_id=d.get("run_id", ""),
+                    scope=d.get("scope"), purpose=d.get("purpose", "full"))
     for p in d.get("positions", []):
         err = p.get("error")
         ok = p["status"] in (odb.ST_OK, odb.ST_EMPTY)
@@ -565,6 +573,63 @@ def db_from_json(d):
                                         s["analysed_at"], s["reason"], s.get("basis", "db_supplemental_root_moves"))
                        for s in d.get("supplemental", [])]
     return db
+
+
+# --- Revisionsteil (Auftrag 6) ------------------------------------------------------
+def revision_json(report) -> dict:
+    """Integrierte Befunde, Lücken, Bearbeitungsstand, Vergleiche, Vorschläge. Die Befunde werden
+    aus den (unveränderten) Einzelergebnissen abgeleitet; der Bearbeitungsstand stammt aus
+    ``report.revision``."""
+    from opening_trainer import revision as rv
+    from opening_trainer.theory_db import compare_runs
+    state = report.revision or rv.RevisionState()
+    findings = rv.build_findings(report, state)
+    gaps = rv.repertoire_gaps(report, state)
+    runs = ([report.database] if report.database is not None else []) + list(report.db_runs)
+    db_cmp = []
+    if len(runs) >= 2:
+        for p in report.positions:
+            c = compare_runs(runs, p["position_key"])
+            if c:
+                db_cmp.append(c)
+    db = report.database
+    dbc = db.counts() if db is not None else None
+    return {
+        "rules": {"tactical_loss_cp": rv.TACTICAL_LOSS_CP,
+                  "priorities": [{"key": k, "label": v[0]} for k, v in rv.PRIORITY_LABELS.items()],
+                  "classes": [{"key": k, "label": v[0]} for k, v in rv.CLASSES.items()],
+                  "note": "Priorität = höchste Stufe der ausgelösten Regeln (Begründungen in reasons); keine "
+                          "Verrechnung von Engine- und Statistikwerten. Fehlt eine Analysegrundlage (Klassen I/J), "
+                          "ist die Priorität mindestens »Unzureichende Datenbasis«."},
+        "findings": [rv.finding_to_json(f, state) for f in findings],
+        "gaps": gaps,
+        "remaining_gaps": [g for g in gaps if g["kind"] in ("missing_in_variation", "transposition_without_continuation",
+                                                              "not_examined", "end_needs_work")],
+        "critical_ends": [g for g in gaps if g["kind"] == "critical_end"],
+        "end_marks": state.end_marks,
+        "candidate_comparisons": state.comparisons,
+        "proposals": state.proposals,
+        "confirmed_changes": [p for p in state.proposals if p.get("status") == "bestaetigt"],
+        "db_period_comparisons": db_cmp,
+        "completeness": {"engine_state": report.state, "engine_complete": report.state == th.STATE_DONE,
+                         "database_present": db is not None, "database_counts": dbc,
+                         "database_complete": bool(db is not None and dbc["failed"] == 0 and dbc["not_queried"] == 0)},
+    }
+
+
+def revision_from_json(d):
+    if not d:
+        return None
+    from opening_trainer import revision as rv
+    st = rv.RevisionState()
+    for f in d.get("findings", []):
+        if f.get("decisions") or f.get("comments") or f.get("status", "offen") != "offen":
+            st.findings[f["id"]] = {"status": f.get("status", "offen"), "history": list(f.get("decisions", [])),
+                                    "comments": list(f.get("comments", []))}
+    st.end_marks = dict(d.get("end_marks", {}))
+    st.comparisons = list(d.get("candidate_comparisons", []))
+    st.proposals = list(d.get("proposals", []))
+    return st
 
 
 # --- CSV ----------------------------------------------------------------------------
@@ -693,7 +758,86 @@ def csv_rows(doc: dict) -> dict[str, tuple[list, list[dict]]]:
     }
     if doc.get("database"):
         tables.update(db_csv_rows(doc))
+    if doc.get("revision"):
+        tables.update(revision_csv_rows(doc))
     return tables
+
+
+FINDING_COLUMNS = ["id", "fen", "to_move", "chapters", "paths", "occurrences", "classes", "class_labels", "priority",
+                   "priority_label", "insufficient_data", "analysis_complete", "status", "status_label",
+                   "reasons", "last_decision_at", "last_decision_reason", "comments"]
+REASON_COLUMNS = ["finding_id", "class", "priority", "text", "source_kind", "source_chapter", "source_path",
+                  "source_move"]
+GAP_COLUMNS = ["kind", "position_key", "san", "uci", "priority", "reason", "covered_in", "chapter", "path", "mark"]
+LOG_COLUMNS = ["finding_id", "type", "at", "from", "to", "text"]
+PROPOSAL_COLUMNS = ["id", "kind", "status", "file", "chapter", "path_uci", "params", "reason", "finding_id",
+                    "created_at", "decided_at", "decision_reason"]
+CMP_COLUMNS = ["comparison_id", "position_key", "fen", "analysed_at", "depth_requested", "multipv", "threads",
+               "hash_mb", "clear_hash", "complete", "move_uci", "san", "sources"] \
+              + [f"eval_{k}" for k in EV_SUFFIXES] + ["depth", "seldepth", "pv_san", "move_complete"]
+PERIOD_COLUMNS = ["position_key", "move_uci", "san", "run_id", "profile_key", "since", "until", "games", "frequency",
+                  "score_mover", "se", "average_rating", "listed", "changes", "overlapping_periods"]
+
+
+def revision_csv_rows(doc: dict) -> dict:
+    r = doc["revision"]
+    fr, rr, log = [], [], []
+    for f in r["findings"]:
+        last = f["decisions"][-1] if f["decisions"] else {}
+        fr.append({"id": f["id"], "fen": f["fen"], "to_move": f["to_move"],
+                   "chapters": " | ".join(sorted({o["chapter"] for o in f["occurrences"]})),
+                   "paths": " | ".join(o["path"] for o in f["occurrences"]), "occurrences": len(f["occurrences"]),
+                   "classes": "".join(f["classes"]), "class_labels": " | ".join(f["class_labels"]),
+                   "priority": f["priority"], "priority_label": f["priority_label"],
+                   "insufficient_data": _b(f["insufficient_data"]), "analysis_complete": _b(f["analysis_complete"]),
+                   "status": f["status"], "status_label": f["status_label"],
+                   "reasons": " | ".join(x["text"] for x in f["reasons"]), "last_decision_at": last.get("at", ""),
+                   "last_decision_reason": last.get("reason", ""),
+                   "comments": " | ".join(c["text"] for c in f["comments"])})
+        for x in f["reasons"]:
+            src = x.get("source") or {}
+            rr.append({"finding_id": f["id"], "class": x["cls"], "priority": x["priority"], "text": x["text"],
+                       "source_kind": src.get("kind", ""), "source_chapter": src.get("chapter", ""),
+                       "source_path": src.get("path", ""), "source_move": src.get("move", "")})
+        for d in f["decisions"]:
+            log.append({"finding_id": f["id"], "type": "decision", "at": d["at"], "from": d["from"], "to": d["to"],
+                        "text": d["reason"]})
+        for c in f["comments"]:
+            log.append({"finding_id": f["id"], "type": "comment", "at": c["at"], "from": "", "to": "", "text": c["text"]})
+    gaps = [{k: _none(g.get(k)) for k in GAP_COLUMNS} for g in r["gaps"]]
+    props = [{"id": p["id"], "kind": p["kind"], "status": p["status"], "file": p["file"], "chapter": p["chapter"],
+              "path_uci": " ".join(p["path_uci"]), "params": json.dumps(p["params"], ensure_ascii=False),
+              "reason": p.get("reason", ""), "finding_id": _none(p.get("finding_id")), "created_at": p["created_at"],
+              "decided_at": _none(p.get("decided_at")), "decision_reason": p.get("decision_reason", "")}
+             for p in r["proposals"]]
+    cmps = []
+    for c in r["candidate_comparisons"]:
+        pr = c["profile"]
+        for x in c["results"]:
+            cmps.append({"comparison_id": c["id"], "position_key": c["position_key"], "fen": c["fen"],
+                         "analysed_at": c["analysed_at"], "depth_requested": pr.get("depth"), "multipv": c["multipv"],
+                         "threads": pr.get("threads"), "hash_mb": pr.get("hash_mb"), "clear_hash": _b(pr.get("clear_hash")),
+                         "complete": _b(c["complete"]), "move_uci": x["uci"], "san": x["san"],
+                         "sources": " | ".join(x.get("sources", [])), **_ev_cols("eval", x["eval"]),
+                         "depth": _none(x["depth"]), "seldepth": _none(x.get("seldepth")),
+                         "pv_san": " ".join(x.get("pv_san", [])), "move_complete": _b(x["complete"])})
+    per = []
+    for c in r["db_period_comparisons"]:
+        periods = {x["run_id"]: x for x in c["periods"]}
+        for m in c["moves"]:
+            for x in m["per_run"]:
+                pp = periods[x["run_id"]]
+                per.append({"position_key": c["position_key"], "move_uci": m["uci"], "san": m["san"],
+                            "run_id": x["run_id"], "profile_key": pp["profile_key"], "since": _none(pp["since"]),
+                            "until": _none(pp["until"]), "games": x["games"], "frequency": _pct(x["frequency"]),
+                            "score_mover": _pct(x["score_mover"]), "se": _pct(x["se"]),
+                            "average_rating": _none(x["average_rating"]), "listed": _b(x["listed"]),
+                            "changes": " | ".join(ch["kind"] for ch in m["changes"]),
+                            "overlapping_periods": _b(bool(c["overlapping_periods"]))})
+    return {"rev_findings.csv": (FINDING_COLUMNS, fr), "rev_reasons.csv": (REASON_COLUMNS, rr),
+            "rev_gaps.csv": (GAP_COLUMNS, gaps), "rev_log.csv": (LOG_COLUMNS, log),
+            "rev_proposals.csv": (PROPOSAL_COLUMNS, props), "rev_candidate_comparisons.csv": (CMP_COLUMNS, cmps),
+            "db_period_comparison.csv": (PERIOD_COLUMNS, per)}
 
 
 DB_POS_COLUMNS = ["source", "position_key", "fen", "status", "error_kind", "error_message", "fetched_at",
@@ -867,7 +1011,8 @@ def export_folder(report: th.TheoryReport, parent, program_version: str = "",
     text = dumps(doc)
     (folder / "bericht.json").write_text(text, encoding="utf-8")
     shutil.copyfile(schema_path(), folder / SCHEMA_FILE)            # Schema zum Nachprüfen beilegen
-    files = {"json": folder / "bericht.json", "schema": folder / SCHEMA_FILE,
+    (folder / "revisionsbericht.md").write_text(revision_markdown(doc), encoding="utf-8")
+    files = {"json": folder / "bericht.json", "schema": folder / SCHEMA_FILE, "markdown": folder / "revisionsbericht.md",
              "validation": check_export(json.loads((folder / "bericht.json").read_text(encoding="utf-8"))),
              "csv": write_csv_tables(doc, folder), "pgn": [], "pgn_checks": []}
     if source_paths:
@@ -879,3 +1024,62 @@ def export_folder(report: th.TheoryReport, parent, program_version: str = "",
             files["pgn_checks"].append(check)
     files["folder"] = folder
     return files
+
+
+# --- Menschenlesbarer Revisionsbericht ------------------------------------------------------
+def revision_markdown(doc: dict) -> str:
+    m, st, r = doc["metadata"], doc["status"], doc.get("revision") or {}
+    color = "Weiß" if m["repertoire_color"] == "white" else "Schwarz"
+    L = [f"# Revisionsbericht — Repertoire {color}", "",
+         f"Analyse {m['analysis_id'][:8]} vom {m['analysis_started_at'][:16].replace('T', ' ')} · Programm "
+         f"{m['program']['version']} ({m['program']['git_commit'][:7]}) · Engine {m['engine'].get('name', '')} · "
+         f"Profil {m['profile_key']} (Tiefe {m['profile'].get('depth')}, MultiPV {m['profile'].get('multipv')})", ""]
+    comp = r.get("completeness", {})
+    L += ["## Vollständigkeit", "",
+          f"- Engine-Analyse: {st['state']} — {st['positions_complete']}/{st['positions_planned']} Stellungen vollständig, "
+          f"{st['positions_incomplete']} unvollständig, {st['positions_unchecked']} ungeprüft",
+          f"- Datenbank: " + ("keine Abfrage" if not comp.get("database_present") else
+                              f"{doc['database']['state']} — " + ", ".join(f"{k} {v}" for k, v in comp["database_counts"].items())),
+          ""]
+    if st["state"] != "complete" or (comp.get("database_present") and not comp.get("database_complete")):
+        L += ["> **Achtung:** Die Untersuchung ist NICHT vollständig. Fehlende Prüfungen gelten nicht als bestanden.", ""]
+    f_rel = [f for f in r.get("findings", []) if f["priority"] not in ("keine",)]
+    order = {"matt": 0, "dringend": 1, "hoch": 2, "untersuchen": 3, "datenbasis": 4, "beobachten": 5}
+    f_rel.sort(key=lambda f: (order.get(f["priority"], 9), f["occurrences"][0]["chapter"] if f["occurrences"] else ""))
+    L += [f"## Befunde ({len(f_rel)} mit Priorität)", "",
+          "Priorität = höchste ausgelöste Regel; Klassen A–K siehe unten. Alles sind Untersuchungsanlässe, "
+          "keine automatischen Entscheidungen.", ""]
+    for f in f_rel:
+        o = f["occurrences"][0] if f["occurrences"] else {"chapter": "?", "path": ""}
+        L.append(f"### {f['priority_label']} — {o['chapter']} · {o['path'] or '(Start)'}")
+        L.append(f"Klassen: {', '.join(f'{c} ({lbl})' for c, lbl in zip(f['classes'], f['class_labels']))} · "
+                 f"Status: {f['status_label']}" + ("" if f["analysis_complete"] else " · **Analyse unvollständig**"))
+        L += [f"- [{x['cls']} · {x['priority']}] {x['text']}" for x in f["reasons"]]
+        for d in f["decisions"]:
+            L.append(f"- Entscheidung {d['at'][:16].replace('T', ' ')}: {d['from']} → {d['to']}"
+                     + (f" — {d['reason']}" if d["reason"] else ""))
+        L += [f"- Kommentar {c['at'][:16].replace('T', ' ')}: {c['text']}" for c in f["comments"]]
+        L.append("")
+    gaps = r.get("remaining_gaps", [])
+    L += [f"## Verbleibende Repertoirelücken ({len(gaps)})", ""]
+    L += [f"- {g['kind']}: {g.get('san', '')} {g.get('reason', '')}".rstrip() for g in gaps] or ["- keine"]
+    L += ["", f"## Kritische Variantenenden ({len(r.get('critical_ends', []))})", ""]
+    L += [f"- {g['chapter']} · {g['path']} (Priorität {g['priority']})" for g in r.get("critical_ends", [])] or ["- keine"]
+    L += ["", f"## Kandidatenvergleiche ({len(r.get('candidate_comparisons', []))})", ""]
+    for c in r.get("candidate_comparisons", []):
+        pr = c["profile"]
+        L.append(f"- {c['fen']} · Tiefe {pr.get('depth')}, MultiPV {c['multipv']}, {pr.get('threads')} Thread, Hash "
+                 f"{pr.get('hash_mb')} MB, Hash geleert {pr.get('clear_hash')} · "
+                 + ("vollständig" if c["complete"] else "UNVOLLSTÄNDIG"))
+        for x in c["results"]:
+            ev = x["eval"]
+            evs = "—" if not ev else (f"#{ev['mate_white']}" if ev["type"] == "mate" else f"{ev['cp_white'] / 100:+.2f}")
+            L.append(f"  - {x['san']}: {evs} (Tiefe {x['depth']}; Herkunft {', '.join(x.get('sources', [])) or '—'})")
+    L += ["", f"## Änderungsvorschläge ({len(r.get('proposals', []))})", ""]
+    for p in r.get("proposals", []):
+        L.append(f"- [{p['status']}] {p['kind']} · {p['chapter']} · {' '.join(p['path_uci'])} · {json.dumps(p['params'], ensure_ascii=False)}"
+                 + (f" — {p['reason']}" if p.get("reason") else ""))
+    L += ["", "## Klassen", ""] + [f"- {c['key']}: {c['label']}" for c in r.get("rules", {}).get("classes", [])]
+    L += ["", "_Hinweis: Statistische Erfolgsquoten sind kein Beweis für Zugqualität; Prioritäten ordnen die "
+          "Durchsicht. Das Programm ändert das Repertoire nicht selbst._", ""]
+    return "\n".join(L)

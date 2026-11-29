@@ -17,8 +17,10 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA_FILES = {1: "theory-export-v1.schema.json", 2: "theory-export-v2.schema.json"}
-SCHEMA_FILE = SCHEMA_FILES[2]          # aktuelle Version (liegt jedem Export bei)
+SCHEMA_FILES = {1: "theory-export-v1.schema.json", 2: "theory-export-v2.schema.json",
+                3: "theory-export-v3.schema.json"}
+CURRENT = 3
+SCHEMA_FILE = SCHEMA_FILES[CURRENT]    # aktuelle Version (liegt jedem Export bei)
 _KNOWN = {"$schema", "$id", "$ref", "$defs", "title", "description", "type", "enum", "const",
           "properties", "required", "additionalProperties", "items", "minItems", "minLength",
           "minimum", "maximum", "pattern", "oneOf", "anyOf"}
@@ -33,7 +35,7 @@ _TYPES = {
 }
 
 
-def schema_path(version: int = 2) -> Path:
+def schema_path(version: int = CURRENT) -> Path:
     name = SCHEMA_FILES[version]
     cands = []
     if getattr(sys, "_MEIPASS", None):
@@ -45,7 +47,7 @@ def schema_path(version: int = 2) -> Path:
     return cands[-1]
 
 
-def load_schema(version: int = 2) -> dict:
+def load_schema(version: int = CURRENT) -> dict:
     return json.loads(schema_path(version).read_text(encoding="utf-8"))
 
 
@@ -240,10 +242,17 @@ def consistency_problems(doc: dict) -> list[str]:
 
 
 def database_problems(doc: dict) -> list[str]:
-    """Datenbankteil: Zähler, Integrität, keine Vermischung von Quellen, Statuslogik."""
-    d = doc.get("database")
-    if not d:
-        return []
+    """Datenbankteil (aktiver Lauf und alle weiteren Läufe): Zähler, Integrität, keine
+    Vermischung von Quellen, Statuslogik."""
+    p = []
+    for name, d in [("database", doc.get("database"))] + [(f"database_runs[{i}]", x)
+                                                           for i, x in enumerate(doc.get("database_runs") or [])]:
+        if d:
+            p += [x.replace("database", name, 1) for x in _db_problems(doc, d)]
+    return p
+
+
+def _db_problems(doc: dict, d: dict) -> list[str]:
     p = []
     keys = {e["position_key"] for e in doc["positions"]}
     c = d["counts"]
@@ -294,6 +303,54 @@ def database_problems(doc: dict) -> list[str]:
     for s in d["supplemental"]:
         if s["position_key"] not in keys:
             p.append("database.supplemental: unbekannte Stellungskennung")
+    if d.get("scope") is None and d["counts"]["planned"] and set(x["position_key"] for x in d["positions"]) != {
+            e["position_key"] for e in doc["positions"] if not _terminal(e["fen"])}:
+        p.append("database: vollständiger Lauf deckt nicht alle Stellungen ab")
+    return p
+
+
+def _terminal(fen: str) -> bool:
+    import chess
+    return chess.Board(fen).is_game_over()
+
+
+_RANK = {"keine": 0, "beobachten": 1, "datenbasis": 2, "untersuchen": 3, "hoch": 4, "dringend": 5, "matt": 6}
+
+
+def revision_problems(doc: dict) -> list[str]:
+    """Revisionsteil: jede Priorität aus ihren Begründungen nachrechenbar, keine
+    »keine Beanstandung« ohne vollständige Grundlage, Befunde ⇔ Stellungen, Vorschläge."""
+    r = doc.get("revision")
+    if not r:
+        return []
+    p = []
+    keys = {e["position_key"] for e in doc["positions"]}
+    ids = [f["id"] for f in r["findings"]]
+    if set(ids) != keys or len(ids) != len(set(ids)):
+        p.append("revision.findings: nicht genau ein Befund je Stellung")
+    status_of = {e["position_key"]: e["status"] for e in doc["positions"]}
+    for f in r["findings"]:
+        normal = max((_RANK[x["priority"]] for x in f["reasons"] if x["priority"] != "datenbasis"), default=0)
+        insufficient = any(x["cls"] in ("I", "J") for x in f["reasons"])
+        expect = normal if not (insufficient and normal < _RANK["untersuchen"]) else _RANK["datenbasis"]
+        if _RANK[f["priority"]] != expect:
+            p.append(f"revision: Priorität von {f['id']} nicht aus den Begründungen nachvollziehbar")
+        if sorted({x["cls"] for x in f["reasons"]}) != f["classes"]:
+            p.append(f"revision: Klassen von {f['id']} passen nicht zu den Begründungen")
+        if f["priority"] == "keine" and (status_of.get(f["id"]) != "complete" or insufficient):
+            p.append(f"revision: {f['id']} ohne Beanstandung trotz unvollständiger Grundlage")
+        if f["insufficient_data"] != insufficient:
+            p.append(f"revision: insufficient_data von {f['id']} widersprüchlich")
+    for g in r["gaps"]:
+        if g["position_key"] not in keys:
+            p.append("revision.gaps: unbekannte Stellungskennung")
+    if [x["id"] for x in r["confirmed_changes"]] != [x["id"] for x in r["proposals"] if x["status"] == "bestaetigt"]:
+        p.append("revision.confirmed_changes ≠ bestätigte Vorschläge")
+    for c in r["candidate_comparisons"]:
+        if c["position_key"] and c["position_key"] not in keys:
+            p.append("revision.candidate_comparisons: unbekannte Stellungskennung")
+        if c["multipv"] != len(c["root_moves"]):
+            p.append("revision.candidate_comparisons: MultiPV ≠ Zahl der Kandidaten")
     return p
 
 
@@ -301,4 +358,4 @@ def check_export(doc: dict) -> list[str]:
     errs = validate_schema(doc)
     if errs:                               # Konsistenz setzt die Struktur voraus
         return errs
-    return consistency_problems(doc) + database_problems(doc)
+    return consistency_problems(doc) + database_problems(doc) + revision_problems(doc)
