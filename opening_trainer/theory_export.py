@@ -28,7 +28,8 @@ from opening_trainer import theory as th
 from opening_trainer.engine_analysis import Candidate
 
 SCHEMA = "opening-trainer-theory-export"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2 = + Datenbankteil (Auftrag 5) + Widerspruchskennzeichnung; 1 wird weiter gelesen
+READABLE_VERSIONS = (1, 2)
 
 STATE_LABELS = {
     th.STATE_DONE: "complete",
@@ -250,8 +251,15 @@ def _own_json(r: th.OwnMoveResult, report, occ) -> dict:
         "evaluation_basis": basis,
         "reached_depth": r.reached_depth, "search": _search(report, r.same_search),
         "control_search": ctrl, "complete": r.complete,
+        "conflicts": _conflicts(r, report),
         "root_fen": root_fen, "history_uci": hist,
     }
+
+
+def _conflicts(r, report) -> list:
+    from opening_trainer.theory_db import analysis_conflicts
+    refs = [x for x in report.reference if x.position_key == r.position_key]
+    return analysis_conflicts(r, refs)
 
 
 def _opp_json(r: th.OpponentResult, report, occ) -> dict:
@@ -336,6 +344,7 @@ def build_export(report: th.TheoryReport, program_version: str = "", commit: str
         "opponent_positions": [_opp_json(r, report, occ) for r in report.opponent],
         "endpoints": [_end_json(e, report, occ) for e in report.endpoints],
         "reference_analyses": [reference_json(x) for x in report.reference],
+        "database": db_json(report),
     }
 
 
@@ -354,6 +363,10 @@ def report_from_export(doc: dict) -> th.TheoryReport:
         raise ExportFormatError("kein Theorieanalyse-Bericht")
     if int(doc.get("schema_version", 0)) > SCHEMA_VERSION:
         raise ExportFormatError(f"Berichtformat {doc.get('schema_version')} ist neuer als dieses Programm")
+    if int(doc.get("schema_version", 0)) not in READABLE_VERSIONS:
+        raise ExportFormatError(f"Berichtformat {doc.get('schema_version')} unbekannt")
+    # Migration 1 -> 2: Version 1 hat keinen Datenbankteil und keine Widerspruchsliste
+    # (diese ist abgeleitet und wird beim nächsten Export neu berechnet). Nichts sonst ändert sich.
     m, st = doc["metadata"], doc["status"]
     prog = th.Progress(total=st["positions_planned"], done=st["positions_complete"],
                        from_cache=st["cache_hits"], incomplete=st["positions_incomplete"],
@@ -401,6 +414,7 @@ def report_from_export(doc: dict) -> th.TheoryReport:
             e["position_key"], e["to_move"], e["absolute_quality"]["disadvantage_cp"],
             e["absolute_quality"]["priority"]))
     rep.reference = [reference_from_json(x) for x in doc.get("reference_analyses", [])]
+    rep.database = db_from_json(doc.get("database"))
     return rep
 
 
@@ -439,6 +453,117 @@ def reference_from_json(d) -> th.ReferenceResult:
         eval_from_json(c.get("repertoire_move_eval")), c.get("loss_cp"), c.get("verdict"),
         d.get("previous") or {}, d["complete"], d.get("analysis_mode") == "history",
         d.get("root_fen", ""), tuple(d.get("history_uci", [])))
+
+
+# --- Datenbankteil (Auftrag 5) ------------------------------------------------------
+SOURCE_LABELS = {"masters": "Lichess Masters Opening Explorer (Meisterpartien am Brett)",
+                 "lichess": "Lichess Opening Explorer – Lichess-Spielerpartien (gewertet)"}
+
+
+def _game_json(g) -> dict:
+    from opening_trainer import opening_db as odb
+    return {"id": g.id, "source": g.source, "uci": g.uci,
+            "white": {"name": g.white.name, "rating": g.white.rating, "title": g.white.title},
+            "black": {"name": g.black.name, "rating": g.black.rating, "title": g.black.title},
+            "year": g.year, "month": g.month, "winner": g.winner, "result": g.result,
+            "pgn_url": g.pgn_url,
+            "page_url": None, "event": None,
+            "unavailable": ["event (nicht in der API-Antwort; nur in der PGN über pgn_url)",
+                            "page_url (Link zur Originalpartie nicht dokumentiert)"]
+            + ([] if g.source == odb.SOURCE_MASTERS else ["pgn_url (PGN-Abruf nur für Meisterpartien dokumentiert)"])}
+
+
+def _db_move_json(report, db, key: str, r, m) -> dict:
+    import chess as _c
+    from opening_trainer import opening_db as odb
+    from opening_trainer.theory_db import engine_eval_for
+    ev, basis = engine_eval_for(report, db, key, m.uci)
+    return {"uci": m.uci, "san": m.san, "games": m.total, "white": m.white, "draws": m.draws, "black": m.black,
+            "frequency": odb.frequency(m.total, r.total),
+            "score_white": odb.score(m.white, m.draws, m.black, _c.WHITE),
+            "score_black": odb.score(m.white, m.draws, m.black, _c.BLACK),
+            "average_rating": m.average_rating, "engine_eval": eval_json(ev), "engine_basis": basis}
+
+
+def _db_position_json(report, db, key: str, r) -> dict:
+    import chess as _c
+    from opening_trainer import opening_db as odb
+    days = int(db.settings.get("stale_days", 90))
+    ok = r.status in (odb.ST_OK, odb.ST_EMPTY)
+    return {
+        "position_key": key, "fen": r.params.get("fen"), "status": r.status,
+        "fetched_at": r.fetched_at, "from_cache": r.from_cache,
+        "stale": bool(ok and r.is_stale(days)), "params": dict(r.params),
+        "error": None if r.error is None else {"kind": r.error.kind, "message": r.error.message,
+                                                "http_status": r.error.http_status},
+        "games_total": r.total if ok else None, "white": r.white if ok else None,
+        "draws": r.draws if ok else None, "black": r.black if ok else None,
+        "score_white": odb.score(r.white, r.draws, r.black, _c.WHITE) if ok else None,
+        "score_black": odb.score(r.white, r.draws, r.black, _c.BLACK) if ok else None,
+        "returned_games": r.moves_total if ok else None, "list_limited": bool(ok and r.truncated),
+        "opening": r.opening,
+        "moves": [_db_move_json(report, db, key, r, m) for m in r.moves],
+        "reference_games": [_game_json(g) for g in r.top_games],
+    }
+
+
+def _jsonable(x):
+    if isinstance(x, ee.Evaluation):
+        return eval_json(x)
+    if isinstance(x, dict):
+        return {k: _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_jsonable(v) for v in x]
+    return x
+
+
+def db_json(report) -> dict | None:
+    db = report.database
+    if db is None:
+        return None
+    from opening_trainer import opening_db as odb
+    from opening_trainer.theory_db import opponent_missing, own_comparison
+    return {
+        "source": db.source, "source_label": SOURCE_LABELS.get(db.source, db.source),
+        "api": odb.HOST, "api_doc": odb.API_DOC,
+        "profile": dict(db.profile), "settings": dict(db.settings),
+        "started_at": db.started_at, "finished_at": db.finished_at, "state": db.state, "message": db.message,
+        "counts": db.counts(),
+        "positions": [_db_position_json(report, db, k, r) for k, r in db.results.items()],
+        "own_comparisons": [_jsonable(c) for c in (own_comparison(report, db, r) for r in report.own) if c],
+        "opponent_missing": [_jsonable(c) for c in (opponent_missing(report, db, r) for r in report.opponent) if c],
+        "supplemental": [{"position_key": s.position_key, "fen": s.fen, "move_uci": s.move_uci, "san": s.san,
+                          "eval": eval_json(s.eval), "depth": s.depth, "complete": s.complete,
+                          "profile": s.profile, "engine_fingerprint": s.engine_id, "analysed_at": s.analysed_at,
+                          "reason": s.reason, "basis": s.basis} for s in db.supplemental],
+    }
+
+
+def db_from_json(d):
+    if not d:
+        return None
+    from opening_trainer import opening_db as odb
+    from opening_trainer.theory_db import DbAnalysis, SupplementalEval
+    db = DbAnalysis(dict(d["profile"]), dict(d["settings"]), d.get("started_at", ""), d.get("finished_at", ""),
+                    d.get("state", ""), message=d.get("message", ""))
+    for p in d.get("positions", []):
+        err = p.get("error")
+        ok = p["status"] in (odb.ST_OK, odb.ST_EMPTY)
+        db.results[p["position_key"]] = odb.DbResult(
+            p["status"], d["source"], db.profile.get("key", ""), dict(p["params"]), p.get("fetched_at"),
+            int(p["white"] or 0) if ok else 0, int(p["draws"] or 0) if ok else 0, int(p["black"] or 0) if ok else 0,
+            tuple(odb.DbMove(m["uci"], m["san"], m["white"], m["draws"], m["black"], m.get("average_rating"))
+                  for m in p.get("moves", [])),
+            tuple(odb.RefGame(g["id"], g["source"], g.get("uci"), odb.GamePlayer(**g["white"]),
+                              odb.GamePlayer(**g["black"]), g.get("year"), g.get("month"), g.get("winner"))
+                  for g in p.get("reference_games", [])),
+            p.get("opening"), odb.DbError(err["kind"], err["message"], err.get("http_status")) if err else None,
+            bool(p.get("from_cache", False)))
+    db.supplemental = [SupplementalEval(s["position_key"], s["fen"], s["move_uci"], s["san"], eval_from_json(s["eval"]),
+                                        s["depth"], s["complete"], dict(s["profile"]), s["engine_fingerprint"],
+                                        s["analysed_at"], s["reason"], s.get("basis", "db_supplemental_root_moves"))
+                       for s in d.get("supplemental", [])]
+    return db
 
 
 # --- CSV ----------------------------------------------------------------------------
@@ -558,13 +683,110 @@ def csv_rows(doc: dict) -> dict[str, tuple[list, list[dict]]]:
     meta_rows = [{"key": k, "value": v} for k, v in _flatten(
         {"schema": doc["schema"], "schema_version": doc["schema_version"],
          "metadata": doc["metadata"], "status": doc["status"]}).items()]
-    return {
+    tables = {
         "own_moves.csv": (OWN_COLUMNS, own),
         "opponent_positions.csv": (OPP_COLUMNS, opp),
         "endpoints.csv": (END_COLUMNS, end),
         "chapter_summary.csv": (SUMMARY_COLUMNS, summ),
         "metadata.csv": (["key", "value"], meta_rows),
     }
+    if doc.get("database"):
+        tables.update(db_csv_rows(doc))
+    return tables
+
+
+DB_POS_COLUMNS = ["source", "position_key", "fen", "status", "error_kind", "error_message", "fetched_at",
+                  "from_cache", "stale", "games_total", "white", "draws", "black", "score_white", "score_black",
+                  "returned_games", "list_limited", "moves_returned", "reference_games", "opening_eco", "opening_name",
+                  "since", "until", "moves_param", "top_games_param", "speeds", "ratings"]
+DB_MOVE_COLUMNS = ["source", "position_key", "fen", "uci", "san", "games", "frequency", "white", "draws", "black",
+                   "score_white", "score_black", "average_rating"] + [f"engine_eval_{k}" for k in EV_SUFFIXES] \
+                  + ["engine_basis"]
+DB_CMP_COLUMNS = ["source", "chapter", "path", "position_key", "repertoire_move", "db_status", "position_games",
+                  "repertoire_games", "repertoire_frequency", "repertoire_score_mover", "repertoire_small_sample",
+                  "most_played", "most_played_games", "alternatives", "flags", "list_limited"]
+DB_MISS_COLUMNS = ["source", "chapter", "path", "position_key", "db_status", "position_games", "san", "uci",
+                   "classification", "games", "frequency", "score_opponent", "in_database_list", "small_sample",
+                   "engine_diff_cp_for_opponent", "engine_basis"] + [f"engine_eval_{k}" for k in EV_SUFFIXES] \
+                  + ["note"]
+DB_GAME_COLUMNS = ["source", "position_key", "game_id", "uci", "white_name", "white_title", "white_rating",
+                   "black_name", "black_title", "black_rating", "year", "month", "result", "pgn_url", "page_url",
+                   "event", "unavailable"]
+DB_SUPP_COLUMNS = ["position_key", "fen", "move_uci", "san"] + [f"eval_{k}" for k in EV_SUFFIXES] \
+                  + ["depth", "complete", "basis", "reason", "analysed_at", "profile_key", "engine_fingerprint"]
+
+
+def _pct(x):
+    return "" if x is None else round(100 * x, 2)
+
+
+def db_csv_rows(doc: dict) -> dict:
+    d = doc["database"]
+    src = d["source"]
+    pos, mv, games = [], [], []
+    for p in d["positions"]:
+        e = p["error"] or {}
+        pa = p["params"]
+        pos.append({"source": src, "position_key": p["position_key"], "fen": p["fen"], "status": p["status"],
+                    "error_kind": e.get("kind", ""), "error_message": e.get("message", ""),
+                    "fetched_at": _none(p["fetched_at"]), "from_cache": _b(p["from_cache"]), "stale": _b(p["stale"]),
+                    "games_total": _none(p["games_total"]), "white": _none(p["white"]), "draws": _none(p["draws"]),
+                    "black": _none(p["black"]), "score_white": _pct(p["score_white"]),
+                    "score_black": _pct(p["score_black"]), "returned_games": _none(p["returned_games"]),
+                    "list_limited": _b(p["list_limited"]), "moves_returned": len(p["moves"]),
+                    "reference_games": len(p["reference_games"]),
+                    "opening_eco": (p["opening"] or {}).get("eco", ""), "opening_name": (p["opening"] or {}).get("name", ""),
+                    "since": pa.get("since", ""), "until": pa.get("until", ""), "moves_param": pa.get("moves", ""),
+                    "top_games_param": pa.get("topGames", ""), "speeds": pa.get("speeds", ""),
+                    "ratings": pa.get("ratings", "")})
+        for m in p["moves"]:
+            mv.append({"source": src, "position_key": p["position_key"], "fen": p["fen"], "uci": m["uci"],
+                       "san": m["san"], "games": m["games"], "frequency": _pct(m["frequency"]), "white": m["white"],
+                       "draws": m["draws"], "black": m["black"], "score_white": _pct(m["score_white"]),
+                       "score_black": _pct(m["score_black"]), "average_rating": _none(m["average_rating"]),
+                       **_ev_cols("engine_eval", m["engine_eval"]), "engine_basis": _none(m["engine_basis"])})
+        for g in p["reference_games"]:
+            games.append({"source": src, "position_key": p["position_key"], "game_id": g["id"], "uci": _none(g["uci"]),
+                          "white_name": _none(g["white"]["name"]), "white_title": _none(g["white"]["title"]),
+                          "white_rating": _none(g["white"]["rating"]), "black_name": _none(g["black"]["name"]),
+                          "black_title": _none(g["black"]["title"]), "black_rating": _none(g["black"]["rating"]),
+                          "year": _none(g["year"]), "month": _none(g["month"]), "result": g["result"],
+                          "pgn_url": _none(g["pgn_url"]), "page_url": "nicht verfügbar",
+                          "event": "nicht verfügbar", "unavailable": " | ".join(g["unavailable"])})
+    cmp_rows = []
+    for c in d["own_comparisons"]:
+        rep_ = c.get("repertoire") or {}
+        alts = c.get("alternatives") or []
+        most = max(alts + ([rep_] if rep_ else []), key=lambda x: x["games"], default=None)
+        cmp_rows.append({"source": src, "chapter": c["chapter"], "path": c["path"], "position_key": c["position_key"],
+                         "repertoire_move": c["repertoire_move"], "db_status": c["db_status"],
+                         "position_games": _none(c.get("position_games")),
+                         "repertoire_games": _none(rep_.get("games")) if rep_ else (0 if c["db_status"] == "ok" else ""),
+                         "repertoire_frequency": _pct(rep_.get("frequency")) if rep_ else "",
+                         "repertoire_score_mover": _pct(rep_.get("score_mover")) if rep_ else "",
+                         "repertoire_small_sample": _b(rep_.get("small_sample")) if rep_ else "",
+                         "most_played": most["san"] if most else "", "most_played_games": most["games"] if most else "",
+                         "alternatives": " | ".join(f"{a['san']} ({a['games']})" for a in alts),
+                         "flags": " | ".join(c.get("flags", [])), "list_limited": _b(c.get("list_limited"))})
+    miss = []
+    for o in d["opponent_missing"]:
+        for m in o["missing"]:
+            miss.append({"source": src, "chapter": o["chapter"], "path": o["path"], "position_key": o["position_key"],
+                         "db_status": o["db_status"], "position_games": _none(o["position_games"]), "san": m["san"],
+                         "uci": m["uci"], "classification": m["classification"], "games": _none(m["games"]),
+                         "frequency": _pct(m["frequency"]), "score_opponent": _pct(m["score_opponent"]),
+                         "in_database_list": _b(m["in_database_list"]), "small_sample": _b(m["small_sample"]),
+                         "engine_diff_cp_for_opponent": _none(m["engine_diff_cp_for_opponent"]),
+                         "engine_basis": _none(m["engine_basis"]), **_ev_cols("engine_eval", m["engine_eval"]),
+                         "note": m["note"]})
+    supp = [{"position_key": s["position_key"], "fen": s["fen"], "move_uci": s["move_uci"], "san": s["san"],
+             **_ev_cols("eval", s["eval"]), "depth": _none(s["depth"]), "complete": _b(s["complete"]),
+             "basis": s["basis"], "reason": s["reason"], "analysed_at": s["analysed_at"],
+             "profile_key": s["profile"].get("key", ""), "engine_fingerprint": s["engine_fingerprint"]}
+            for s in d["supplemental"]]
+    return {"db_positions.csv": (DB_POS_COLUMNS, pos), "db_moves.csv": (DB_MOVE_COLUMNS, mv),
+            "db_comparisons.csv": (DB_CMP_COLUMNS, cmp_rows), "db_missing.csv": (DB_MISS_COLUMNS, miss),
+            "db_reference_games.csv": (DB_GAME_COLUMNS, games), "db_supplemental.csv": (DB_SUPP_COLUMNS, supp)}
 
 
 def _flatten(d, prefix: str = "") -> dict:

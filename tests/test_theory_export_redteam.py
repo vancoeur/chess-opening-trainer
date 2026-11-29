@@ -62,7 +62,8 @@ def _variants():
 # --- 1. Schema --------------------------------------------------------------------
 def test_schema_file_is_valid_json_schema_2020_12():
     sch = es.load_schema()
-    assert sch["$schema"].endswith("2020-12/schema") and sch["properties"]["schema_version"]["const"] == 1
+    assert sch["$schema"].endswith("2020-12/schema") and sch["properties"]["schema_version"]["const"] == 2
+    assert es.load_schema(1)["properties"]["schema_version"]["const"] == 1
 
 
 @pytest.mark.parametrize("name", ["complete", "history", "cancelled", "incomplete", "failed"])
@@ -80,7 +81,7 @@ def test_schema_rejects_tampered_documents():
     d = copy.deepcopy(good); d["own_moves"][0]["repertoire_move"]["uci"] = "e9e4"; bad.append(d)
     d = copy.deepcopy(good); d["endpoints"][-1]["eval"] = {"type": "mate", "mate_white": 0}; bad.append(d)  # ohne winner
     d = copy.deepcopy(good); d["own_moves"][0]["unbekannt"] = 1; bad.append(d)
-    d = copy.deepcopy(good); d["schema_version"] = 2; bad.append(d)
+    d = copy.deepcopy(good); d["schema_version"] = 3; bad.append(d)
     for d in bad:
         assert es.validate_schema(d), "Manipulation nicht erkannt"
 
@@ -90,9 +91,21 @@ def test_validator_refuses_unsupported_keywords():
         es.validate_schema({}, {"type": "object", "dependentRequired": {}})
 
 
-def test_cross_check_with_reference_implementation_if_installed():
+@pytest.mark.parametrize("name", ["complete", "history", "cancelled", "incomplete", "failed"])
+def test_cross_check_with_reference_implementation(name):
+    """Unabhängige Gegenprobe mit der Referenzbibliothek jsonschema (Auftrag 5, Punkt 0)."""
     jsonschema = pytest.importorskip("jsonschema")
-    jsonschema.Draft202012Validator(es.load_schema()).validate(_doc(_run()))
+    v = jsonschema.Draft202012Validator(es.load_schema())
+    jsonschema.Draft202012Validator.check_schema(es.load_schema())
+    v.validate(_doc(_variants()[name]))
+
+
+def test_reference_implementation_rejects_the_same_tampering():
+    jsonschema = pytest.importorskip("jsonschema")
+    v = jsonschema.Draft202012Validator(es.load_schema())
+    d = _doc(_run())
+    d["endpoints"][-1]["eval"] = {"type": "mate", "mate_white": 0}
+    assert list(v.iter_errors(d)) and es.validate_schema(d)
 
 
 # --- 2. Zähler + Integrität -----------------------------------------------------------
@@ -314,3 +327,26 @@ def test_git_commit_from_source_ignores_stale_build_stamp(tmp_path, monkeypatch)
             stamp.unlink()
         else:
             stamp.write_text(old)
+
+
+# --- Auftrag 5: Rückwärtskompatibilität (Schema 1 -> 2) ----------------------------------------
+def test_version_1_report_opens_validates_and_is_not_modified(tmp_path):
+    from pathlib import Path
+    src = Path(__file__).parent.parent / "docs" / "beispiel_export_auftrag4" / "Theorieanalyse_Beispiel" / "bericht.json"
+    raw = src.read_bytes()
+    doc = json.loads(raw)
+    assert doc["schema_version"] == 1
+    assert es.check_export(doc) == []                                  # gegen Schema 1 geprüft
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(es.load_schema(1)).validate(doc)
+    rep = tx.report_from_export(doc)
+    assert rep.database is None and len(rep.own) == len(doc["own_moves"])
+    new = tx.build_export(rep, "1.6.3", commit="x")                       # Migration: neues Dokument, Version 2
+    assert new["schema_version"] == 2 and new["database"] is None
+    assert es.check_export(json.loads(tx.dumps(new))) == []
+    for k in ("own_moves", "opponent_positions", "endpoints"):
+        old_rows = [{f: v for f, v in r.items() if f != "conflicts"} for r in doc[k]]
+        new_rows = [{f: v for f, v in r.items() if f != "conflicts"} for r in new[k]]
+        assert old_rows == new_rows, k                                  # Engine-Ergebnisse unverändert
+    saved = tx.save_report(rep, tmp_path / "neu.json")
+    assert src.read_bytes() == raw and saved.exists()                   # Original nie verändert

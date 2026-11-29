@@ -393,6 +393,7 @@ class TheoryReport:
     sources: list = field(default_factory=list)          # PGN-Quellen [{file, path, sha256}] (von der Oberfläche)
     pgn_validation: dict = field(default_factory=dict)   # Freigabe-Status zum Startzeitpunkt
     reference: list = field(default_factory=list)        # ReferenceResult (gezielte Nachanalysen)
+    database: object = None                              # theory_db.DbAnalysis (Auftrag 5) oder None
 
     @property
     def is_complete(self) -> bool:

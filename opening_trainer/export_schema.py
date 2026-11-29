@@ -17,7 +17,8 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA_FILE = "theory-export-v1.schema.json"
+SCHEMA_FILES = {1: "theory-export-v1.schema.json", 2: "theory-export-v2.schema.json"}
+SCHEMA_FILE = SCHEMA_FILES[2]          # aktuelle Version (liegt jedem Export bei)
 _KNOWN = {"$schema", "$id", "$ref", "$defs", "title", "description", "type", "enum", "const",
           "properties", "required", "additionalProperties", "items", "minItems", "minLength",
           "minimum", "maximum", "pattern", "oneOf", "anyOf"}
@@ -32,19 +33,20 @@ _TYPES = {
 }
 
 
-def schema_path() -> Path:
+def schema_path(version: int = 2) -> Path:
+    name = SCHEMA_FILES[version]
     cands = []
     if getattr(sys, "_MEIPASS", None):
-        cands.append(Path(sys._MEIPASS) / "opening_trainer" / "data" / SCHEMA_FILE)
-    cands.append(Path(__file__).parent / "data" / SCHEMA_FILE)
+        cands.append(Path(sys._MEIPASS) / "opening_trainer" / "data" / name)
+    cands.append(Path(__file__).parent / "data" / name)
     for p in cands:
         if p.exists():
             return p
     return cands[-1]
 
 
-def load_schema() -> dict:
-    return json.loads(schema_path().read_text(encoding="utf-8"))
+def load_schema(version: int = 2) -> dict:
+    return json.loads(schema_path(version).read_text(encoding="utf-8"))
 
 
 def _resolve(root: dict, ref: str) -> dict:
@@ -111,7 +113,12 @@ def _validate(inst, sch: dict, root: dict, path: str, errs: list) -> None:
 
 
 def validate_schema(doc: dict, schema: dict | None = None) -> list[str]:
-    schema = schema or load_schema()
+    """Prüft gegen das Schema der im Dokument angegebenen Version (1 oder 2)."""
+    if schema is None:
+        v = doc.get("schema_version") if isinstance(doc, dict) else None
+        if v not in SCHEMA_FILES:
+            return [f"$.schema_version: unbekannte Version {v!r}"]
+        schema = load_schema(v)
     errs: list[str] = []
     _validate(doc, schema, schema, "$", errs)
     return errs
@@ -232,8 +239,64 @@ def consistency_problems(doc: dict) -> list[str]:
     return p
 
 
+def database_problems(doc: dict) -> list[str]:
+    """Datenbankteil: Zähler, Integrität, keine Vermischung von Quellen, Statuslogik."""
+    d = doc.get("database")
+    if not d:
+        return []
+    p = []
+    keys = {e["position_key"] for e in doc["positions"]}
+    c = d["counts"]
+    by = {"ok": 0, "empty": 0, "failed": 0, "not_queried": 0}
+    seen = set()
+    for i, x in enumerate(d["positions"]):
+        by[x["status"]] += 1
+        if x["position_key"] in seen:
+            p.append(f"database.positions[{i}]: Stellung doppelt")
+        seen.add(x["position_key"])
+        if x["position_key"] not in keys:
+            p.append(f"database.positions[{i}]: unbekannte Stellungskennung")
+        ok = x["status"] in ("ok", "empty")
+        if ok and x["games_total"] != (x["white"] or 0) + (x["draws"] or 0) + (x["black"] or 0):
+            p.append(f"database.positions[{i}]: Partienzahl ≠ Weiß + Remis + Schwarz")
+        if x["status"] == "ok" and not x["games_total"]:
+            p.append(f"database.positions[{i}]: Status ok ohne Partien")
+        if x["status"] == "empty" and (x["games_total"] or x["moves"]):
+            p.append(f"database.positions[{i}]: Status leer, aber Partien vorhanden")
+        if x["status"] == "failed" and not x["error"]:
+            p.append(f"database.positions[{i}]: fehlgeschlagen ohne Fehlerangabe")
+        if not ok and (x["games_total"] is not None or x["moves"]):
+            p.append(f"database.positions[{i}]: Zahlen trotz {x['status']} (wäre als Meisterpraxis missverständlich)")
+        if ok and x["returned_games"] is not None and x["returned_games"] > x["games_total"]:
+            p.append(f"database.positions[{i}]: Summe der Fortsetzungen > Partien der Stellung")
+        if x["status"] == "ok" and x["fetched_at"] is None:
+            p.append(f"database.positions[{i}]: Abrufzeitpunkt fehlt")
+        for m in x["moves"]:
+            if m["games"] != m["white"] + m["draws"] + m["black"]:
+                p.append(f"database.positions[{i}] {m['san']}: Partien ≠ W+R+S")
+            for sc, wins in (("score_white", m["white"]), ("score_black", m["black"])):
+                if m["games"] and m[sc] is not None and abs(m[sc] - (wins + m["draws"] / 2) / m["games"]) > 1e-9:
+                    p.append(f"database.positions[{i}] {m['san']}: Erfolgsquote falsch")
+        for g in x["reference_games"]:
+            if g["source"] != d["source"]:
+                p.append(f"database.positions[{i}]: Referenzpartie aus anderer Quelle")
+    for k in by:
+        if by[k] != c[k]:
+            p.append(f"database.counts.{k} = {c[k]} ≠ {by[k]}")
+    if c["planned"] != len(d["positions"]):
+        p.append("database.counts.planned ≠ Anzahl Stellungen")
+    if d["profile"].get("source") != d["source"]:
+        p.append("database: Profilquelle ≠ Datenquelle (Vermischung)")
+    if d["state"] == "complete" and (by["failed"] or by["not_queried"]):
+        p.append("database: »complete« trotz fehlgeschlagener/nicht durchgeführter Abfragen")
+    for s in d["supplemental"]:
+        if s["position_key"] not in keys:
+            p.append("database.supplemental: unbekannte Stellungskennung")
+    return p
+
+
 def check_export(doc: dict) -> list[str]:
     errs = validate_schema(doc)
     if errs:                               # Konsistenz setzt die Struktur voraus
         return errs
-    return consistency_problems(doc)
+    return consistency_problems(doc) + database_problems(doc)

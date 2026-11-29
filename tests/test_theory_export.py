@@ -96,7 +96,7 @@ def test_json_has_all_required_metadata_and_roundtrips(tmp_path):
     rep.pgn_validation = {"released": True, "issues": 0}
     doc = tx.build_export(rep, "1.6.3", commit="abc123")
     m, st = doc["metadata"], doc["status"]
-    assert doc["schema"] == tx.SCHEMA and doc["schema_version"] == 1
+    assert doc["schema"] == tx.SCHEMA and doc["schema_version"] == 2
     assert m["program"] == {"name": "Opening Trainer", "version": "1.6.3", "git_commit": "abc123"}
     for k in ("analysis_id", "exported_at", "analysis_started_at", "analysis_finished_at", "pgn_sources",
               "repertoire_color", "chapters", "engine", "nnue", "profile", "search", "thresholds",
