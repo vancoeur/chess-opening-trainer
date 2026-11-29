@@ -18,6 +18,7 @@ from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
+from qt_app.theory_rev_ui import VIEW_REV, RevisionPanelMixin
 
 SCOPE_ALL, SCOPE_FILE, SCOPE_CHAPTERS = "all", "file", "chapters"
 VIEW_OWN, VIEW_OPP, VIEW_END, VIEW_SUM = "own", "opp", "end", "sum"
@@ -211,7 +212,7 @@ class ReferenceWorker(QtCore.QObject):
             self.finished.emit(res)
 
 
-class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
+class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
     def __init__(self, win) -> None:
         super().__init__()
         self.win = win                     # MainWindow (Bäume, Einstellungen, Protokoll)
@@ -333,6 +334,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         acts.addStretch(1)
         outer.addLayout(acts)
         self._build_db_bar(outer)
+        self._build_rev_bar(outer)
 
         # Ergebnisse
         filt = QtWidgets.QHBoxLayout()
@@ -342,6 +344,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         self.view.addItem(t("Variantenenden", "Variation ends"), VIEW_END)
         self.view.addItem(t("Kapitelübersicht", "Chapter summary"), VIEW_SUM)
         self.view.addItem(t("Datenbank (Meisterpraxis)", "Database (master practice)"), VIEW_DB)
+        self.view.addItem(t("Revision (alle Befunde)", "Revision (all findings)"), VIEW_REV)
         self.criterion = QtWidgets.QComboBox()
         self.criterion.addItem(t("nach Zugqualität (relativ)", "by move quality (relative)"), CRIT_REL)
         self.criterion.addItem(t("nach Stellungsqualität (absolut)", "by position quality (absolute)"), CRIT_ABS)
@@ -355,6 +358,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         self.text_filter.setPlaceholderText(t("Filter: Kapitel, Zug, Pfad …", "Filter: chapter, move, path …"))
         for w in (self.view, self.criterion, self.min_prio):
             filt.addWidget(w)
+        self._build_rev_filters(filt)
         filt.addWidget(self.text_filter, 1)
         outer.addLayout(filt)
         split = QtWidgets.QHBoxLayout()
@@ -495,6 +499,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         self.thr_btn.setEnabled(idle)
         self.ref_btn.setEnabled(idle and have and getattr(self, "shown_obj", None) is not None)
         self._db_actions(idle)
+        self._rev_actions(idle)
 
     # ---------- Quellen / Programm ----------
     def settings_path(self):
@@ -609,6 +614,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
                                             f"Not a readable theory-analysis report:\n{exc}"))
             return None
         self.report = rep
+        self.attach_rev_state()
         self.shown_obj = None
         self._running_progress = rep.progress
         self.status.setText(t(f"Geladener Bericht ({rep.started_at[:16].replace('T', ' ')}):\n",
@@ -797,6 +803,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         report.sources = list(self._pending_meta.get("sources", []))
         report.pgn_validation = dict(self._pending_meta.get("pgn_validation", {}))
         self.report = report
+        self.attach_rev_state()
         self._running_progress = report.progress
         text = self.progress_text(report.progress)
         if report.message:
@@ -822,6 +829,8 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         R = th.PRIO_RANK
         if view == VIEW_DB:
             return self.db_rows()
+        if view == VIEW_REV:
+            return self.rev_rows()
         if view == VIEW_SUM:
             heads = [t("Kapitel", "Chapter"), t("Stellungen (eindeutig)", "Positions (unique)"),
                      t("Fundstellen", "Occurrences"), t("vollständig", "complete"),
@@ -995,6 +1004,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         for ref in self.references_for(obj):
             lines.append(self.reference_text(ref))
         lines[1:1] = self.conflict_lines(obj)
+        lines += self.rev_detail_lines(obj)
         lines += self.db_detail_lines(obj)
         self.detail.setText("\n".join(lines))
         self.shown_fen = obj.fen

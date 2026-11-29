@@ -176,6 +176,8 @@ class DbPanelMixin:
 
     def _on_db_done(self, db) -> None:
         self._teardown()
+        if self.report.database is not None:   # früherer Lauf bleibt erhalten (Auftrag 6, Abschnitt 4)
+            self.report.db_runs.append(self.report.database)
         self.report.database = db              # Engine-Ergebnisse bleiben unverändert
         self.status.setText(self._db_status_before + "\n" + self.db_summary())
         self.view.setCurrentIndex(self.view.findData(VIEW_DB))
