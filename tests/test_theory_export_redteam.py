@@ -286,3 +286,31 @@ def test_export_of_unfinished_runs_is_marked(tmp_path):
         assert (res["folder"] / es.SCHEMA_FILE).exists()
     failed = json.loads(tx.export_folder(v["failed"], tmp_path)["json"].read_text())
     assert "Engine abgestürzt" in failed["status"]["message"]
+
+
+def test_every_csv_column_is_documented():
+    from pathlib import Path
+    doc = (Path(__file__).parent.parent / "docs" / "EXPORT_FORMAT.md").read_text(encoding="utf-8")
+    cols = set(tx.OWN_COLUMNS) | set(tx.OPP_COLUMNS) | set(tx.END_COLUMNS) | set(tx.SUMMARY_COLUMNS)
+    missing = sorted(c for c in cols if c not in doc)
+    assert missing == []
+
+
+def test_git_commit_from_source_ignores_stale_build_stamp(tmp_path, monkeypatch):
+    import subprocess
+    from pathlib import Path
+    stamp = Path(tx.__file__).parent / "data" / "build_info.json"
+    old = stamp.read_text() if stamp.exists() else None
+    try:
+        stamp.write_text('{"git_commit": "veraltet"}')
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(tx.__file__).parent,
+                              capture_output=True, text=True).stdout.strip()
+        assert tx.git_commit().startswith(head) and "veraltet" not in tx.git_commit()
+        import sys
+        monkeypatch.setattr(sys, "frozen", True, raising=False)        # wie im App-Paket
+        assert tx.git_commit() == "veraltet"
+    finally:
+        if old is None:
+            stamp.unlink()
+        else:
+            stamp.write_text(old)

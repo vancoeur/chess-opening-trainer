@@ -7,6 +7,7 @@ bei unvollständigen Läufen mit Zusatz `_UNVOLLSTAENDIG`; gibt es den Namen sch
 | Datei | Zweck |
 |---|---|
 | `bericht.json` | **maßgebliches Austauschformat** (vollständig, versioniert); zugleich Speicherformat („Bericht öffnen …“) |
+| `theory-export-v1.schema.json` | maschinenlesbares JSON-Schema (Draft 2020-12) zum Nachprüfen |
 | `own_moves.csv` | eigene Repertoirezüge |
 | `opponent_positions.csv` | gegnerische Stellungen / fehlende Untersuchungskandidaten |
 | `endpoints.csv` | Variantenendstellungen |
@@ -30,6 +31,20 @@ Gemeinsame Regeln:
 
 ## 1. `bericht.json` (Schema `opening-trainer-theory-export`, Version 1)
 
+Maschinenlesbares Schema: `opening_trainer/data/theory-export-v1.schema.json` (liegt jedem Export bei).
+Jeder Export und jedes Speichern wird automatisch geprüft (`opening_trainer/export_schema.py`):
+1. **Schema** (Struktur, Typen, Aufzählungen, Muster für UCI/SHA-256/Analyse-ID, Matt mit Gewinner),
+2. **Konsistenz**: `vollständig + unvollständig + ungeprüft = geplant = Anzahl positions`; Statuszähler =
+   Anzahl Stellungen je Status; `cache_hits` = Stellungen aus dem Cache (nur vollständige);
+   `occurrences` = Summe der Fundstellen; Zustand passt zu den Zählern (`complete` ⇒ nichts unvollständig/ungeprüft,
+   `incomplete` ⇒ unvollständige, aber keine ungeprüften, `cancelled` ⇒ ungeprüfte vorhanden),
+3. **referenzielle Integrität**: jede `position_key` in eigenen Zügen, Gegnerstellungen, Variantenenden und
+   Referenzanalysen existiert in `positions`; keine Ergebnisse zu ungeprüften Stellungen; eigene Züge /
+   Gegnerstellungen / Variantenenden entsprechen genau den Fundstellen der geprüften Stellungen; FEN und
+   Fundstellen stimmen überein; Kapitelzusammenfassung stimmt mit der Stellungsliste überein;
+   historienbezogen: `history_hash` passt zur Stellungskennung.
+Das Ergebnis meldet der Export-/Speichern-Dialog („✓ Schema- und Konsistenzprüfung bestanden“).
+
 ```text
 schema, schema_version
 metadata
@@ -46,6 +61,7 @@ metadata
   compare_same_conditions                 Kontrollsuche für kritische Züge an/aus
   thresholds {relative{investigate,high,urgent}, absolute{investigate,high,urgent}}
   analysis_mode                           "position" (stellungsbezogen) | "history" (historienbezogen)
+  evaluation_basis_legend {…}             Erklärung der Werte von evaluation_basis / role
 status
   state            "complete" | "incomplete" | "cancelled" | "failed"
   state_internal   interner Zustand (abgeschlossen / abgeschlossen_unvollständig / abgebrochen / fehlgeschlagen)
@@ -55,8 +71,10 @@ status
   cache_hits, runtime_s, pgn_validation {released, strict, …}, message
 chapter_summary [..]                      siehe Abschnitt 5
 positions [..]                            je EINDEUTIGE Stellung
-  position_key, fen, to_move, kinds[own|opp|end], status complete|incomplete|unchecked,
-  from_cache, reached_depth, occurrences[{chapter, path, move_number, kind, moves[uci]}]
+  position_key, fen, to_move, root_fen, history_uci[], history_hash (SHA-256 über "root_fen|uci uci …"),
+  kinds[own|opp|end], status complete|incomplete|unchecked, from_cache, reached_depth,
+  occurrences[{chapter, path, move_number, kind, moves[uci], history_uci[]}]
+  status complete = MultiPV-Suche UND alle Zusatzsuchen (root_moves) in voller Tiefe
 own_moves [..]                            je Fundstelle eines eigenen Zuges
   position_key, fen (vor dem Zug), chapter, path, occurrences[..] (alle Fundstellen der Stellung),
   move_number, mover, repertoire_move{uci,san}, best_move{uci,san}, best_eval, repertoire_move_eval,
@@ -64,22 +82,37 @@ own_moves [..]                            je Fundstelle eines eigenen Zuges
   relative_quality {loss_cp, verdict, priority}
   absolute_quality {eval_after_move, disadvantage_cp, priority}
   reached_depth, search{…, repertoire_move_in_same_search}
-  control_search {best_move_eval, repertoire_move_eval, loss_cp, verdict, conditions} | null
-  complete
+  evaluation_basis   "multipv" | "root_moves"  ← Grundlage der endgültigen Bewertung UND beider Prioritäten
+  control_search {best_move_eval, repertoire_move_eval, loss_cp, verdict, role:"control_only", conditions} | null
+  complete, root_fen, history_uci[] (Weg dieser Fundstelle)
 opponent_positions [..]                   je eindeutige gegnerische Stellung
   …, strongest[candidates], existing_replies[{san, eval}],
   missing_candidates[{move_uci, move_san, eval, pv_san, diff_cp_for_opponent, forces_mate, priority, note}],
-  relative_priority, absolute_quality{eval_best_play, disadvantage_cp, priority}, reached_depth, complete
+  existing_replies[].evaluation_basis "multipv" | "root_moves"
+  relative_priority, absolute_quality{eval_best_play, disadvantage_cp, priority},
+  evaluation_basis "multipv" | "terminal", also_in[] (weitere Gegner-Fundstellen), reached_depth, complete,
+  root_fen, history_uci[]
 endpoints [..]                            je Fundstelle eines Variantenendes
   …, to_move, eval, best_move_san, pv_san[], terminal (checkmate|stalemate|null),
-  absolute_quality{disadvantage_cp, priority}, reached_depth, complete
+  absolute_quality{disadvantage_cp, priority}, evaluation_basis "multipv" | "terminal",
+  reached_depth, complete, root_fen, history_uci[]
 reference_analyses [..]                   gezielte Nachanalysen (Referenzprofil)
   position_key, fen, chapter, path, repertoire_move{uci,san}|null, analysed_at, profile,
-  engine_fingerprint, candidates[..], control_search{…}|null, previous{…früheres Ergebnis…}, complete
+  engine_fingerprint, candidates[..], control_search{…}|null, previous{…früheres Ergebnis…}, complete,
+  role:"supplementary", analysis_mode, root_fen, history_uci[]
 ```
 
-**Bewertung (`eval`)**: `{"type":"cp","cp_white":35}` oder `{"type":"mate","mate_white":-3}`
-(positiv = Weiß setzt matt in N; `0` = Matt steht bereits auf dem Brett, dann zusätzlich `"winner"`).
+**Analysegrundlage.** Die endgültige Bewertung und BEIDE Prüfprioritäten einer Zeile stammen immer aus
+`evaluation_basis`: `multipv` (Kandidat der MultiPV-Suche der Stellung) oder `root_moves` (Repertoirezug lag
+außerhalb der MultiPV-Kandidaten und wurde gesondert bewertet). Die **gemeinsame Kontrollsuche**
+(`control_search.role = "control_only"`) ist nur Gegenprobe; die **Referenzanalyse** (`role = "supplementary"`)
+ist eine spätere Ergänzung. Beide ändern keine Priorität des Laufs.
+
+**Historienbezogene Reproduzierbarkeit.** Jede Stellung lässt sich aus `root_fen` + `history_uci`
+nachspielen; historienbezogen ist die Stellungskennung `<EPD> hmc<n> hist:<erste 16 Zeichen von history_hash>`.
+
+**Bewertung (`eval`)**: `{"type":"cp","cp_white":35}` oder `{"type":"mate","mate_white":-3,"winner":"black"}`
+(positiv = Weiß setzt matt in N; `0` = Matt steht bereits auf dem Brett). `winner` steht bei Matt **immer** dabei.
 
 `verdict`: `ok` · `ungenau` · `patzer` (= Fehler) · `matt_verpasst` · `ins_matt`.
 
@@ -87,28 +120,30 @@ reference_analyses [..]                   gezielte Nachanalysen (Referenzprofil)
 
 UTF-8 **mit BOM** (damit Excel/Numbers Umlaute richtig zeigen), Trennzeichen **Komma**, Anführungszeichen
 nach RFC 4180, erste Zeile = Spaltennamen. Wahrheitswerte `true`/`false`, fehlende Werte leer.
-Jede Bewertung steht in drei Spalten: `<name>_type` (`cp`|`mate`), `<name>_cp_white`, `<name>_mate_white` –
-genau eine der beiden Wertspalten ist gefüllt.
+Jede Bewertung steht in vier Spalten: `<name>_type` (`cp`|`mate`), `<name>_cp_white`, `<name>_mate_white`,
+`<name>_mate_winner` (`white`|`black`, nur bei Matt – eindeutig auch bei `mate_white = 0`). Genau eine der
+beiden Wertspalten ist gefüllt. Zusätzlich: `evaluation_basis`, `history_uci` (Weg der Fundstelle, Leerzeichen-getrennt).
 
 ### `own_moves.csv`
 `chapter, path, move_number, mover, position_key, fen, occurrences (Anzahl Fundstellen),
 repertoire_move_san, repertoire_move_uci, best_move_san, best_move_uci,
-best_eval_type, best_eval_cp_white, best_eval_mate_white,
-move_eval_type, move_eval_cp_white, move_eval_mate_white,
+best_eval_type, best_eval_cp_white, best_eval_mate_white, best_eval_mate_winner,
+move_eval_type, move_eval_cp_white, move_eval_mate_white, move_eval_mate_winner,
 relative_loss_cp, relative_verdict, relative_priority,
 absolute_disadvantage_cp, absolute_priority, reached_depth,
-same_search, control_loss_cp, control_verdict, best_pv_san, complete`
+evaluation_basis, same_search, control_loss_cp, control_verdict, best_pv_san, complete, history_uci`
 
 ### `opponent_positions.csv`
 `chapter, path, move_number, mover, position_key, fen, occurrences,
 existing_replies ("Zug (Bewertung) | …"), missing_candidates ("Zug (Bewertung) | …"), missing_count,
 relative_priority, strongest_san, best_play_eval_type, best_play_eval_cp_white, best_play_eval_mate_white,
-absolute_disadvantage_cp, absolute_priority, reached_depth, complete`
+best_play_eval_mate_winner, absolute_disadvantage_cp, absolute_priority, evaluation_basis, reached_depth,
+complete, history_uci`
 
 ### `endpoints.csv`
 `chapter, path, move_number, to_move, position_key, fen, occurrences,
-eval_type, eval_cp_white, eval_mate_white, terminal, best_move_san, pv_san,
-absolute_disadvantage_cp, absolute_priority, reached_depth, complete`
+eval_type, eval_cp_white, eval_mate_white, eval_mate_winner, terminal, best_move_san, pv_san,
+absolute_disadvantage_cp, absolute_priority, evaluation_basis, reached_depth, complete, history_uci`
 
 ### `chapter_summary.csv`
 siehe Abschnitt 5; `critical_endpoints` als „Pfad (Bewertung, Priorität) | …“.
@@ -124,9 +159,17 @@ Spalten `key, value`; die Schlüssel sind die Pfade aus `bericht.json` (`metadat
   vorhandene Kommentare (auch vor Varianten) und NAGs. Es werden **keine Züge oder Varianten eingefügt**
   und keine Repertoirezüge geändert. Fehlende Kopfzeilen der Pflicht-Sieben (Site, Date …) ergänzt
   python-chess beim Schreiben normgerecht mit `?`.
-* Je analysierter Stellung wird an den Kommentar hinter dem Zug, der zu ihr führt, ein Block angehängt,
-  der immer in einer eigenen Zeile mit `OT-Analyse:` beginnt:
-  `{ vorhandener Kommentar`↵`OT-Analyse: <Aussagen> [%eval 0.35] [%depth 22] }`
+* Je analysierter Stellung wird an den Kommentar hinter dem Zug, der zu ihr führt, **eine** Zeile angehängt,
+  die immer mit `OT-Analyse [Lauf <erste 8 Zeichen der analysis_id>, <Engine>]:` beginnt:
+  `{ vorhandener Kommentar`↵`OT-Analyse [Lauf 1a2b3c4d, Stockfish 18]: <Aussagen> [%eval 0.35] [%depth 22] }`
+  Über die Lauf-ID ist jede Bewertung eindeutig dem `bericht.json` (`metadata.analysis_id`) zuzuordnen.
+* **Vorhandene Annotationen** (z. B. `[%eval]`, `[%depth]`, `[%clk]` aus Lichess/ChessBase) bleiben unverändert
+  und vorne im Kommentar. Enthält ein Kommentar bereits `[%eval]` oder `[%depth]`, schreibt OT seine Werte
+  dort als `[%ot_eval …]` / `[%ot_depth …]` — Standard-Leser lesen weiterhin die vorhandene Angabe, es gibt
+  nie zwei konkurrierende `[%eval]` in einem Kommentar.
+* **Erneuter Export / mehrfache Analyse:** OT-Zeilen früherer Exporte (auch im alten Format `OT-Analyse:`)
+  werden in der Kopie **ersetzt**, nie verdoppelt; je Kommentar höchstens eine OT-Zeile. Dieselbe Analyse
+  zweimal exportiert ergibt byte-gleiche Dateien. Die Quelldatei mit den alten Zeilen bleibt unverändert.
   * `[%eval]` = Stellungsbewertung aus Weiß-Sicht in Bauern (Matt `#3` / `#-3`; Matt auf dem Brett `#0`/`#-0`),
     `[%depth]` = tatsächlich erreichte Suchtiefe.
   * Aussagen (nur bei Befund ab „untersuchen“): kritischer Repertoirezug (Verlust, bester Zug,
@@ -134,8 +177,8 @@ Spalten `key, value`; die Schlüssel sind die Pfade aus `bericht.json` (`metadat
     bestem Gegenspiel, Variantenende mit Fortsetzung, „Analyse unvollständig / nicht durchgeführt“.
   * Die Bewertung der Startstellung steht im Kommentar vor dem ersten Zug.
 * Nach dem Schreiben wird die Datei mit python-chess neu eingelesen und Kapitel für Kapitel mit dem
-  Original verglichen (Züge, Variantenreihenfolge, NAGs, Kommentare ohne `OT-Analyse`-Block, Kopfzeilen).
-  Das Ergebnis meldet der Export-Dialog.
+  Original verglichen (Züge, Variantenreihenfolge, NAGs, Kommentare ohne OT-Zeilen, Kommentare vor Varianten,
+  Kopfzeilen) und geprüft, dass kein Kommentar mehr als eine OT-Zeile hat. Das Ergebnis meldet der Export-Dialog.
 * Wurde die Quelldatei seit der Analyse verändert (SHA-256 abweichend), wird **keine** annotierte PGN
   erzeugt (Hinweis im Dialog).
 

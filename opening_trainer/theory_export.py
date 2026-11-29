@@ -42,28 +42,32 @@ STATE_LABELS = {
 
 # --- Programm-/Quelldaten -------------------------------------------------------
 def git_commit() -> str:
-    """Git-Commit des Programms: aus ``data/build_info.json`` (vom Build-Skript ins
-    App-Paket geschrieben), sonst ``git rev-parse`` im Quellordner, sonst »unknown«."""
+    """Git-Commit des Programms. Im gebauten App-Paket aus ``data/build_info.json``
+    (vom Build-Skript gestempelt); aus dem Quellcode IMMER ``git rev-parse HEAD``
+    (ein liegengebliebener Build-Stempel würde sonst einen alten Stand melden),
+    mit ``+dirty`` bei nicht committeten Änderungen an Programmdateien; sonst »unknown«."""
     import sys
-    cands = []
-    if getattr(sys, "_MEIPASS", None):                  # gebautes App-Paket (PyInstaller)
-        cands.append(Path(sys._MEIPASS) / "opening_trainer" / "data" / "build_info.json")
-    cands.append(Path(__file__).parent / "data" / "build_info.json")
-    for info in cands:
-        try:
-            c = json.loads(info.read_text(encoding="utf-8")).get("git_commit")
-            if c:
-                return str(c)
-        except (OSError, ValueError, AttributeError):
-            continue
+    if getattr(sys, "frozen", False) or getattr(sys, "_MEIPASS", None):
+        for info in (Path(getattr(sys, "_MEIPASS", "")) / "opening_trainer" / "data" / "build_info.json",
+                     Path(__file__).parent / "data" / "build_info.json"):
+            try:
+                c = json.loads(info.read_text(encoding="utf-8")).get("git_commit")
+                if c:
+                    return str(c)
+            except (OSError, ValueError, AttributeError):
+                continue
+        return "unknown"
+    here = Path(__file__).parent
     try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent,
-                             capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, timeout=5)
+        if out.returncode != 0 or not out.stdout.strip():
+            return "unknown"
+        commit = out.stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "opening_trainer", "qt_app", "qt_main.py"],
+                               cwd=here.parent, capture_output=True, text=True, timeout=5)
+        return commit + ("+dirty" if dirty.stdout.strip() else "")
     except (OSError, subprocess.SubprocessError):
-        pass
-    return "unknown"
+        return "unknown"
 
 
 def sha256_file(path) -> str | None:
