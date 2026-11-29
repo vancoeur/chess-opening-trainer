@@ -946,6 +946,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                     it.setData(QtCore.Qt.UserRole, obj)
                 self.table.setItem(r, c, it)
         self.table.setSortingEnabled(True)
+        if self.view.currentData() == VIEW_REV:          # Revision: wichtigste Befunde zuerst
+            self.table.sortItems(0, QtCore.Qt.DescendingOrder)
         self.table.resizeColumnsToContents()
         self._update_actions()
 

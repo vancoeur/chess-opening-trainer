@@ -47,7 +47,7 @@ class RevisionPanelMixin:
         r2 = QtWidgets.QHBoxLayout()
         self.rev_period_btn = QtWidgets.QPushButton(t("Zeiträume vergleichen …", "Compare periods …"))
         self.rev_requery_btn = QtWidgets.QPushButton(t("Datenbank erneut (100 Züge)", "Re-query database (100 moves)"))
-        self.rev_props_btn = QtWidgets.QPushButton(t("Vorschläge & neue Fassung …", "Proposals & new version …"))
+        self.rev_props_btn = QtWidgets.QPushButton(t("Vorschläge && neue Fassung …", "Proposals && new version …"))
         self.rev_versions_btn = QtWidgets.QPushButton(t("Fassungen vergleichen …", "Compare versions …"))
         for b, fn in ((self.rev_period_btn, self.compare_periods_dialog), (self.rev_requery_btn, self.requery_selected),
                       (self.rev_props_btn, self.proposals_dialog), (self.rev_versions_btn, self.compare_versions_dialog)):
@@ -67,6 +67,8 @@ class RevisionPanelMixin:
         for k, (de, en) in rv.STATUSES.items():
             self.rev_status.addItem(t(de, en), k)
         for w in (self.rev_class, self.rev_status):
+            w.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            w.setMinimumContentsLength(12)                   # Filterzeile bleibt schmal
             w.currentIndexChanged.connect(self.fill_table)
             filt.addWidget(w)
 

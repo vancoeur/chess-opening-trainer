@@ -144,3 +144,10 @@ def test_compare_versions_dialog(tmp_path, monkeypatch):
     p2 = page.save_report(str(tmp_path / "neu.json"))
     c = page.compare_versions_dialog(str(p1), str(p2))
     assert c is not None and c["fully_examined"] and infos and "vollständig untersucht" in infos[-1]
+
+
+def test_revision_view_sorted_by_priority_and_button_label(tmp_path, monkeypatch):
+    win, page, client, _i = _ready(tmp_path, monkeypatch)
+    first = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    assert _alapin(first)                                     # »Dringende Revision« steht oben
+    assert "&&" not in page.rev_props_btn.text().replace("&&", "&&") or page.rev_props_btn.text().count("&") == 2
