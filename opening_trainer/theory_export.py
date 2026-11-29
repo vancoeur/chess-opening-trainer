@@ -44,13 +44,18 @@ STATE_LABELS = {
 def git_commit() -> str:
     """Git-Commit des Programms: aus ``data/build_info.json`` (vom Build-Skript ins
     App-Paket geschrieben), sonst ``git rev-parse`` im Quellordner, sonst »unknown«."""
-    info = Path(__file__).parent / "data" / "build_info.json"
-    try:
-        c = json.loads(info.read_text(encoding="utf-8")).get("git_commit")
-        if c:
-            return str(c)
-    except (OSError, ValueError, AttributeError):
-        pass
+    import sys
+    cands = []
+    if getattr(sys, "_MEIPASS", None):                  # gebautes App-Paket (PyInstaller)
+        cands.append(Path(sys._MEIPASS) / "opening_trainer" / "data" / "build_info.json")
+    cands.append(Path(__file__).parent / "data" / "build_info.json")
+    for info in cands:
+        try:
+            c = json.loads(info.read_text(encoding="utf-8")).get("git_commit")
+            if c:
+                return str(c)
+        except (OSError, ValueError, AttributeError):
+            continue
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent,
                              capture_output=True, text=True, timeout=5)
