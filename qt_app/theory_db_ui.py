@@ -91,10 +91,15 @@ class DbPanelMixin:
         self.db_set_btn.clicked.connect(self.edit_db_settings)
         token = QtWidgets.QPushButton(t("🔑 Lichess-Token", "🔑 Lichess token"))
         token.clicked.connect(self.win._edit_lichess_token)
-        for b in (self.db_btn, self.db_supp_btn, self.db_games_btn, self.db_set_btn, token):
-            b.setObjectName("more")
-            row.addWidget(b)
+        self.db_btn.setObjectName("more")
+        row.addWidget(self.db_btn)
         outer.addLayout(row)
+        row2 = QtWidgets.QHBoxLayout()                  # zweite Zeile: hält die Seite schmal
+        for b in (self.db_supp_btn, self.db_games_btn, self.db_set_btn, token):
+            b.setObjectName("more")
+            row2.addWidget(b)
+        row2.addStretch(1)
+        outer.addLayout(row2)
         self._fill_db_profiles()
 
     def _fill_db_profiles(self) -> None:

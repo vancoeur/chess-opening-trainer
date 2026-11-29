@@ -227,7 +227,18 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
 
     # ---------- Aufbau ----------
     def _build(self) -> None:
-        outer = QtWidgets.QVBoxLayout(self)
+        # Die ganze Seite liegt in einem Scrollbereich: viele Bedienelemente dürfen das
+        # Programmfenster nie breiter/höher machen als den Bildschirm (MacBook: 1440 pt).
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        page_scroll = QtWidgets.QScrollArea()
+        page_scroll.setWidgetResizable(True)
+        page_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        inner = QtWidgets.QWidget()
+        page_scroll.setWidget(inner)
+        root.addWidget(page_scroll)
+        self._page_scroll = page_scroll
+        outer = QtWidgets.QVBoxLayout(inner)
         outer.setContentsMargins(26, 22, 26, 22)
         outer.setSpacing(10)
         head = QtWidgets.QHBoxLayout()
@@ -353,6 +364,7 @@ class TheoryPage(DbPanelMixin, QtWidgets.QWidget):
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._show_selected)
+        self.table.setMinimumHeight(360)             # Seite scrollt lieber, als die Tabelle zu quetschen
         split.addWidget(self.table, 3)
         # Brett + Details in einem eigenen, scrollbaren Bereich: das Brett hat eine
         # feste Größe, der Text darunter darf es nie überdecken.

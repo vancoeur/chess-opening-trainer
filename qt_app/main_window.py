@@ -2857,6 +2857,23 @@ class MainWindow(QtWidgets.QMainWindow):
         geo = self._qsettings.value("geometry")
         if geo is not None:
             self.restoreGeometry(geo)
+        self._fit_to_screen()
+
+    def _fit_to_screen(self) -> None:
+        """Fenster nie größer als der sichtbare Bildschirm (auch nicht durch eine früher
+        gespeicherte, zu große Fenstergröße) und vollständig sichtbar platzieren."""
+        screen = self.screen() or QtWidgets.QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        w = min(self.width(), avail.width())
+        h = min(self.height(), avail.height())
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        x = min(max(self.x(), avail.left()), avail.right() - w + 1)
+        y = min(max(self.y(), avail.top()), avail.bottom() - h + 1)
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
 
     def _stop_all_threads(self) -> None:
         """Beendet alle Hintergrund-Worker und ihre Stockfish-Engines sauber.
