@@ -11,7 +11,7 @@ Stand: 29.11.2026 · Zweig `claude/program-interface-overview-b4216c` (Worktree)
 | `c6517c0` | Abschnitte 2–8, Kern: absolute Stellungsqualität, Metadaten, JSON/CSV, Kapitelzusammenfassung, annotierte PGN, Speichern, Referenzanalyse |
 | `31f9101` | Oberfläche: Spalten/Kriterium, Kapitelübersicht, Export/Speichern/Öffnen, Prüfschwellen, Referenzanalyse; Git-Stempel im Build |
 | `2c75ef5` | Formatbeschreibung `docs/EXPORT_FORMAT.md`; Git-Stempel im App-Paket lesbar |
-| `__EXAMPLES__` | Beispielexporte zur externen Abnahme + dieser Bericht |
+| `e1eef4a` | Beispielexporte zur externen Abnahme + dieser Bericht |
 
 Vorher (Abnahme Auftrag 3, schon auf main): `5400711` Urteil nach Prioritäts-Maßstab, Gegenprobe im Detailtext.
 
@@ -172,9 +172,9 @@ Ordner `docs/beispiel_export_auftrag4/`:
 
 Ergebnis des Beispiel-Laufs (zur Kontrolle der Exporte):
 * Zustand vollständig: 36 eindeutige Stellungen (47 Fundstellen), 0 unvollständig, 409 s.
-* Befunde: Alapin `4…Bg4 5.Nf3` — Verlust **469 cp**, dringend, bester Zug Qxg4 (+4.67 → Kontrollsuche gleiche
-  Bedingungen 460 cp); Referenzanalyse (Tiefe 24, 1 Thread, Hash geleert): Qxg4 +4.58, Verlust **454 cp**, Fehler,
-  frühere 469 cp bleiben als „previous“ erhalten. Schäfermatt `2.Qh5` — 62 cp, hoch (bester Zug Nf3).
+* Befunde: Alapin `4…Bg4 5.Nf3` — Verlust **469 cp**, dringend, bester Zug Qxg4 +4.52 gegenüber Nf3 −0.17 (Kontrollsuche
+  gleiche Bedingungen: 460 cp); Referenzanalyse (Tiefe 24, 1 Thread, Hash geleert): Qxg4 +4.58, Verlust **454 cp**, Fehler,
+  frühere 469 cp bleiben als „previous“ erhalten. Schäfermatt `2.Qh5` — 62 cp (+0.24 → −0.38), hoch (bester Zug Nf3).
   Matt-Endstellung `4.Qxf7#` als `{"type":"mate","mate_white":0,"winner":"white"}`.
 * Keine absoluten Stellungsprobleme (alle Variantenenden zwischen −0.36 und +0.31 aus Weiß-Sicht).
 * Annotierte PGN: 47 Stellungen annotiert, Rückimport **identisch**, Quelldatei byte-gleich.
