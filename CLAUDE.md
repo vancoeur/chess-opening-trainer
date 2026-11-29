@@ -104,7 +104,7 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - main + GitHub = `58a39bd` (Aufträge 1–4); `/Applications` = Bundle aus `027d6b3`. Lokale Tags (ungepusht):
   `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
 - NUR im Worktree-Zweig (ungepusht): Auftrag 5 (`2c149eb`…`55a42e8`) + Auftrag 6 (`139dfec`…`367a77c` + Bericht).
-  Test-Bundle `dist/` aus `367a77c`. Berichte `docs/Entwicklungsbericht_Auftrag_5.md`, `…_6.md`; Beispiele
+  Test-Bundle `dist/` aus `246f744` (danach: Seite neu geordnet in Schritte ①②③ farbig + Menüs, Handbuch Kap. 16). Berichte `docs/Entwicklungsbericht_Auftrag_5.md`, `…_6.md`; Beispiele
   `docs/beispiel_export_auftrag5/`, `docs/beispiel_revision_auftrag6/`.
 - Selbsttest des gebauten Programms: `"dist/Opening Trainer.app/Contents/MacOS/Opening Trainer" --selftest /tmp/x`
   (Netz, Meister-DB, PGN, Cache, Export, Revision; schreibt nur nach /tmp/x).
@@ -130,8 +130,10 @@ Neue Bausteine (nicht neu erfinden):
 - Auftrag 6: `revision.py` (Befunde A–K, Prioritäten mit Regeln, Lücken, RevisionState `revision_state.json`,
   Kandidatenvergleich Referenzprofil), `revision_changes.py` (Vorschläge → neue PGN-Fassung), `revision_compare.py`,
   `selftest.py`; Export-Schema Version 3 (v1/v2 lesbar), `qt_app/theory_rev_ui.py` (RevisionPanelMixin).
+- Handbuch: Kap. 16 Theorieanalyse; Bilder via `tools/render_theory_shots.py` (sicher: Sprache nur im Speicher,
+  keine QSettings-Schreibzugriffe), PDF via `tools/make_manual_pdf.py`.
 - Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-- Tests: ~828 (+6 echte DB-Tests opt-in), davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+- Tests: ~830 (+6 echte DB-Tests opt-in), davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
 
 Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.
