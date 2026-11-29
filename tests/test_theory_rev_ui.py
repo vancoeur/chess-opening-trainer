@@ -150,4 +150,4 @@ def test_revision_view_sorted_by_priority_and_button_label(tmp_path, monkeypatch
     win, page, client, _i = _ready(tmp_path, monkeypatch)
     first = page.table.item(0, 0).data(QtCore.Qt.UserRole)
     assert _alapin(first)                                     # »Dringende Revision« steht oben
-    assert "&&" not in page.rev_props_btn.text().replace("&&", "&&") or page.rev_props_btn.text().count("&") == 2
+    assert page.rev_props_btn.text().count("&") == 2         # »&&« = sichtbares »&« (kein Tastenkürzel)

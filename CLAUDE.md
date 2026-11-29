@@ -100,15 +100,18 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29 (spätabends): Auftrag 5 (Eröffnungsdatenbank/Meisterpraxis) umgesetzt, wartet auf Abnahme.**
-- main + GitHub = `58a39bd` (Aufträge 1–4 abgenommen; /Applications = Bundle aus `027d6b3`). Tag `auftrag4-abgenommen`
-  auf `58a39bd` NUR lokal (Push mit nächster Freigabe).
-- NUR im Worktree-Zweig (ungepusht): Auftrag 5 `2c149eb`, `c961a4b`, `ed5e0fe` + Bericht. Test-Bundle `dist/` aus `ed5e0fe`.
-  Bericht `docs/Entwicklungsbericht_Auftrag_5.md`, Beispiel `docs/beispiel_export_auftrag5/` (echte Meisterdaten).
-- **Offen:** Achims Abnahme (bes. echte Datenbankabfrage im Bundle) → ff-merge main, push (inkl. Tag), /Applications.
-- jsonschema 4.26.0 per `pip --user` installiert (Achims Freigabe, nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1`
-  (Token aus QSettings `lichess_token`, nie ausgeben/speichern).
-- Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
+**Stand 2026-11-29 (nachts): Aufträge 5 + 6 umgesetzt, warten auf Abnahme/Freigabe.**
+- main + GitHub = `58a39bd` (Aufträge 1–4); `/Applications` = Bundle aus `027d6b3`. Lokale Tags (ungepusht):
+  `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
+- NUR im Worktree-Zweig (ungepusht): Auftrag 5 (`2c149eb`…`55a42e8`) + Auftrag 6 (`139dfec`…`367a77c` + Bericht).
+  Test-Bundle `dist/` aus `367a77c`. Berichte `docs/Entwicklungsbericht_Auftrag_5.md`, `…_6.md`; Beispiele
+  `docs/beispiel_export_auftrag5/`, `docs/beispiel_revision_auftrag6/`.
+- Selbsttest des gebauten Programms: `"dist/Opening Trainer.app/Contents/MacOS/Opening Trainer" --selftest /tmp/x`
+  (Netz, Meister-DB, PGN, Cache, Export, Revision; schreibt nur nach /tmp/x).
+- **Offen:** Achims Handabnahme der Oberfläche (Datenbank + Revision) → Freigabe → ff-merge main, push inkl. Tags,
+  /Applications. jsonschema per pip --user installiert (nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1`.
+- Achims Wunsch-Grenzen (Auftrag 6): keine automatischen Repertoireentscheidungen; Vorschläge nur bestätigt, nur als
+  neue Datei; Original-PGN/Benutzerdaten nie verändern.
 
 Neue Bausteine (nicht neu erfinden):
 - `opening_trainer/pgn_errors.py` PGN-Fehlerprotokoll + eigener Leser (umgeht Fehler-Erholung von
@@ -124,8 +127,11 @@ Neue Bausteine (nicht neu erfinden):
 - Auftrag 5: `opening_trainer/opening_db.py` (Explorer-Client explorer.lichess.org, Profile, DbCache `opening_db_cache.json`,
   Status ok/empty/failed/not_queried), `theory_db.py` (DbRunner, Vergleich, fehlende Gegnerzüge, ergänzende root_moves-Analyse,
   `analysis_conflicts`), `qt_app/theory_db_ui.py` (DbPanelMixin der Theorieseite). Export-Schema Version 2 (+ v1 lesbar).
+- Auftrag 6: `revision.py` (Befunde A–K, Prioritäten mit Regeln, Lücken, RevisionState `revision_state.json`,
+  Kandidatenvergleich Referenzprofil), `revision_changes.py` (Vorschläge → neue PGN-Fassung), `revision_compare.py`,
+  `selftest.py`; Export-Schema Version 3 (v1/v2 lesbar), `qt_app/theory_rev_ui.py` (RevisionPanelMixin).
 - Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-- Tests: ~786 (+6 echte DB-Tests opt-in), davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+- Tests: ~828 (+6 echte DB-Tests opt-in), davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
 
 Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.
