@@ -48,6 +48,8 @@ def _comparable(rep):
     d = th.report_to_dict(rep)
     for k in ("progress", "analysis_id", "started_at", "finished_at"):
         d.pop(k, None)
+    for pos in d.get("positions", []):
+        pos.pop("from_cache", None)                     # Herkunft darf sich unterscheiden, Ergebnis nicht
     return d
 
 

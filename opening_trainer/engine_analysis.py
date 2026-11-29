@@ -140,6 +140,25 @@ def engine_fingerprint(engine, path: str | None = None, multipv: int = 1,
     return f"{name}#{digest}"
 
 
+def engine_info(engine, path: str | None = None) -> dict:
+    """Engine-Identifikation für Berichte/Export: Name, Autor, Version, Pfad,
+    SHA-256 der Binärdatei, neuronale Netze und die wirksamen UCI-Optionen."""
+    import re
+    name = str(engine.id.get("name", ""))
+    m = re.search(r"Stockfish\s+(\S+)", name)
+    try:
+        config = {k: v for k, v in dict(engine.protocol.config).items()}
+    except AttributeError:
+        config = {}
+    options = {k: (v if isinstance(v, (int, float, str, bool)) or v is None else str(v))
+               for k, v in sorted(config.items())
+               if k not in _IRRELEVANT_OPTIONS and k != "MultiPV"}   # MultiPV: je Suche, steht im Profil
+    return {"name": name, "author": str(engine.id.get("author", "")),
+            "version": m.group(1) if m else "", "path": str(path or ""),
+            "binary_sha256": file_sha256(path) if path else None,
+            "networks": network_files(engine, path), "options": options}
+
+
 def clear_hash(engine) -> None:
     """Hash-Tabelle der Engine leeren (UCI-Knopf »Clear Hash«), falls vorhanden."""
     try:

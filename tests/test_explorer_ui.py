@@ -53,5 +53,6 @@ def test_explorer_shows_friendly_429(tmp_path, monkeypatch):
                        QtNetwork.QNetworkReply.NetworkError.UnknownServerError, 429)
     win._on_explorer_reply(reply)
     txt = win.explorer_status.text().lower()
-    assert "wait" in txt or "too many" in txt        # klare Meldung
+    # klare Meldung — in der jeweils aktiven Sprache (andere Tests können DE/EN umstellen)
+    assert any(w in txt for w in ("wait", "too many", "warten", "zu viele"))
     assert "unknown" not in txt                       # nicht die rohe Qt-Meldung

@@ -79,6 +79,81 @@ class Thresholds:
                 else ee.INACCURACY if v.loss_cp < self.urgent else ee.BLUNDER)
         return replace(v, kind=kind)
 
+    def to_dict(self) -> dict:
+        return {"investigate": self.investigate, "high": self.high, "urgent": self.urgent}
+
+
+@dataclass(frozen=True)
+class AbsThresholds:
+    """Absolute Stellungsqualität: NACHTEIL der Repertoirefarbe in Centibauern
+    (Auftrag 4: <50 keine Warnung, 50–99 untersuchen, 100–149 hoch, ab 150 dringend,
+    erzwungenes gegnerisches Matt gesondert). Nur zur Priorisierung — nie Ablehnung."""
+    investigate: int = 50
+    high: int = 100
+    urgent: int = 150
+
+    def disadvantage(self, ev: ee.Evaluation | None, color: chess.Color) -> int | None:
+        """Nachteil der Farbe ``color`` in cp (positiv = schlechter, negativ = Vorteil);
+        None ohne Bewertung oder bei Matt."""
+        if ev is None or ev.is_mate:
+            return None
+        return -int(ev.cp_for(color))
+
+    def priority(self, ev: ee.Evaluation | None, color: chess.Color) -> str:
+        if ev is None:
+            return PRIO_NONE
+        if ev.is_mate:
+            return PRIO_MATE if ev.is_lost_for(color) else PRIO_NONE
+        d = self.disadvantage(ev, color)
+        if d < self.investigate:
+            return PRIO_NONE
+        if d < self.high:
+            return PRIO_CHECK
+        if d < self.urgent:
+            return PRIO_HIGH
+        return PRIO_URGENT
+
+    def to_dict(self) -> dict:
+        return {"investigate": self.investigate, "high": self.high, "urgent": self.urgent}
+
+
+@dataclass(frozen=True)
+class ThresholdSettings:
+    """Beide Schwellen-Sätze, gespeichert in ``theory_settings.json`` (Datenordner)."""
+    relative: Thresholds = Thresholds()
+    absolute: AbsThresholds = AbsThresholds()
+
+    def to_dict(self) -> dict:
+        return {"relative": self.relative.to_dict(), "absolute": self.absolute.to_dict()}
+
+    @classmethod
+    def from_dict(cls, d) -> "ThresholdSettings":
+        def mk(kind, raw, default):
+            try:
+                vals = (int(raw["investigate"]), int(raw["high"]), int(raw["urgent"]))
+            except (KeyError, TypeError, ValueError):
+                return default
+            if not (0 <= vals[0] <= vals[1] <= vals[2] <= 100_000):
+                return default                       # unsinnige Reihenfolge -> Standard
+            return kind(*vals)
+        d = d if isinstance(d, dict) else {}
+        return cls(mk(Thresholds, d.get("relative"), Thresholds()),
+                   mk(AbsThresholds, d.get("absolute"), AbsThresholds()))
+
+    @classmethod
+    def load(cls, path) -> "ThresholdSettings":
+        import json
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return cls.from_dict(json.load(fh))
+        except (OSError, ValueError):
+            return cls()
+
+    def save(self, path) -> None:
+        import json
+        from opening_trainer.atomic_io import atomic_write_text
+        atomic_write_text(path, json.dumps(self.to_dict(), indent=2))
+
 
 # --- Plan ---------------------------------------------------------------------
 @dataclass(frozen=True)
@@ -213,6 +288,13 @@ class OwnMoveResult:
     priority: str
     compare_loss_cp: int | None = None     # Vergleich unter gleichen Suchbedingungen (falls gerechnet)
     compare_verdict: str | None = None
+    compare_best_eval: ee.Evaluation | None = None   # Kontrollsuche: bester Zug (Weiß-Sicht)
+    compare_move_eval: ee.Evaluation | None = None   # Kontrollsuche: Repertoirezug (Weiß-Sicht)
+    position_key: str = ""                 # eindeutige Stellungskennung (Analyse-Schlüssel)
+    mover: str = ""                        # ziehende Farbe "white"/"black"
+    abs_disadvantage_cp: int | None = None # absolute Stellungsqualität NACH dem Repertoirezug:
+                                           # Nachteil der Repertoirefarbe in cp (None bei Matt)
+    abs_priority: str = PRIO_NONE          # Prüfpriorität der absoluten Stellungsqualität
 
     @property
     def mate_flag(self) -> bool:
@@ -243,6 +325,11 @@ class OpponentResult:
     complete: bool
     priority: str                 # höchste Priorität unter den fehlenden Antworten
     also_in: tuple = ()           # weitere Fundstellen derselben Stellung (Kapitel · Pfad)
+    position_key: str = ""
+    mover: str = ""
+    abs_eval: ee.Evaluation | None = None  # Stellungswert bei bestem Gegenspiel (Weiß-Sicht)
+    abs_disadvantage_cp: int | None = None
+    abs_priority: str = PRIO_NONE
 
 
 @dataclass(frozen=True)
@@ -257,6 +344,10 @@ class EndpointResult:
     terminal: str | None
     reached_depth: int | None
     complete: bool
+    position_key: str = ""
+    mover: str = ""
+    abs_disadvantage_cp: int | None = None
+    abs_priority: str = PRIO_NONE
 
 
 @dataclass
@@ -287,6 +378,20 @@ class TheoryReport:
     profile_key: str = ""
     color: chess.Color = chess.WHITE
     history: bool = False
+    # --- Metadaten (Auftrag 4: Export/Speicherung) ---
+    analysis_id: str = ""
+    started_at: str = ""          # ISO-8601 mit Zeitzone
+    finished_at: str = ""
+    profile: dict = field(default_factory=dict)          # vollständiges Analyseprofil
+    engine_info: dict = field(default_factory=dict)      # Name, Version, Binary-SHA, NNUE, Optionen
+    thresholds: dict = field(default_factory=dict)       # relativ + absolut
+    compare_same_conditions: bool = True
+    chapters: list = field(default_factory=list)         # ausgewählte Kapitel
+    occurrences: int = 0                                 # Fundstellen vor dem Zusammenlegen
+    positions: list = field(default_factory=list)        # je eindeutige Stellung: Fundstellen + Status
+    sources: list = field(default_factory=list)          # PGN-Quellen [{file, path, sha256}] (von der Oberfläche)
+    pgn_validation: dict = field(default_factory=dict)   # Freigabe-Status zum Startzeitpunkt
+    reference: list = field(default_factory=list)        # ReferenceResult (gezielte Nachanalysen)
 
     @property
     def is_complete(self) -> bool:
@@ -297,8 +402,30 @@ class TheoryReport:
 class _Cancelled(Exception):
     """Abbruch während einer Stellung (die Stellung zählt dann nicht)."""
 
+def _side(color: chess.Color) -> str:
+    return "white" if color == chess.WHITE else "black"
+
+
+def _now_iso() -> str:
+    from datetime import datetime
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def _score_for(ev: ee.Evaluation | None, color: chess.Color):
     return None if ev is None else ev.for_side(color)
+
+
+def _position_entry(task: PositionTask, st) -> dict:
+    """Eine eindeutige Stellung mit ALLEN Variantenfundstellen und ihrem Status."""
+    b = task.board()
+    analysed = st is not None
+    return {"position_key": task.key, "fen": b.fen(), "to_move": _side(b.turn),
+            "kinds": sorted(task.kinds),
+            "status": ("complete" if st[0] else "incomplete") if analysed else "unchecked",
+            "from_cache": bool(st[1]) if analysed else False,
+            "reached_depth": st[2] if analysed else None,
+            "occurrences": [{"chapter": o.chapter, "path": o.path, "move_number": o.move_number,
+                             "kind": o.kind, "moves": list(o.moves)} for o in task.occurrences]}
 
 
 class TheoryRunner:
@@ -312,13 +439,15 @@ class TheoryRunner:
     def __init__(self, plan: TheoryPlan, engine, profile, engine_path: str | None = None,
                  cache=None, thresholds: Thresholds | None = None,
                  on_progress=None, should_cancel=None, on_save=None,
-                 compare_same_conditions: bool = True) -> None:
+                 compare_same_conditions: bool = True,
+                 abs_thresholds: AbsThresholds | None = None) -> None:
         self.plan = plan
         self.engine = engine
         self.profile = profile
         self.engine_path = engine_path
         self.cache = cache
         self.thresholds = thresholds or Thresholds()
+        self.abs_thresholds = abs_thresholds or AbsThresholds()
         self.on_progress = on_progress or (lambda p: None)
         self.should_cancel = should_cancel or (lambda: False)
         self.on_save = on_save or (lambda: None)
@@ -366,7 +495,7 @@ class TheoryRunner:
         return cand, complete
 
     def _compare(self, task: PositionTask, board: chess.Board, best: chess.Move,
-                 rep: chess.Move) -> tuple[ee.Verdict | None]:
+                 rep: chess.Move):
         """Bester Zug und Repertoirezug in EINER Suche (root_moves=[beide], MultiPV 2)
         -> Vergleich unter gleichen Suchbedingungen."""
         key = f"cmp:{best.uci()},{rep.uci()}"
@@ -396,13 +525,22 @@ class TheoryRunner:
                 self.cache.put_root_move(self.engine_id, self._depth(), task.key, key, data, complete)
         b_ev = Candidate.from_dict(data[best.uci()]).eval
         r_ev = Candidate.from_dict(data[rep.uci()]).eval
-        return self.thresholds.verdict(ee.judge(b_ev, r_ev, board.turn))
+        return self.thresholds.verdict(ee.judge(b_ev, r_ev, board.turn)), b_ev, r_ev
 
     # -- Hauptschleife --
     def run(self) -> TheoryReport:
         prog = Progress(total=self.plan.total, state=STATE_RUNNING)
+        import uuid
+        from dataclasses import asdict
         report = TheoryReport(state=STATE_RUNNING, progress=prog, profile_key=self.profile.key,
-                              color=self.plan.color, history=self.plan.history)
+                              color=self.plan.color, history=self.plan.history,
+                              analysis_id=uuid.uuid4().hex, started_at=_now_iso(),
+                              profile=asdict(self.profile),
+                              thresholds={"relative": self.thresholds.to_dict(),
+                                          "absolute": self.abs_thresholds.to_dict()},
+                              compare_same_conditions=self.compare,
+                              chapters=list(self.plan.chapters), occurrences=self.plan.occurrences)
+        status: dict = {}                     # Stellungsschlüssel -> (vollständig, aus Cache, Tiefe)
         t0 = time.monotonic()
         last_save = t0
         try:
@@ -413,6 +551,11 @@ class TheoryRunner:
             self.engine_id = engine_fingerprint(self.engine, self.engine_path, self.profile.multipv,
                                                 self.profile.clear_hash, self.plan.history)
             report.engine_id = self.engine_id
+            try:
+                from opening_trainer.engine_analysis import engine_info
+                report.engine_info = engine_info(self.engine, self.engine_path)
+            except Exception:  # noqa: BLE001 — Ersatz-Engines in Tests
+                report.engine_info = {"name": str(getattr(self.engine, "id", {}).get("name", ""))}
             for task in self.plan.tasks:
                 if self.should_cancel():
                     prog.state = STATE_CANCELLED
@@ -431,6 +574,7 @@ class TheoryRunner:
                         prog.state = STATE_CANCELLED
                         break
                     raise exc
+                status[task.key] = (pa.complete, cached, pa.reached_depth)
                 if pa.complete:
                     prog.done += 1
                     prog.from_cache += 1 if cached else 0
@@ -450,6 +594,8 @@ class TheoryRunner:
             prog.elapsed_s = time.monotonic() - t0
             self.on_save()
         report.state = prog.state
+        report.finished_at = _now_iso()
+        report.positions = [_position_entry(t, status.get(t.key)) for t in self.plan.tasks]
         return report
 
     # -- Auswertung einer Stellung (je Fundstelle) --
@@ -476,7 +622,9 @@ class TheoryRunner:
                 report.endpoints.append(EndpointResult(
                     occ.chapter, occ.path, occ.move_number, board.fen(), ev,
                     best.san if best else None, best.pv_san if best else (), pa.terminal,
-                    depth, pa.complete))
+                    depth, pa.complete, task.key, _side(board.turn),
+                    self.abs_thresholds.disadvantage(ev, self.plan.color),
+                    self.abs_thresholds.priority(ev, self.plan.color)))
 
     def _own(self, task, board, pa, move, occ) -> OwnMoveResult:
         best = pa.best
@@ -491,18 +639,23 @@ class TheoryRunner:
         verdict = self.thresholds.verdict(verdict)
         mate = verdict.kind in (ee.MISSED_MATE, ee.INTO_MATE)
         prio = self.thresholds.priority(verdict.loss_cp, mate)
-        cmp_loss = cmp_kind = None
+        cmp_loss = cmp_kind = cmp_b = cmp_r = None
         if (self.compare and not same and best is not None
                 and PRIO_RANK[prio] >= PRIO_RANK[PRIO_HIGH]):
-            v2 = self._compare(task, board, chess.Move.from_uci(best.move_uci), move)
-            if v2 is not None:
+            res = self._compare(task, board, chess.Move.from_uci(best.move_uci), move)
+            if res is not None:
+                v2, cmp_b, cmp_r = res
                 cmp_loss, cmp_kind = v2.loss_cp, v2.kind
+        rep_color = self.plan.color
         return OwnMoveResult(
             occ.chapter, occ.path, occ.move_number, board.fen(), move.uci(), board.san(move),
             best.move_uci if best else None, best.san if best else None, pa.candidates,
             cand.eval, best.eval if best else None, verdict.loss_cp, verdict.kind,
             min(x for x in (pa.reached_depth, cand.depth) if x is not None) if pa.reached_depth is not None else cand.depth,
-            complete, same, prio, cmp_loss, cmp_kind)
+            complete, same, prio, cmp_loss, cmp_kind, cmp_b, cmp_r,
+            task.key, _side(board.turn),
+            self.abs_thresholds.disadvantage(cand.eval, rep_color),
+            self.abs_thresholds.priority(cand.eval, rep_color))
 
     def _opp(self, task, board, pa, occ, replies, also_in=()) -> OpponentResult:
         opp = board.turn
@@ -534,8 +687,13 @@ class TheoryRunner:
             prio = self.thresholds.priority(diff, mate_flag)
             missing.append(MissingReply(c.move_uci, c.san, c.eval, c.pv_san, diff, mate_flag, prio))
         top = max((m.priority for m in missing), key=lambda p: PRIO_RANK[p], default=PRIO_NONE)
+        abs_ev = pa.best.eval if pa.best else pa.terminal_eval
+        rep_color = self.plan.color
         return OpponentResult(occ.chapter, occ.path, occ.move_number, board.fen(), pa.candidates,
-                              tuple(existing), tuple(missing), pa.reached_depth, complete, top, also_in)
+                              tuple(existing), tuple(missing), pa.reached_depth, complete, top, also_in,
+                              task.key, _side(opp), abs_ev,
+                              self.abs_thresholds.disadvantage(abs_ev, rep_color),
+                              self.abs_thresholds.priority(abs_ev, rep_color))
 
 
 # --- Export-fähige Datenstruktur (der eigentliche Export folgt später) -----------
@@ -568,3 +726,101 @@ def report_to_dict(report: TheoryReport) -> dict:
     d["color"] = "white" if report.color == chess.WHITE else "black"
     d["format"] = "opening-trainer-theory/1"
     return d
+
+
+# --- Referenzanalyse kritischer Stellungen (Auftrag 4, Abschnitt 8) ---------------
+@dataclass(frozen=True)
+class ReferenceResult:
+    """Gezielte Nachanalyse EINER Stellung mit dem Referenzprofil. Das frühere
+    Ergebnis steht unverändert in ``previous`` (und im Bericht) — nichts wird
+    stillschweigend überschrieben; jede Nachanalyse wird zusätzlich angehängt."""
+    position_key: str
+    fen: str
+    chapter: str
+    path: str
+    move_uci: str | None          # Repertoirezug (nur bei eigenen Zügen)
+    move_san: str | None
+    analysed_at: str
+    profile: dict
+    engine_id: str
+    candidates: tuple             # uneingeschränkte Kandidatensuche (MultiPV)
+    cmp_best_eval: ee.Evaluation | None = None   # gezielter Vergleich bester Zug ⇔ Repertoirezug
+    cmp_move_eval: ee.Evaluation | None = None
+    cmp_loss_cp: int | None = None
+    cmp_verdict: str | None = None
+    previous: dict = field(default_factory=dict)
+    complete: bool = False
+
+
+def previous_snapshot(obj) -> dict:
+    """Das bisherige Ergebnis einer Tabellenzeile als unveränderliche Momentaufnahme."""
+    from opening_trainer.theory_export import eval_json
+    if isinstance(obj, OwnMoveResult):
+        return {"kind": "own_move", "best_san": obj.best_san, "best_eval": eval_json(obj.best_eval),
+                "move_eval": eval_json(obj.move_eval), "loss_cp": obj.loss_cp, "verdict": obj.verdict,
+                "priority": obj.priority, "abs_priority": obj.abs_priority,
+                "reached_depth": obj.reached_depth, "control_loss_cp": obj.compare_loss_cp}
+    if isinstance(obj, OpponentResult):
+        best = obj.strongest[0] if obj.strongest else None
+        return {"kind": "opponent", "best_san": best.san if best else None,
+                "best_eval": eval_json(best.eval) if best else None, "priority": obj.priority,
+                "abs_priority": obj.abs_priority, "reached_depth": obj.reached_depth}
+    return {"kind": "endpoint", "best_san": obj.best_san, "eval": eval_json(obj.eval),
+            "abs_priority": obj.abs_priority, "reached_depth": obj.reached_depth}
+
+
+def reference_analysis(engine, obj, profile, engine_path: str | None = None,
+                       history: bool = False, thresholds: Thresholds | None = None,
+                       should_stop=None) -> ReferenceResult:
+    """Nachanalyse der Stellung einer Ergebniszeile (``obj``) mit ``profile``
+    (in der Regel »Referenz«: 1 Thread, Hash leeren, große Tiefe):
+    1. uneingeschränkte Kandidatensuche (MultiPV des Profils),
+    2. bei eigenen Zügen zusätzlich bester Kandidat ⇔ Repertoirezug in EINER Suche."""
+    from dataclasses import asdict
+    from opening_trainer.engine_analysis import run_search
+    thresholds = thresholds or Thresholds()
+    should_stop = should_stop or (lambda: False)
+    try:
+        engine.configure(profile.engine_options())
+    except Exception:  # noqa: BLE001
+        pass
+    board = chess.Board(obj.fen)
+    eid = engine_fingerprint(engine, engine_path, profile.multipv, profile.clear_hash, history)
+    pa = analyse_position(engine, board, profile.limit(), profile.multipv,
+                          clear_hash_first=profile.clear_hash, should_stop=should_stop)
+    complete = pa.complete
+    move_uci = getattr(obj, "move_uci", None) if isinstance(obj, OwnMoveResult) else None
+    move_san = obj.move_san if move_uci else None
+    cb = cm = None
+    loss = verdict = None
+    if move_uci and pa.best is not None and not should_stop():
+        best_mv = chess.Move.from_uci(pa.best.move_uci)
+        rep_mv = chess.Move.from_uci(move_uci)
+        if best_mv == rep_mv:
+            cb = cm = pa.best.eval
+            loss, verdict = 0, ee.OK
+        else:
+            if profile.clear_hash:
+                from opening_trainer.engine_analysis import clear_hash
+                clear_hash(engine)
+            infos = run_search(engine, position_only(board), profile.limit(), multipv=2,
+                               root_moves=[best_mv, rep_mv], should_stop=should_stop)
+            if isinstance(infos, dict):
+                infos = [infos]
+            got = {}
+            for info in infos:
+                if info.get("pv"):
+                    complete = complete and _info_complete(info, profile.depth)
+                    got[info["pv"][0].uci()] = _candidate(board, info, 0)
+                else:
+                    complete = False
+            if best_mv.uci() in got and rep_mv.uci() in got:
+                cb, cm = got[best_mv.uci()].eval, got[rep_mv.uci()].eval
+                v = thresholds.verdict(ee.judge(cb, cm, board.turn))
+                loss, verdict = v.loss_cp, v.kind
+            else:
+                complete = False
+    return ReferenceResult(
+        getattr(obj, "position_key", "") or analysis_key(board, False), obj.fen, obj.chapter,
+        obj.path, move_uci, move_san, _now_iso(), asdict(profile), eid, pa.candidates,
+        cb, cm, loss, verdict, previous_snapshot(obj), bool(complete and not should_stop()))
