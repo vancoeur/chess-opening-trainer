@@ -410,3 +410,11 @@ def test_conflicts_between_original_control_and_reference():
     conf2 = tdb.analysis_conflicts(row2, [ref])
     assert any("reference[0]" in c["between"] for c in conf2)
     assert row2.loss_cp == row.loss_cp                                          # nichts verändert
+
+
+def test_small_samples_do_not_trigger_practice_engine_disagreement():
+    a = {"score_mover": 0.538, "games": 1_368_125}
+    small = {"score_mover": 0.625, "games": 20}
+    big = {"score_mover": 0.60, "games": 50_000}
+    assert abs(small["score_mover"] - a["score_mover"]) < 2 * tdb.score_se(a, small)
+    assert abs(big["score_mover"] - a["score_mover"]) > 2 * tdb.score_se(a, big)

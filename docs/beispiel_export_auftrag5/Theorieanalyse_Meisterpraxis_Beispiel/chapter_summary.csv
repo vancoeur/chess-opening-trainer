@@ -1,0 +1,5 @@
+﻿chapter,positions_unique,occurrences,positions_complete,completeness_pct,own_moves,own_moves_investigate,relative_high,relative_urgent,absolute_problems,absolute_high,absolute_urgent,mate_findings,opponent_positions_with_missing,missing_opponent_candidates,critical_endpoints
+Italienisch - Giuoco Pianissimo,18,18,18,100.0,9,0,0,0,0,0,0,0,7,12,
+Italienisch ueber Lc4,8,8,8,100.0,4,0,0,0,0,0,0,0,4,6,
+Sizilianisch - Alapin,13,13,13,100.0,6,1,0,1,0,0,0,0,5,9,
+Schaefermatt-Falle,8,8,8,100.0,4,1,1,0,0,0,0,0,3,6,

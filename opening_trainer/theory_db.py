@@ -293,7 +293,9 @@ def own_comparison(report, db: DbAnalysis, row: th.OwnMoveResult) -> dict | None
             e_rep, e_x = _pov_cp(rep["engine_eval"], mover), _pov_cp(x["engine_eval"], mover)
             if e_rep is None or e_x is None:
                 continue
-            if (x["score_mover"] - rep["score_mover"]) * (e_x - e_rep) < 0 and abs(e_x - e_rep) >= 30:
+            gap = x["score_mover"] - rep["score_mover"]
+            if gap * (e_x - e_rep) < 0 and abs(e_x - e_rep) >= DISAGREE_MIN_CP \
+                    and abs(gap) >= max(DISAGREE_MIN_SCORE, 2 * score_se(rep, x)):
                 flags.append("practice_and_engine_disagree")
                 break
     base.update({"position_games": r.total, "returned_games": r.moves_total, "list_limited": r.truncated,
@@ -302,6 +304,20 @@ def own_comparison(report, db: DbAnalysis, row: th.OwnMoveResult) -> dict | None
                  "note": "Häufigkeit und Erfolgsquote beschreiben die Praxis, nicht die objektive Zugqualität; "
                          "seltene Züge sind nicht automatisch schlechter."})
     return base
+
+
+DISAGREE_MIN_CP = 30          # Engine-Unterschied, ab dem eine gegenläufige Erfolgsquote erwähnt wird
+DISAGREE_MIN_SCORE = 0.03     # … und Unterschied der Erfolgsquote (3 Prozentpunkte)
+
+def score_se(a: dict, b: dict) -> float:
+    """Näherung des Standardfehlers der Differenz zweier Erfolgsquoten (Remis vernachlässigt,
+    dadurch eher zu groß = vorsichtig)."""
+    import math
+    var = 0.0
+    for x in (a, b):
+        s, n = x["score_mover"], max(1, x["games"])
+        var += s * (1 - s) / n
+    return math.sqrt(var)
 
 
 MISS_FREQUENT = "frequent"

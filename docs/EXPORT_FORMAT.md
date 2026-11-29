@@ -254,7 +254,8 @@ Regeln:
 * Flags in `own_comparisons`: `position_not_in_database`, `repertoire_move_not_in_returned_list[_list_limited]`,
   `repertoire_move_small_sample`, `most_played_differs_from_engine_best`, `most_played_equals_engine_best`,
   `repertoire_move_is_most_played`, `practice_and_engine_disagree` (Erfolgsquote und Engine ordnen zwei Züge
-  mit ausreichender Stichprobe gegenläufig, ab 30 cp Engine-Unterschied). Sie beschreiben, sie bewerten nicht.
+  mit ausreichender Stichprobe gegenläufig, ab 30 cp Engine-Unterschied; der Unterschied der Erfolgsquote muss
+  mindestens 3 Prozentpunkte UND etwa zwei Standardfehler betragen — kleine Stichproben lösen ihn nicht aus). Sie beschreiben, sie bewerten nicht.
 * Referenzpartien: genau die API-Angaben. `event` und `page_url` liefert die API nicht (`null`, in
   `unavailable` begründet); das Turnier steht nur in der PGN über `pgn_url` (nur Meisterpartien dokumentiert).
 * Prüfung (`export_schema.database_problems`): Zähler je Status, Partien = W+R+S, Erfolgsquoten nachgerechnet,
