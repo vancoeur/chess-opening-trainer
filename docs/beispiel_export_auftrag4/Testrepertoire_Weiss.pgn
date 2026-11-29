@@ -11,7 +11,7 @@
 [Event "Alapin"]
 [ChapterName "Sizilianisch - Alapin"]
 
-1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Nf6 (4... Bg4 {Hier steht im Original 5.Sf3} 5. Nf3) 5. Nf3 e6 *
+1. e4 c5 2. c3 {[%eval 0.12] [%depth 28] vorhandene Lichess-Bewertung} d5 3. exd5 Qxd5 4. d4 Nf6 (4... Bg4 {Hier steht im Original 5.Sf3} 5. Nf3) 5. Nf3 e6 *
 
 [Event "Schaefermatt"]
 [ChapterName "Schaefermatt-Falle"]

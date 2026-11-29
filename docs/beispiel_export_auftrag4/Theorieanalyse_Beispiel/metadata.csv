@@ -3,12 +3,12 @@ schema,opening-trainer-theory-export
 schema_version,1
 metadata.program.name,Opening Trainer
 metadata.program.version,1.6.3
-metadata.program.git_commit,2c75ef5f94f6c4bb4ea449fee3846a30c118cf1f
-metadata.analysis_id,ea157ddef5804d56a4d615f0d8e438c7
-metadata.exported_at,2026-11-29T15:02:34+01:00
-metadata.analysis_started_at,2026-11-29T14:54:52+01:00
-metadata.analysis_finished_at,2026-11-29T15:01:41+01:00
-metadata.pgn_sources,"[{""file"": ""Testrepertoire_Weiss.pgn"", ""path"": ""/Users/achim/Documents/OpeningTrainer/.claude/worktrees/loving-wilson-dec808/docs/beispiel_export_auftrag4/Testrepertoire_Weiss.pgn"", ""sha256"": ""3ea87c701e15afe9b96daba3d56e312be39117fd1496a07d221bfb353ac5c7d6""}]"
+metadata.program.git_commit,6faaacb79a23c4a9256dbd7e80a6fce1ac680bad
+metadata.analysis_id,94ae39ff8b8a42be91e7f714616f9097
+metadata.exported_at,2026-11-29T15:46:53+01:00
+metadata.analysis_started_at,2026-11-29T15:39:16+01:00
+metadata.analysis_finished_at,2026-11-29T15:45:17+01:00
+metadata.pgn_sources,"[{""file"": ""Testrepertoire_Weiss.pgn"", ""path"": ""/Users/achim/Documents/OpeningTrainer/.claude/worktrees/loving-wilson-dec808/docs/beispiel_export_auftrag4/Testrepertoire_Weiss.pgn"", ""sha256"": ""0a03f8bc5155fdf250f2ed4f4c63e0b881b80c81a770134ccb8bf004f28f66a6""}]"
 metadata.repertoire_color,white
 metadata.chapters,"[""Italienisch - Giuoco Pianissimo"", ""Italienisch ueber Lc4"", ""Sizilianisch - Alapin"", ""Schaefermatt-Falle""]"
 metadata.engine.name,Stockfish 18
@@ -56,6 +56,11 @@ metadata.thresholds.absolute.investigate,50
 metadata.thresholds.absolute.high,100
 metadata.thresholds.absolute.urgent,150
 metadata.analysis_mode,position
+metadata.evaluation_basis_legend.multipv,Bewertung aus der MultiPV-Suche der Stellung
+metadata.evaluation_basis_legend.root_moves,"Repertoirezug außerhalb der MultiPV-Kandidaten, gesondert per root_moves bewertet"
+metadata.evaluation_basis_legend.terminal,Endstellung (Matt/Patt) ohne Suche
+metadata.evaluation_basis_legend.control_only,"gemeinsame Kontrollsuche bester Zug + Repertoirezug (root_moves, MultiPV 2); nur Gegenprobe, die Priorität stammt aus evaluation_basis"
+metadata.evaluation_basis_legend.supplementary,Referenzanalyse (nachträglich); ändert keine Priorität des Laufs
 status.state,complete
 status.state_internal,abgeschlossen
 status.is_complete,True
@@ -65,7 +70,7 @@ status.positions_incomplete,0
 status.positions_unchecked,0
 status.occurrences,47
 status.cache_hits,0
-status.runtime_s,409.3
+status.runtime_s,361.4
 status.pgn_validation.released,True
 status.pgn_validation.strict,True
 status.pgn_validation.issues,0

@@ -8,26 +8,33 @@
 [ChapterName "Italienisch - Giuoco Pianissimo"]
 
 { Testrepertoire fuer die Abnahme von Auftrag 4
-OT-Analyse: [%eval 0.36] [%depth 22] }
-1. e4 { Koenigsbauer
-OT-Analyse: [%eval 0.24] [%depth 22] } 1... e5
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 2. Nf3
-{ OT-Analyse: [%eval 0.31] [%depth 22] } 2... Nc6
-{ OT-Analyse: [%eval 0.30] [%depth 22] } 3. Bc4
-{ OT-Analyse: [%eval 0.25] [%depth 22] } ( 3. Bb5
+OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.39] [%depth 22] }
+1. e4
+{ Koenigsbauer
+OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.31] [%depth 22] }
+1... e5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.30] [%depth 22] }
+2. Nf3 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] }
+2... Nc6 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.29] [%depth 22] }
+3. Bc4 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] } (
+3. Bb5
 { Spanisch als Nebenweg
-OT-Analyse: [%eval 0.33] [%depth 22] } 3... a6
-{ OT-Analyse: [%eval 0.36] [%depth 22] } 4. Ba4
-{ OT-Analyse: Variantenende +0.31, Fortsetzung Be7 [%eval 0.31] [%depth 22] } )
-3... Bc5 $1 { OT-Analyse: [%eval 0.25] [%depth 22] } ( 3... Nf6
-{ OT-Analyse: [%eval 0.21] [%depth 22] } 4. Ng5
-{ OT-Analyse: [%eval 0.21] [%depth 22] } 4... d5
-{ OT-Analyse: [%eval 0.21] [%depth 22] } 5. exd5
-{ OT-Analyse: [%eval 0.12] [%depth 22] } 5... Na5
-{ OT-Analyse: Variantenende +0.13, Fortsetzung Bb5+ [%eval 0.13] [%depth 22] }
-) 4. c3 { OT-Analyse: [%eval 0.23] [%depth 22] } 4... Nf6
-{ OT-Analyse: [%eval 0.23] [%depth 22] } 5. d3
-{ OT-Analyse: Variantenende +0.24, Fortsetzung O-O [%eval 0.24] [%depth 22] } *
+OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] }
+3... a6 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.32] [%depth 22] }
+4. Ba4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende +0.36, Fortsetzung Nf6 [%eval 0.36] [%depth 22] }
+) 3... Bc5 $1
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.27] [%depth 22] } ( 3...
+Nf6 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.27] [%depth 22] } 4.
+Ng5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] } 4...
+d5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.19] [%depth 22] } 5.
+exd5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.17] [%depth 22] }
+5... Na5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende +0.13, Fortsetzung Bb5+ [%eval 0.13] [%depth 22] }
+) 4. c3 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] }
+4... Nf6 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.26] [%depth 22] }
+5. d3
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende +0.22, Fortsetzung O-O [%eval 0.22] [%depth 22] }
+*
 
 [Event "Zugumstellung"]
 [Site "?"]
@@ -38,14 +45,15 @@ OT-Analyse: [%eval 0.33] [%depth 22] } 3... a6
 [Result "*"]
 [ChapterName "Italienisch ueber Lc4"]
 
-{ OT-Analyse: [%eval 0.36] [%depth 22] } 1. e4
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 1... e5
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 2. Bc4
-{ OT-Analyse: [%eval -0.05] [%depth 22] } 2... Nc6
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 3. Nf3
-{ OT-Analyse: [%eval 0.25] [%depth 22] } 3... Bc5
-{ OT-Analyse: [%eval 0.25] [%depth 22] } 4. c3
-{ OT-Analyse: Variantenende +0.23, Fortsetzung Nf6 [%eval 0.23] [%depth 22] } *
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.39] [%depth 22] } 1. e4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.31] [%depth 22] } 1... e5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.30] [%depth 22] } 2. Bc4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.01] [%depth 22] } 2... Nc6
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.25] [%depth 22] } 3. Nf3
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] } 3... Bc5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.27] [%depth 22] } 4. c3
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende +0.24, Fortsetzung Nf6 [%eval 0.24] [%depth 22] }
+*
 
 [Event "Alapin"]
 [Site "?"]
@@ -56,20 +64,26 @@ OT-Analyse: [%eval 0.33] [%depth 22] } 3... a6
 [Result "*"]
 [ChapterName "Sizilianisch - Alapin"]
 
-{ OT-Analyse: [%eval 0.36] [%depth 22] } 1. e4
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 1... c5
-{ OT-Analyse: [%eval 0.39] [%depth 22] } 2. c3
-{ OT-Analyse: [%eval 0.18] [%depth 22] } 2... d5
-{ OT-Analyse: [%eval 0.28] [%depth 22] } 3. exd5
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 3... Qxd5
-{ OT-Analyse: [%eval 0.29] [%depth 22] } 4. d4
-{ OT-Analyse: [%eval 0.26] [%depth 22] } 4... Nf6
-{ OT-Analyse: [%eval 0.18] [%depth 22] } ( 4... Bg4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.39] [%depth 22] } 1. e4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.31] [%depth 22] } 1... c5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.37] [%depth 22] } 2. c3
+{ [%eval 0.12] [%depth 28] vorhandene Lichess-Bewertung
+OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%ot_eval 0.19] [%ot_depth 22] }
+2... d5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] }
+3. exd5 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.22] [%depth 22] }
+3... Qxd5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.18] [%depth 22] } 4. d4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.17] [%depth 22] } 4... Nf6
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.24] [%depth 22] } ( 4...
+Bg4
 { Hier steht im Original 5.Sf3
-OT-Analyse: [%eval 4.52] [%depth 22] } 5. Nf3
-{ OT-Analyse: Repertoirezug Nf3: Verlust 469 cp gegenüber Qxg4 +4.52 (Zugqualität: dringend); Kontrollsuche gleiche Bedingungen: Verlust 460 cp · Variantenende -0.36, Fortsetzung Bxf3 [%eval -0.36] [%depth 22] }
-) 5. Nf3 { OT-Analyse: [%eval 0.27] [%depth 22] } 5... e6
-{ OT-Analyse: Variantenende +0.29, Fortsetzung Na3 [%eval 0.29] [%depth 22] } *
+OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 4.51] [%depth 22] }
+5. Nf3
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Repertoirezug Nf3: Verlust 472 cp gegenüber Qxg4 +4.51 (Zugqualität: dringend); Kontrollsuche gleiche Bedingungen: Verlust 451 cp · Variantenende -0.24, Fortsetzung Bxf3 [%eval -0.24] [%depth 22] }
+) 5. Nf3 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.25] [%depth 22] }
+5... e6
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende +0.24, Fortsetzung Na3 [%eval 0.24] [%depth 22] }
+*
 
 [Event "Schaefermatt"]
 [Site "?"]
@@ -80,11 +94,13 @@ OT-Analyse: [%eval 4.52] [%depth 22] } 5. Nf3
 [Result "*"]
 [ChapterName "Schaefermatt-Falle"]
 
-{ OT-Analyse: [%eval 0.36] [%depth 22] } 1. e4
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 1... e5
-{ OT-Analyse: [%eval 0.24] [%depth 22] } 2. Qh5
-{ OT-Analyse: Repertoirezug Qh5: Verlust 62 cp gegenüber Nf3 +0.24 (Zugqualität: hoch); Kontrollsuche gleiche Bedingungen: Verlust 56 cp [%eval -0.39] [%depth 22] }
-2... Nc6 { OT-Analyse: [%eval -0.44] [%depth 22] } 3. Bc4
-{ OT-Analyse: [%eval -0.48] [%depth 22] } 3... Nf6 $4
-{ OT-Analyse: [%eval #1] [%depth 22] } 4. Qxf7#
-{ OT-Analyse: Variantenende Matt [%eval #0] } *
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.39] [%depth 22] } 1. e4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.31] [%depth 22] } 1... e5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval 0.30] [%depth 22] } 2. Qh5
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Repertoirezug Qh5: Verlust 64 cp gegenüber Nf3 +0.30 (Zugqualität: hoch); Kontrollsuche gleiche Bedingungen: Verlust 67 cp [%eval -0.44] [%depth 22] }
+2... Nc6
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval -0.42] [%depth 22] } 3. Bc4
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval -0.37] [%depth 22] } 3...
+Nf6 $4 { OT-Analyse [Lauf 94ae39ff, Stockfish 18]: [%eval #1] [%depth 22] } 4.
+Qxf7#
+{ OT-Analyse [Lauf 94ae39ff, Stockfish 18]: Variantenende Matt [%eval #0] } *

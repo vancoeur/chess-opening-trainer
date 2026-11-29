@@ -11,7 +11,10 @@ Stand: 29.11.2026 · Zweig `claude/program-interface-overview-b4216c` (Worktree)
 | `c6517c0` | Abschnitte 2–8, Kern: absolute Stellungsqualität, Metadaten, JSON/CSV, Kapitelzusammenfassung, annotierte PGN, Speichern, Referenzanalyse |
 | `31f9101` | Oberfläche: Spalten/Kriterium, Kapitelübersicht, Export/Speichern/Öffnen, Prüfschwellen, Referenzanalyse; Git-Stempel im Build |
 | `2c75ef5` | Formatbeschreibung `docs/EXPORT_FORMAT.md`; Git-Stempel im App-Paket lesbar |
-| `e1eef4a` | Beispielexporte zur externen Abnahme + dieser Bericht |
+| `e1eef4a`, `fbee642`, `d6e05ed` | Beispielexporte zur externen Abnahme + dieser Bericht (Teil 1) |
+| `a6d765d` | **Ergänzende Red-Team-Abnahme**: JSON-Schema + Validator, Konsistenz-/Integritätsprüfung, Rollback bei Abbruch in Zusatzsuchen, Matt-Gewinner, Historie, Analysegrundlage, PGN-Annotationen |
+| `6faaacb` | Git-Stand aus dem Quellcode ignoriert alten Build-Stempel; Formatbeschreibung nachgezogen |
+| `__FINAL__` | Beispielexporte neu, Bericht Teil 2 |
 
 Vorher (Abnahme Auftrag 3, schon auf main): `5400711` Urteil nach Prioritäts-Maßstab, Gegenprobe im Detailtext.
 
@@ -171,22 +174,59 @@ Ordner `docs/beispiel_export_auftrag4/`:
   `bericht.json`, 5 CSV-Tabellen, `Testrepertoire_Weiss_annotiert.pgn`, dazu eine Referenzanalyse
   (Referenzprofil, Tiefe 24) der Stellung nach 4…Lg4.
 
-Ergebnis des Beispiel-Laufs (zur Kontrolle der Exporte):
-* Zustand vollständig: 36 eindeutige Stellungen (47 Fundstellen), 0 unvollständig, 409 s.
-* Befunde: Alapin `4…Bg4 5.Nf3` — Verlust **469 cp**, dringend, bester Zug Qxg4 +4.52 gegenüber Nf3 −0.17 (Kontrollsuche
-  gleiche Bedingungen: 460 cp); Referenzanalyse (Tiefe 24, 1 Thread, Hash geleert): Qxg4 +4.58, Verlust **454 cp**, Fehler,
-  frühere 469 cp bleiben als „previous“ erhalten. Schäfermatt `2.Qh5` — 62 cp (+0.24 → −0.38), hoch (bester Zug Nf3).
-  Matt-Endstellung `4.Qxf7#` als `{"type":"mate","mate_white":0,"winner":"white"}`.
-* Keine absoluten Stellungsprobleme (alle Variantenenden zwischen −0.36 und +0.31 aus Weiß-Sicht).
-* Annotierte PGN: 47 Stellungen annotiert, Rückimport **identisch**, Quelldatei byte-gleich.
-* `bericht.json` 210 KB (≈ 6 KB je Stellung).
+Ergebnis des Beispiel-Laufs (neu erzeugt für Teil 2; Testdatei enthält jetzt auch eine vorhandene
+Lichess-Bewertung `[%eval 0.12] [%depth 28]` nach `2.c3`):
+* Zustand vollständig: 36 eindeutige Stellungen (47 Fundstellen), 0 unvollständig, 0 ungeprüft, 361 s.
+* Alapin `4…Bg4 5.Nf3`: bester Zug Qxg4 +4.51, Nf3 −0.21 → Verlust **472 cp**, Fehler, dringend,
+  `evaluation_basis = root_moves` (Nf3 nicht unter den 3 MultiPV-Kandidaten); Kontrollsuche gleiche Bedingungen
+  451 cp (`role = control_only`); Referenzanalyse (Tiefe 24, 1 Thread, Hash geleert): Qxg4 +4.58, Verlust
+  **454 cp**, `role = supplementary`, `previous.loss_cp = 472` erhalten.
+* Schäfermatt `2.Qh5`: +0.30 → −0.34, Verlust 64 cp, ungenau, hoch (bester Zug Nf3).
+* Matt-Endstellung `4.Qxf7#`: `{"type":"mate","mate_white":0,"winner":"white"}`, CSV `eval_mate_winner = white`.
+* Annotierte PGN: 47 Stellungen, Rückimport **identisch**, Quelle byte-gleich, 1 Kommentar mit vorhandener
+  Lichess-Bewertung → dort `[%ot_eval 0.19] [%ot_depth 22]`, die Lichess-Angabe bleibt vorne;
+  erneutes Annotieren der annotierten Datei ergibt eine **byte-gleiche** Datei (47 alte OT-Zeilen ersetzt, keine doppelt).
+* Schema- und Konsistenzprüfung des `bericht.json`: **keine Befunde**. `metadata.program.git_commit = 6faaacb…`
+  (Bericht aus dem gespeicherten JSON exakt wiederhergestellt und neu exportiert — Ergebnisse identisch).
+* `bericht.json` ≈ 240 KB (≈ 6 KB je Stellung).
+
+## 14. Ergänzende Red-Team-Abnahme (Teil 2)
+
+| # | Prüfpunkt | Befund | Maßnahme / Beleg |
+|---|---|---|---|
+| 1 | Maschinenlesbares JSON-Schema? | **fehlte** | `opening_trainer/data/theory-export-v1.schema.json` (Draft 2020-12, `additionalProperties: false` auf allen Ergebnisebenen); eigener Validator `opening_trainer/export_schema.py` `validate_schema` (keine neue Abhängigkeit; unbekannte Schema-Schlüsselwörter → Fehler). Läuft bei **jedem** Export und Speichern; Schema liegt jedem Export bei. Tests: alle 5 Zustände gültig, 6 Manipulationen erkannt. Gegenprobe mit der Referenzbibliothek `jsonschema` vorbereitet, aber übersprungen (nicht installiert, siehe Risiken). |
+| 2 | Zähler-Konsistenz, referenzielle Integrität | **Mangel nachgewiesen** an `d6e05ed`: Abbruch während der root_moves-Zusatzsuche eines Repertoirezugs ⇒ Stellung als »vollständig« gezählt, Zeile aber unvollständig (Konsistenzprüfung: `own_moves[0]: unvollständig, Stellung aber »complete«`). Ebenso blieben bei Engine-Fehler halbe Ergebnisse einer ungezählten Stellung stehen; eine durch Zeitlimit unvollständige Zusatzsuche zählte als vollständig. | `theory.py` `TheoryRunner.run`: Rollback (`_rollback`) bei Abbruch/Fehler während `_collect`; Stellung nur vollständig, wenn MultiPV **und** alle Zusatzsuchen vollständig. `export_schema.consistency_problems` prüft: Summenregel, Status je Stellung, Cache-Treffer, Fundstellen, Zustand⇔Zähler, eindeutige Kennungen, jede Kennung in `positions`, keine Ergebnisse zu ungeprüften Stellungen, Zeilen = Fundstellen, FEN/Fundstellen gleich, Kapitelzusammenfassung, `history_hash`. |
+| 3 | Matt-Gewinner in CSV (Mattwert 0) | **fehlte** in CSV (JSON hatte `winner` nur bei 0) | `winner` bei **jeder** Matt-Bewertung im JSON; CSV-Spalte `<name>_mate_winner` (white/black) für alle Bewertungsspalten. |
+| 4 | Reproduzierbarkeit historienbezogener Analysen | **unvollständig**: nur FEN und Pfadtext exportiert; Referenzanalyse rechnete immer ohne Zugverlauf | Je Stellung `root_fen`, `history_uci`, `history_hash`; je Fundstelle und Ergebniszeile `history_uci` (stellungsbezogen: Weg jeder Zugumstellung). Test: Stellung + Kennung aus den Feldern exakt nachgespielt, `hist:`-Teil = `history_hash[:16]`. Referenzanalyse rechnet historienbezogen mit Zugverlauf (`board_for`, `reference_analysis(board=…)`), Felder im Export. |
+| 5 | Analysegrundlage der endgültigen Bewertung/Priorität | **nicht eindeutig** | `evaluation_basis` je Zeile (`multipv` / `root_moves` / `terminal`), je vorhandener Gegnerantwort; Kontrollsuche `role: control_only`, Referenzanalyse `role: supplementary`; Legende in `metadata.evaluation_basis_legend`; CSV-Spalte `evaluation_basis`. Festgelegt: Prioritäten stammen **immer** aus `evaluation_basis`; Kontrollsuche und Referenzanalyse ändern nichts. |
+| 6 | Vorhandene `[%eval]`/`[%depth]` in der PGN | **Mangel nachgewiesen**: zweites `[%eval]` angehängt, Standard-Leser (python-chess `eval()`) lasen die **alte** Angabe — Zuordnung mehrdeutig | Vorhandene Angaben bleiben unverändert vorne; OT-Werte dort als `[%ot_eval]`/`[%ot_depth]`; nie zwei `[%eval]` in einem Kommentar; jede OT-Zeile trägt `Lauf <analysis_id[:8]>, <Engine>`. Test: fremdes `[%eval]`, `[%depth]`, `[%clk]` erhalten, `eval()` liefert die fremde Angabe. |
+| 7 | Doppelte/widersprüchliche OT-Blöcke | **Mangel nachgewiesen**: annotierte Datei erneut annotiert ⇒ Blöcke verdoppelt (3 → 6) | Alte OT-Zeilen (auch altes Format) werden in der Kopie **ersetzt**; höchstens eine OT-Zeile je Kommentar (zusätzlich im Rückimport-Vergleich geprüft); erneuter Export byte-gleich (Beispiel: 47 ersetzt, Datei identisch). Quelle bleibt unverändert. |
+| 8 | Vollständige Wiederherstellung inkl. Referenzanalysen | Ergebnisse waren gleich; Gegner-Zusatzfundstellen (`also_in`) wurden nur **rekonstruiert** (bei Stellungen, die zugleich Variantenende und Gegnerstellung sind, potenziell abweichend) | `also_in` explizit exportiert. Test: Feld-für-Feld-Gleichheit von own/opponent/endpoints/reference/positions/Metadaten/Fortschritt; erneuter Export eines wiederhergestellten Berichts = identisches Dokument, für alle Zustände; echter Lauf (Stockfish) historienbezogen inkl. Referenzanalyse. |
+| 9 | Export abgebrochener/unvollständiger/fehlgeschlagener Analysen | korrekt gekennzeichnet; Konsistenz erst nach Punkt 2 sauber | Tests: cancelled/incomplete/failed → richtiger `state`, `is_complete=false`, Ordnername `_UNVOLLSTAENDIG`, Fehlermeldung bei `failed`, Schema + Konsistenz ohne Befund; echter Abbruch mit Stockfish ebenso. |
+| 10 | Testsuite + Stockfish-18-Integration | — | siehe unten |
+| + | (beim Erzeugen der Beispiele gefunden) | **Mangel**: aus dem Quellcode meldete der Export den Commit eines alten Build-Stempels (`fbee642` statt aktuell) | `git_commit`: Build-Stempel nur im App-Paket; aus dem Quellcode `git rev-parse HEAD` (+`+dirty` bei geänderten Programmdateien). Test. |
+
+**Tests Teil 2:** neu `tests/test_theory_export_redteam.py` (28 Tests, davon 1 übersprungen: Gegenprobe mit
+`jsonschema`), erweitert `tests/test_theory_export_real.py` (+2 mit echtem Stockfish: historienbezogener Export mit
+Referenzanalyse, echter Abbruch + Export). Volle Suite: **736 bestanden, 1 übersprungen, 0 fehlgeschlagen** (vorher 707). Stockfish-18-Integrationstests
+(`*_real.py`): 32/32 grün.
 
 ## 13. Verbleibende Risiken
 
-* **Referenzanalyse rein stellungsbezogen** (FEN, ohne Zugverlauf), auch bei historienbezogenen Läufen.
+* **Schema-Gegenprobe mit Referenzbibliothek fehlt**: der eigene Validator deckt genau die im Schema benutzten
+  Schlüsselwörter ab (unbekannte → Fehler); eine Prüfung mit `jsonschema` (nicht installiert; Installation
+  bräuchte deine Freigabe) ist als Test vorbereitet und wird dann automatisch mitlaufen.
+* **Prioritäten aus der ersten Suche**: maßgeblich ist `evaluation_basis` (MultiPV bzw. root_moves). Weicht die
+  Kontrollsuche stark ab, steht das nur daneben (Beispiel: 472 vs. 451 cp) — bewusst, damit nichts stillschweigend
+  umbewertet wird.
+* **OT-Zeilen früherer Exporte werden in der Kopie ersetzt** (die Quelle behält sie). Wer alte und neue
+  Bewertung nebeneinander braucht, nutzt die beiden `bericht.json`.
+* **`[%ot_eval]`/`[%ot_depth]`** sind keine Standardbefehle; andere Programme zeigen sie ggf. nur als Text.
 * **Schwellen wirken auf neue Läufe**; geöffnete/fertige Berichte behalten die Prioritäten ihres Laufs (stehen im Bericht).
 * **PGN-Kopfzeilen**: python-chess ergänzt fehlende Pflicht-Kopfzeilen (Site, Date … mit „?“) und formatiert
   den Zugtext neu (Zeilenumbrüche). Inhaltlich identisch (Rückimport-Prüfung), aber nicht byte-gleich zur Quelle.
+* **Historienbezogene Referenzanalyse** braucht den Positionseintrag des Berichts (bei Berichten aus Teil 1
+  ohne `root_fen` fällt sie auf die FEN zurück).
 * **Annotierte PGN nutzt python-chess 1.11.2 zum Einlesen**; Dateien sind durch die strenge Freigabe vorher
   fehlerfrei — Einlesefehler würden in der Prüfung als `source_errors` gemeldet.
 * **Untersuchungskandidaten in der PGN nur ab „untersuchen“** (sonst würde fast jede Gegnerstellung kommentiert);

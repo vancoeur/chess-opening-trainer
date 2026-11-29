@@ -1,0 +1,1545 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://opening-trainer.local/schema/theory-export-v1.schema.json",
+ "title": "Opening Trainer – Theorieanalyse-Export, Schema-Version 1",
+ "description": "Bewertungen aus Weiß-Sicht; Matt als eigener Typ. Siehe docs/EXPORT_FORMAT.md.",
+ "type": "object",
+ "required": [
+  "schema",
+  "schema_version",
+  "metadata",
+  "status",
+  "chapter_summary",
+  "positions",
+  "own_moves",
+  "opponent_positions",
+  "endpoints",
+  "reference_analyses"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {
+   "const": "opening-trainer-theory-export"
+  },
+  "schema_version": {
+   "const": 1
+  },
+  "metadata": {
+   "type": "object",
+   "properties": {
+    "program": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "version": {
+       "type": "string"
+      },
+      "git_commit": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "git_commit",
+      "name",
+      "version"
+     ],
+     "additionalProperties": false
+    },
+    "analysis_id": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{32}$"
+    },
+    "exported_at": {
+     "type": "string"
+    },
+    "analysis_started_at": {
+     "type": "string"
+    },
+    "analysis_finished_at": {
+     "type": "string"
+    },
+    "pgn_sources": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "file": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "sha256": {
+        "anyOf": [
+         {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "file",
+       "path",
+       "sha256"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "repertoire_color": {
+     "$ref": "#/$defs/color"
+    },
+    "chapters": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "engine": {
+     "type": "object",
+     "required": [
+      "name",
+      "fingerprint"
+     ],
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "fingerprint": {
+       "type": "string"
+      },
+      "version": {
+       "type": "string"
+      },
+      "binary_sha256": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     }
+    },
+    "nnue": {
+     "type": "object"
+    },
+    "profile_key": {
+     "type": "string"
+    },
+    "profile": {
+     "type": "object"
+    },
+    "search": {
+     "$ref": "#/$defs/search"
+    },
+    "compare_same_conditions": {
+     "type": "boolean"
+    },
+    "thresholds": {
+     "type": "object",
+     "properties": {
+      "relative": {
+       "$ref": "#/$defs/thresholds"
+      },
+      "absolute": {
+       "$ref": "#/$defs/thresholds"
+      }
+     },
+     "required": [
+      "absolute",
+      "relative"
+     ],
+     "additionalProperties": false
+    },
+    "analysis_mode": {
+     "enum": [
+      "position",
+      "history"
+     ]
+    },
+    "evaluation_basis_legend": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "analysis_finished_at",
+    "analysis_id",
+    "analysis_mode",
+    "analysis_started_at",
+    "chapters",
+    "compare_same_conditions",
+    "engine",
+    "evaluation_basis_legend",
+    "exported_at",
+    "nnue",
+    "pgn_sources",
+    "profile",
+    "profile_key",
+    "program",
+    "repertoire_color",
+    "search",
+    "thresholds"
+   ],
+   "additionalProperties": false
+  },
+  "status": {
+   "type": "object",
+   "properties": {
+    "state": {
+     "enum": [
+      "complete",
+      "incomplete",
+      "cancelled",
+      "failed",
+      "running",
+      "idle"
+     ]
+    },
+    "state_internal": {
+     "type": "string"
+    },
+    "is_complete": {
+     "type": "boolean"
+    },
+    "positions_planned": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "positions_complete": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "positions_incomplete": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "positions_unchecked": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "occurrences": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "cache_hits": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "runtime_s": {
+     "type": "number",
+     "minimum": 0
+    },
+    "pgn_validation": {
+     "type": "object"
+    },
+    "message": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "cache_hits",
+    "is_complete",
+    "message",
+    "occurrences",
+    "pgn_validation",
+    "positions_complete",
+    "positions_incomplete",
+    "positions_planned",
+    "positions_unchecked",
+    "runtime_s",
+    "state",
+    "state_internal"
+   ],
+   "additionalProperties": false
+  },
+  "chapter_summary": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/chapter_summary"
+   }
+  },
+  "positions": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/position"
+   }
+  },
+  "own_moves": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/own_move"
+   }
+  },
+  "opponent_positions": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/opponent_position"
+   }
+  },
+  "endpoints": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/endpoint"
+   }
+  },
+  "reference_analyses": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/reference"
+   }
+  }
+ },
+ "$defs": {
+  "uci": {
+   "type": "string",
+   "pattern": "^[a-h][1-8][a-h][1-8][qrbn]?$"
+  },
+  "color": {
+   "enum": [
+    "white",
+    "black"
+   ]
+  },
+  "priority": {
+   "enum": [
+    "keine",
+    "untersuchen",
+    "hoch",
+    "dringend",
+    "matt"
+   ]
+  },
+  "verdict": {
+   "enum": [
+    "ok",
+    "ungenau",
+    "patzer",
+    "matt_verpasst",
+    "ins_matt"
+   ]
+  },
+  "basis": {
+   "enum": [
+    "multipv",
+    "root_moves",
+    "terminal"
+   ]
+  },
+  "eval": {
+   "oneOf": [
+    {
+     "type": "object",
+     "properties": {
+      "type": {
+       "const": "cp"
+      },
+      "cp_white": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "cp_white",
+      "type"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "type": {
+       "const": "mate"
+      },
+      "mate_white": {
+       "type": "integer"
+      },
+      "winner": {
+       "$ref": "#/$defs/color"
+      }
+     },
+     "required": [
+      "mate_white",
+      "type",
+      "winner"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "candidate": {
+   "type": "object",
+   "properties": {
+    "rank": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "move_uci": {
+     "$ref": "#/$defs/uci"
+    },
+    "move_san": {
+     "type": "string",
+     "minLength": 1
+    },
+    "eval": {
+     "$ref": "#/$defs/eval"
+    },
+    "pv_uci": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/uci"
+     },
+     "minItems": 1
+    },
+    "pv_san": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1
+    },
+    "depth": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "seldepth": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    }
+   },
+   "required": [
+    "depth",
+    "eval",
+    "move_san",
+    "move_uci",
+    "pv_san",
+    "pv_uci",
+    "rank",
+    "seldepth"
+   ],
+   "additionalProperties": false
+  },
+  "occurrence": {
+   "type": "object",
+   "properties": {
+    "chapter": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "move_number": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "kind": {
+     "enum": [
+      "own",
+      "opp",
+      "end"
+     ]
+    },
+    "moves": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/uci"
+     }
+    },
+    "history_uci": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/uci"
+     }
+    }
+   },
+   "required": [
+    "chapter",
+    "history_uci",
+    "kind",
+    "move_number",
+    "moves",
+    "path"
+   ],
+   "additionalProperties": false
+  },
+  "search": {
+   "type": "object",
+   "properties": {
+    "depth_requested": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "multipv_requested": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "time_limit_s": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "threads": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "hash_mb": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "clear_hash": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "mode": {
+     "enum": [
+      "position",
+      "history"
+     ]
+    },
+    "repertoire_move_in_same_search": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "depth_requested",
+    "mode",
+    "multipv_requested"
+   ],
+   "additionalProperties": false
+  },
+  "thresholds": {
+   "type": "object",
+   "properties": {
+    "investigate": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "high": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "urgent": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "high",
+    "investigate",
+    "urgent"
+   ],
+   "additionalProperties": false
+  },
+  "position": {
+   "type": "object",
+   "properties": {
+    "position_key": {
+     "type": "string",
+     "minLength": 1
+    },
+    "fen": {
+     "type": "string"
+    },
+    "to_move": {
+     "$ref": "#/$defs/color"
+    },
+    "root_fen": {
+     "type": "string"
+    },
+    "history_uci": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/uci"
+     }
+    },
+    "history_hash": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "kinds": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "own",
+       "opp",
+       "end"
+      ]
+     },
+     "minItems": 1
+    },
+    "status": {
+     "enum": [
+      "complete",
+      "incomplete",
+      "unchecked"
+     ]
+    },
+    "from_cache": {
+     "type": "boolean"
+    },
+    "reached_depth": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "occurrences": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/occurrence"
+     },
+     "minItems": 1
+    }
+   },
+   "required": [
+    "fen",
+    "from_cache",
+    "history_hash",
+    "history_uci",
+    "kinds",
+    "occurrences",
+    "position_key",
+    "reached_depth",
+    "root_fen",
+    "status",
+    "to_move"
+   ],
+   "additionalProperties": false
+  },
+  "move": {
+   "type": "object",
+   "properties": {
+    "uci": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/uci"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "san": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "san",
+    "uci"
+   ],
+   "additionalProperties": false
+  },
+  "own_move": {
+   "type": "object",
+   "properties": {
+    "position_key": {
+     "type": "string"
+    },
+    "fen": {
+     "type": "string"
+    },
+    "chapter": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "occurrences": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/occurrence"
+     }
+    },
+    "move_number": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "mover": {
+     "$ref": "#/$defs/color"
+    },
+    "repertoire_move": {
+     "type": "object",
+     "properties": {
+      "uci": {
+       "$ref": "#/$defs/uci"
+      },
+      "san": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "san",
+      "uci"
+     ],
+     "additionalProperties": false
+    },
+    "best_move": {
+     "$ref": "#/$defs/move"
+    },
+    "best_eval": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/eval"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "repertoire_move_eval": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/eval"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/candidate"
+     }
+    },
+    "relative_quality": {
+     "type": "object",
+     "properties": {
+      "loss_cp": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "verdict": {
+       "$ref": "#/$defs/verdict"
+      },
+      "priority": {
+       "$ref": "#/$defs/priority"
+      }
+     },
+     "required": [
+      "loss_cp",
+      "priority",
+      "verdict"
+     ],
+     "additionalProperties": false
+    },
+    "absolute_quality": {
+     "type": "object",
+     "properties": {
+      "eval_after_move": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/eval"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "disadvantage_cp": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "priority": {
+       "$ref": "#/$defs/priority"
+      }
+     },
+     "required": [
+      "disadvantage_cp",
+      "eval_after_move",
+      "priority"
+     ],
+     "additionalProperties": false
+    },
+    "evaluation_basis": {
+     "enum": [
+      "multipv",
+      "root_moves"
+     ]
+    },
+    "reached_depth": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "search": {
+     "$ref": "#/$defs/search"
+    },
+    "control_search": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "best_move_eval": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/eval"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "repertoire_move_eval": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/eval"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "loss_cp": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
+        "verdict": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/verdict"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "role": {
+         "const": "control_only"
+        },
+        "conditions": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "best_move_eval",
+        "conditions",
+        "loss_cp",
+        "repertoire_move_eval",
+        "role",
+        "verdict"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "root_fen": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "history_uci": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/uci"
+       }
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "absolute_quality",
+    "best_eval",
+    "best_move",
+    "candidates",
+    "chapter",
+    "complete",
+    "control_search",
+    "evaluation_basis",
+    "fen",
+    "history_uci",
+    "move_number",
+    "mover",
+    "occurrences",
+    "path",
+    "position_key",
+    "reached_depth",
+    "relative_quality",
+    "repertoire_move",
+    "repertoire_move_eval",
+    "root_fen",
+    "search"
+   ],
+   "additionalProperties": false
+  },
+  "opponent_position": {
+   "type": "object",
+   "properties": {
+    "position_key": {
+     "type": "string"
+    },
+    "fen": {
+     "type": "string"
+    },
+    "chapter": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "occurrences": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/occurrence"
+     }
+    },
+    "move_number": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "mover": {
+     "$ref": "#/$defs/color"
+    },
+    "strongest": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/candidate"
+     }
+    },
+    "existing_replies": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "san": {
+        "type": "string"
+       },
+       "eval": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/eval"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "evaluation_basis": {
+        "enum": [
+         "multipv",
+         "root_moves"
+        ]
+       }
+      },
+      "required": [
+       "eval",
+       "evaluation_basis",
+       "san"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "missing_candidates": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "move_uci": {
+        "$ref": "#/$defs/uci"
+       },
+       "move_san": {
+        "type": "string"
+       },
+       "eval": {
+        "$ref": "#/$defs/eval"
+       },
+       "pv_san": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "diff_cp_for_opponent": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "forces_mate": {
+        "type": "boolean"
+       },
+       "priority": {
+        "$ref": "#/$defs/priority"
+       },
+       "note": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "diff_cp_for_opponent",
+       "eval",
+       "forces_mate",
+       "move_san",
+       "move_uci",
+       "note",
+       "priority",
+       "pv_san"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "relative_priority": {
+     "$ref": "#/$defs/priority"
+    },
+    "absolute_quality": {
+     "type": "object",
+     "properties": {
+      "eval_best_play": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/eval"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "disadvantage_cp": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "priority": {
+       "$ref": "#/$defs/priority"
+      }
+     },
+     "required": [
+      "disadvantage_cp",
+      "eval_best_play",
+      "priority"
+     ],
+     "additionalProperties": false
+    },
+    "evaluation_basis": {
+     "enum": [
+      "multipv",
+      "terminal"
+     ]
+    },
+    "also_in": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reached_depth": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "search": {
+     "$ref": "#/$defs/search"
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "root_fen": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "history_uci": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/uci"
+       }
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "absolute_quality",
+    "also_in",
+    "chapter",
+    "complete",
+    "evaluation_basis",
+    "existing_replies",
+    "fen",
+    "history_uci",
+    "missing_candidates",
+    "move_number",
+    "mover",
+    "occurrences",
+    "path",
+    "position_key",
+    "reached_depth",
+    "relative_priority",
+    "root_fen",
+    "search",
+    "strongest"
+   ],
+   "additionalProperties": false
+  },
+  "endpoint": {
+   "type": "object",
+   "properties": {
+    "position_key": {
+     "type": "string"
+    },
+    "fen": {
+     "type": "string"
+    },
+    "chapter": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "occurrences": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/occurrence"
+     }
+    },
+    "move_number": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "to_move": {
+     "$ref": "#/$defs/color"
+    },
+    "eval": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/eval"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "best_move_san": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "pv_san": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "terminal": {
+     "enum": [
+      "checkmate",
+      "stalemate",
+      null
+     ]
+    },
+    "absolute_quality": {
+     "type": "object",
+     "properties": {
+      "disadvantage_cp": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "priority": {
+       "$ref": "#/$defs/priority"
+      }
+     },
+     "required": [
+      "disadvantage_cp",
+      "priority"
+     ],
+     "additionalProperties": false
+    },
+    "evaluation_basis": {
+     "enum": [
+      "multipv",
+      "terminal"
+     ]
+    },
+    "reached_depth": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "search": {
+     "$ref": "#/$defs/search"
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "root_fen": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "history_uci": {
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/uci"
+       }
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "absolute_quality",
+    "best_move_san",
+    "chapter",
+    "complete",
+    "eval",
+    "evaluation_basis",
+    "fen",
+    "history_uci",
+    "move_number",
+    "occurrences",
+    "path",
+    "position_key",
+    "pv_san",
+    "reached_depth",
+    "root_fen",
+    "search",
+    "terminal",
+    "to_move"
+   ],
+   "additionalProperties": false
+  },
+  "chapter_summary": {
+   "type": "object",
+   "properties": {
+    "chapter": {
+     "type": "string"
+    },
+    "positions_unique": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "occurrences": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "positions_complete": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "completeness_pct": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "own_moves": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "own_moves_investigate": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "relative_high": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "relative_urgent": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "absolute_problems": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "absolute_high": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "absolute_urgent": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "mate_findings": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "opponent_positions_with_missing": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "missing_opponent_candidates": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "critical_endpoints": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "fen": {
+        "type": "string"
+       },
+       "eval": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/eval"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "abs_disadvantage_cp": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "abs_priority": {
+        "$ref": "#/$defs/priority"
+       }
+      },
+      "required": [
+       "abs_disadvantage_cp",
+       "abs_priority",
+       "eval",
+       "fen",
+       "path"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "absolute_high",
+    "absolute_problems",
+    "absolute_urgent",
+    "chapter",
+    "completeness_pct",
+    "critical_endpoints",
+    "mate_findings",
+    "missing_opponent_candidates",
+    "occurrences",
+    "opponent_positions_with_missing",
+    "own_moves",
+    "own_moves_investigate",
+    "positions_complete",
+    "positions_unique",
+    "relative_high",
+    "relative_urgent"
+   ],
+   "additionalProperties": false
+  },
+  "reference": {
+   "type": "object",
+   "properties": {
+    "position_key": {
+     "type": "string"
+    },
+    "fen": {
+     "type": "string"
+    },
+    "chapter": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "repertoire_move": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "uci": {
+         "$ref": "#/$defs/uci"
+        },
+        "san": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "san",
+        "uci"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "analysed_at": {
+     "type": "string"
+    },
+    "profile": {
+     "type": "object"
+    },
+    "engine_fingerprint": {
+     "type": "string"
+    },
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/candidate"
+     }
+    },
+    "control_search": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "best_move_eval": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/eval"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "repertoire_move_eval": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/eval"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "loss_cp": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "minimum": 0
+        },
+        "verdict": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/verdict"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "best_move_eval",
+        "loss_cp",
+        "repertoire_move_eval",
+        "verdict"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    },
+    "previous": {
+     "type": "object"
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "role": {
+     "const": "supplementary"
+    },
+    "analysis_mode": {
+     "enum": [
+      "position",
+      "history"
+     ]
+    },
+    "root_fen": {
+     "type": "string"
+    },
+    "history_uci": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/uci"
+     }
+    }
+   },
+   "required": [
+    "analysed_at",
+    "analysis_mode",
+    "candidates",
+    "chapter",
+    "complete",
+    "control_search",
+    "engine_fingerprint",
+    "fen",
+    "history_uci",
+    "path",
+    "position_key",
+    "previous",
+    "profile",
+    "repertoire_move",
+    "role",
+    "root_fen"
+   ],
+   "additionalProperties": false
+  }
+ }
+}
