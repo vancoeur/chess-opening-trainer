@@ -34,6 +34,9 @@ def _ensure_qt_plugin_path() -> None:
 
 
 def main() -> int:
+    if "--selftest" in sys.argv:                 # Selbsttest des gebauten Programms, ohne Fenster
+        from opening_trainer.selftest import main as selftest_main
+        return selftest_main(sys.argv)
     _ensure_qt_plugin_path()
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName("Opening Trainer")
