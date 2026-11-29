@@ -102,9 +102,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 ## Fortlaufender Stand
 **Stand 2026-11-29 (Nachmittag): Entwicklungsauftrag 4 (Analyseexport) umgesetzt, wartet auf Abnahme.**
 - main + GitHub = `35519f3` (Aufträge 1–3 abgenommen, /Applications = dieser Stand, Nummer noch v1.6.3).
-- NUR im Worktree-Zweig (nicht auf main, nicht gepusht): Auftrag 4 `a417da3` … `fbee642` + Bericht-Nachtrag.
+- NUR im Worktree-Zweig (nicht auf main, nicht gepusht): Auftrag 4 `a417da3` … `027d6b3` + Bericht-Nachtrag
+  (Teil 2 = ergänzende Red-Team-Abnahme: JSON-Schema `opening_trainer/data/theory-export-v1.schema.json` +
+  Validator/Konsistenzprüfung `opening_trainer/export_schema.py`, Rollback bei Abbruch, Historie, evaluation_basis,
+  PGN `[%ot_eval]` bei vorhandenem `[%eval]`, OT-Zeilen ersetzen statt verdoppeln).
   Bericht: `docs/Entwicklungsbericht_Auftrag_4.md`; Formate: `docs/EXPORT_FORMAT.md`; Beispielexporte:
-  `docs/beispiel_export_auftrag4/`. Test-Bundle in `dist/` (aus `fbee642`).
+  `docs/beispiel_export_auftrag4/`. Test-Bundle in `dist/` (aus `027d6b3`).
 - **Offen:** Achims Abnahme des Test-Bundles → dann ff-merge auf main, push, /Applications ersetzen. Kein Release.
 - Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
@@ -120,7 +123,7 @@ Neue Bausteine (nicht neu erfinden):
   `theory_export.py` (JSON-Schema 1 = Speicherformat, CSV, Kapitelzusammenfassung, nie überschreiben);
   `theory_pgn.py` (annotierte PGN + Rückimport-Vergleich). `build_app.sh` stempelt Git-Commit in `data/build_info.json`.
 - Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-- Tests: ~707, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+- Tests: ~736, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
 
 Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.

@@ -14,7 +14,7 @@ Stand: 29.11.2026 · Zweig `claude/program-interface-overview-b4216c` (Worktree)
 | `e1eef4a`, `fbee642`, `d6e05ed` | Beispielexporte zur externen Abnahme + dieser Bericht (Teil 1) |
 | `a6d765d` | **Ergänzende Red-Team-Abnahme**: JSON-Schema + Validator, Konsistenz-/Integritätsprüfung, Rollback bei Abbruch in Zusatzsuchen, Matt-Gewinner, Historie, Analysegrundlage, PGN-Annotationen |
 | `6faaacb` | Git-Stand aus dem Quellcode ignoriert alten Build-Stempel; Formatbeschreibung nachgezogen |
-| `__FINAL__` | Beispielexporte neu, Bericht Teil 2 |
+| `027d6b3` | Beispielexporte neu, Bericht Teil 2 (Test-Bundle aus diesem Stand) |
 
 Vorher (Abnahme Auftrag 3, schon auf main): `5400711` Urteil nach Prioritäts-Maßstab, Gegenprobe im Detailtext.
 
@@ -161,8 +161,8 @@ Nicht umgesetzt (wie verlangt): Lichess Masters / andere Datenbanken, automatisc
   `test_theory_export.py` (28), `test_theory_export_real.py` (2, echte Engine), `test_theory_ui_a4.py` (10);
   angepasst `test_theory_ui.py` (neue Spalten), `test_explorer_ui.py` (sprachunabhängig).
 * Offscreen-Bildschirmfotos der Seite (Eigene Züge mit beiden Qualitätsspalten, Kapitelübersicht) geprüft.
-* Test-Bundle: `dist/Opening Trainer.app`, gebaut aus `fbee642` (Git-Stempel im Paket), `codesign --verify` gültig,
-  Starttest mit Wegwerf-Datenordner ohne Fehler. **Nicht** nach `/Applications` kopiert.
+* Test-Bundle (Teil 2): `dist/Opening Trainer.app`, gebaut aus `027d6b3` (Git-Stempel + JSON-Schema im Paket),
+  `codesign --verify` gültig, Starttest mit Wegwerf-Datenordner ohne Fehler. **Nicht** nach `/Applications` kopiert.
 
 ## 12. Beispielexporte zur externen Abnahme
 
