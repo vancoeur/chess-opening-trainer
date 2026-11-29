@@ -429,3 +429,11 @@ def test_popularity_changes_only_between_disjoint_consecutive_periods():
     c5 = next(m for m in c["moves"] if m["san"] == "c5")
     kinds = [(ch["kind"], ch["from"], ch["to"]) for ch in c5["changes"]]
     assert kinds == [("popularity_up", runs[1].run_id, runs[0].run_id)]          # nur früh -> spät
+
+
+def test_proposals_are_described_in_plain_language():
+    p = rc.new_proposal("replace_move", "rep.pgn", 0, "Alapin", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
+    assert rc.describe(p) == "nach 3…Qxd5 4.d4 4…Bg4: 5.Nf3 → 5.Qxg4 (alter Zug wird entfernt)"
+    q = rc.new_proposal("add_opponent_move", "rep.pgn", 0, "Alapin", ["e2e4", "c7c5", "c2c3"],
+                        {"move_uci": "g8f6", "line_uci": ["e4e5"]})
+    assert rc.describe(q).endswith("Gegnerzug ergänzen 2…Nf6 3.e5")

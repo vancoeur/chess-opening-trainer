@@ -517,6 +517,8 @@ class DbPanelMixin:
         form.addRow(t("Lichess-Spieler: Wertungsgruppen", "Lichess players: rating groups"), rat)
         form.addRow(t("Lichess-Spieler: Bedenkzeiten", "Lichess players: speeds"), spd)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+        from qt_app.theory_rev_ui import german_buttons
+        german_buttons(bb)
         form.addRow(bb)
 
         def save():

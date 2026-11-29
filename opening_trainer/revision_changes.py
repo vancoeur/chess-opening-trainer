@@ -36,6 +36,66 @@ KIND_LABELS = {
 PROPOSED, CONFIRMED, REJECTED = "vorgeschlagen", "bestaetigt", "abgelehnt"
 
 
+STATUS_LABELS = {PROPOSED: ("vorgeschlagen", "proposed"), CONFIRMED: ("bestätigt", "confirmed"),
+                 REJECTED: ("abgelehnt", "rejected")}
+
+
+def describe(p: dict, de: bool = True) -> str:
+    """Vorschlag in Klartext mit Zügen in SAN (statt Rohdaten)."""
+    board = chess.Board()
+    path_san = []
+    try:
+        for u in p.get("path_uci", []):
+            mv = chess.Move.from_uci(u)
+            num = f"{board.fullmove_number}." if board.turn == chess.WHITE else f"{board.fullmove_number}…"
+            path_san.append(num + board.san(mv))
+            board.push(mv)
+    except (ValueError, AssertionError):
+        return f"{p.get('kind')} {p.get('params')}"
+
+    def seq(b, ucis):
+        out, bb = [], b.copy()
+        for u in ucis or []:
+            try:
+                mv = chess.Move.from_uci(u)
+                num = f"{bb.fullmove_number}." if bb.turn == chess.WHITE else f"{bb.fullmove_number}…"
+                out.append(num + bb.san(mv))
+                bb.push(mv)
+            except (ValueError, AssertionError):
+                out.append(u)
+        return " ".join(out)
+
+    k, prm = p.get("kind"), p.get("params", {})
+    where = (" ".join(path_san[-3:]) if path_san else ("Startstellung" if de else "start position"))
+    if k == "replace_move":
+        old, new = seq(board, [prm.get("old_uci")]), seq(board, [prm.get("new_uci")])
+        nb = board.copy()
+        try:
+            nb.push(chess.Move.from_uci(prm.get("new_uci")))
+            rest = seq(nb, prm.get("line_uci"))
+        except (ValueError, AssertionError, TypeError):
+            rest = ""
+        keep = prm.get("keep_old")
+        return (f"nach {where}: {old} → {new}" + (f" {rest}" if rest else "")
+                + (" (alter Zug bleibt als Nebenvariante)" if keep else " (alter Zug wird entfernt)")) if de else (
+               f"after {where}: {old} → {new}" + (f" {rest}" if rest else "")
+               + (" (old move kept as sideline)" if keep else " (old move removed)"))
+    if k == "add_opponent_move":
+        return (f"nach {where}: Gegnerzug ergänzen " if de else f"after {where}: add opponent move ") + \
+            seq(board, [prm.get("move_uci")] + list(prm.get("line_uci", [])))
+    if k == "extend_endpoint":
+        return (f"Variantenende {where} fortsetzen: " if de else f"extend end {where}: ") + seq(board, prm.get("line_uci"))
+    if k == "merge_redundant":
+        return (f"redundante Variante ab {where} entfernen" if de else f"remove redundant variation from {where}")
+    if k == "reorder":
+        return (f"nach {where}: Zugfolge {seq(board, prm.get('old_segment_uci'))} → {seq(board, prm.get('new_segment_uci'))}"
+                if de else f"after {where}: move order {seq(board, prm.get('old_segment_uci'))} → "
+                f"{seq(board, prm.get('new_segment_uci'))}")
+    if k == "add_comment":
+        return (f"Kommentar bei {where}: »{prm.get('text', '')}«" if de else f"comment at {where}: “{prm.get('text', '')}”")
+    return f"{k} {prm}"
+
+
 class ChangeError(ValueError):
     pass
 

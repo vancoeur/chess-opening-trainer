@@ -20,6 +20,29 @@ VIEW_REV = "rev"
 _REV_TO_TH = {rv.P_CHECK: 1, rv.P_HIGH: 2, rv.P_URGENT: 3, rv.P_MATE: 4}
 
 
+SOURCE_LABELS = {"repertoire": ("Repertoirezug", "repertoire move"), "engine_best": ("bester Engine-Zug", "engine best"),
+                 "engine_multipv": ("Engine-Kandidat", "engine candidate"),
+                 "master_database": ("Meisterpraxis", "master practice"),
+                 "db_supplemental_root_moves": ("nachgerechnet", "re-evaluated"), "manual": ("manuell", "manual")}
+BASIS_LABELS = {"multipv": ("Engine-Kandidat", "engine candidate"), "root_moves": ("Einzelsuche", "single-move search"),
+                "db_supplemental_root_moves": ("nachgerechnet", "re-evaluated")}
+
+
+def _src(names) -> str:
+    return ", ".join(_lbl(SOURCE_LABELS, n) for n in names) or "—"
+
+
+def german_buttons(bb: QtWidgets.QDialogButtonBox) -> None:
+    """Standardknöpfe in der Sprache der App beschriften (Qt bringt sonst Englisch)."""
+    for std, de, en in ((QtWidgets.QDialogButtonBox.Ok, "OK", "OK"),
+                        (QtWidgets.QDialogButtonBox.Save, "Speichern", "Save"),
+                        (QtWidgets.QDialogButtonBox.Cancel, "Abbrechen", "Cancel"),
+                        (QtWidgets.QDialogButtonBox.RestoreDefaults, "Standardwerte", "Restore defaults")):
+        b = bb.button(std)
+        if b is not None:
+            b.setText(t(de, en))
+
+
 def _lbl(d: dict, key: str) -> str:
     de, en = d.get(key, (key, key))
     return t(de, en)
@@ -173,7 +196,8 @@ class RevisionPanelMixin:
             L.append(t("Analysegrundlage UNVOLLSTÄNDIG — gilt nicht als bestanden.",
                        "Analysis basis INCOMPLETE — does not count as passed."))
         for r in f.rules:
-            L.append(f"  [{r.cls} · {_lbl(rv.PRIORITY_LABELS, r.priority)}] {r.text}")
+            lvl = t("Hinweis", "Note") if r.priority == rv.P_NONE else _lbl(rv.PRIORITY_LABELS, r.priority)
+            L.append(f"  [{r.cls} · {lvl}] {r.text}")
         e = self.rev_state.findings.get(f.id, {})
         L.append(t(f"Status: {_lbl(rv.STATUSES, self.rev_state.status(f.id))}",
                    f"Status: {_lbl(rv.STATUSES, self.rev_state.status(f.id))}"))
@@ -198,11 +222,13 @@ class RevisionPanelMixin:
                 for x in c["results"]:
                     ev = x["eval"]
                     evs = "—" if not ev else (f"#{ev['mate_white']}" if ev["type"] == "mate" else f"{ev['cp_white'] / 100:+.2f}")
-                    L.append(f"    {x['san']}: {evs} (d{x['depth']}) · {', '.join(x.get('sources', [])) or '—'}")
+                    L.append(f"    {x['san']}: {evs} (Tiefe {x['depth']}) · {_src(x.get('sources', []))}")
         for p in self.rev_state.proposals:
             if p.get("finding_id") == key:
-                L.append(t(f"Vorschlag [{p['status']}]: {_lbl(rc.KIND_LABELS, p['kind'])} {json.dumps(p['params'], ensure_ascii=False)}",
-                           f"Proposal [{p['status']}]: {_lbl(rc.KIND_LABELS, p['kind'])} {json.dumps(p['params'], ensure_ascii=False)}"))
+                L.append(t(f"Vorschlag ({_lbl(rc.STATUS_LABELS, p['status'])}): {_lbl(rc.KIND_LABELS, p['kind'])} — "
+                           f"{rc.describe(p, True)}",
+                           f"Proposal ({_lbl(rc.STATUS_LABELS, p['status'])}): {_lbl(rc.KIND_LABELS, p['kind'])} — "
+                           f"{rc.describe(p, False)}"))
         runs = ([self.report.database] if self.report.database is not None else []) + list(self.report.db_runs)
         cr = tdb.compare_runs(runs, key) if len(runs) >= 2 else None
         if cr:
@@ -239,6 +265,7 @@ class RevisionPanelMixin:
             form.addRow(t("Status", "Status"), combo)
             form.addRow(t("Begründung (optional)", "Reason (optional)"), why)
             bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+            german_buttons(bb)
             form.addRow(bb)
             bb.accepted.connect(lambda: (self.edit_rev_status(combo.currentData(), why.text()), dlg.accept()))
             bb.rejected.connect(dlg.reject)
@@ -295,15 +322,19 @@ class RevisionPanelMixin:
             dlg = QtWidgets.QDialog(self)
             dlg.setWindowTitle(t("Kandidaten vergleichen (Referenzbedingungen)", "Compare candidates (reference conditions)"))
             lay = QtWidgets.QVBoxLayout(dlg)
-            lay.addWidget(QtWidgets.QLabel(t(
+            intro = QtWidgets.QLabel(t(
                 "Gemeinsame Suche aller gewählten Züge: Tiefe 30, MultiPV = Anzahl der Kandidaten, 1 Thread, "
                 "Hash 512 MB, Hash geleert, kein Zeitlimit. Kann einige Minuten dauern (abbrechbar).",
                 "Joint search of all selected moves: depth 30, MultiPV = number of candidates, 1 thread, hash 512 MB, "
-                "hash cleared, no time limit. May take several minutes (cancellable).")))
+                "hash cleared, no time limit. May take several minutes (cancellable)."))
+            intro.setWordWrap(True)
+            lay.addWidget(intro)
             lst = QtWidgets.QListWidget()
             for c in cands:
-                prev = "" if c["previous_eval"] is None else f" · bisher {self._ev(c['previous_eval'])} [{c['previous_basis']}]"
-                it = QtWidgets.QListWidgetItem(f"{c['san']}  ({', '.join(c['sources'])}){prev}")
+                prev = "" if c["previous_eval"] is None else t(
+                    f" · bisher {self._ev(c['previous_eval'])} ({_lbl(BASIS_LABELS, c['previous_basis'])})",
+                    f" · so far {self._ev(c['previous_eval'])} ({_lbl(BASIS_LABELS, c['previous_basis'])})")
+                it = QtWidgets.QListWidgetItem(f"{c['san']}  ({_src(c['sources'])}){prev}")
                 it.setData(QtCore.Qt.UserRole, c["uci"])
                 it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
                 it.setCheckState(QtCore.Qt.Checked if {"repertoire", "engine_best"} & set(c["sources"])
@@ -315,6 +346,7 @@ class RevisionPanelMixin:
                                        "more moves (SAN, space separated), e.g. Nf3 d4"))
             lay.addWidget(extra)
             bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+            german_buttons(bb)
             lay.addWidget(bb)
 
             def go():
@@ -459,6 +491,7 @@ class RevisionPanelMixin:
                        (t("Kommentar", "Comment"), text), (t("Begründung", "Reason"), why)):
             form.addRow(lab, w)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
+        german_buttons(bb)
         form.addRow(bb)
 
         def san_seq(b, s):
@@ -520,13 +553,15 @@ class RevisionPanelMixin:
         dlg.resize(820, 520)
         lay = QtWidgets.QVBoxLayout(dlg)
         lst = QtWidgets.QListWidget()
+        lst.setWordWrap(True)
 
         def refill():
             lst.clear()
             for p in self.rev_state.proposals:
+                from qt_app.i18n import language
                 it = QtWidgets.QListWidgetItem(
-                    f"[{p['status']}] {_lbl(rc.KIND_LABELS, p['kind'])} · {p['file']} · {p['chapter']} · "
-                    f"{_san_path(p)} · {json.dumps(p['params'], ensure_ascii=False)}"
+                    f"[{_lbl(rc.STATUS_LABELS, p['status'])}] {_lbl(rc.KIND_LABELS, p['kind'])} · {p['chapter']} · "
+                    f"{rc.describe(p, language() == 'de')}"
                     + (f" — {p['reason']}" if p.get("reason") else ""))
                 it.setData(QtCore.Qt.UserRole, p["id"])
                 lst.addItem(it)

@@ -1077,7 +1077,8 @@ def revision_markdown(doc: dict) -> str:
             L.append(f"  - {x['san']}: {evs} (Tiefe {x['depth']}; Herkunft {', '.join(x.get('sources', [])) or '—'})")
     L += ["", f"## Änderungsvorschläge ({len(r.get('proposals', []))})", ""]
     for p in r.get("proposals", []):
-        L.append(f"- [{p['status']}] {p['kind']} · {p['chapter']} · {' '.join(p['path_uci'])} · {json.dumps(p['params'], ensure_ascii=False)}"
+        from opening_trainer.revision_changes import STATUS_LABELS, describe
+        L.append(f"- [{STATUS_LABELS.get(p['status'], (p['status'],))[0]}] {p['chapter']}: {describe(p)}"
                  + (f" — {p['reason']}" if p.get("reason") else ""))
     L += ["", "## Klassen", ""] + [f"- {c['key']}: {c['label']}" for c in r.get("rules", {}).get("classes", [])]
     L += ["", "_Hinweis: Statistische Erfolgsquoten sind kein Beweis für Zugqualität; Prioritäten ordnen die "

@@ -59,7 +59,7 @@ IMG_W=120*mm
 def img_flowables(path,alt):
     full=os.path.join(BASE,path)
     iw,ih=ImageReader(full).getSize()
-    w=IMG_W; h=w*ih/iw
+    w=min(IMG_W, iw*25.4/150*mm); h=w*ih/iw          # kleine Bilder (Menüs, Dialoge) nicht aufblähen
     img=Image(full,width=w,height=h)
     fr=Table([[img]],colWidths=[w],hAlign="LEFT")
     fr.setStyle(TableStyle([("BOX",(0,0),(-1,-1),0.6,colors.HexColor("#c9c9c2")),

@@ -1,6 +1,6 @@
 # Opening Trainer — Bedienungshandbuch
 
-Persönlicher Schach-Eröffnungstrainer für macOS · Stand v1.4.1 (2026)
+Persönlicher Schach-Eröffnungstrainer für macOS · Stand v1.6.3 mit Theorieanalyse (Ende 2026)
 
 Dieses Handbuch erklärt jede Funktion Schritt für Schritt, in Alltags- und
 Schachsprache. Du brauchst keine Vorkenntnisse außer Schach. Die Screenshots
@@ -47,7 +47,7 @@ vorgesehen ist — und ein **Lernplan** sorgt dafür, dass du Stellungen, die du
 vergisst, öfter wiederholst und sichere seltener.
 
 Dazu kommen Werkzeuge, die ein reiner Karteikasten nicht hat:
-- **Stockfish** prüft, ob deine Varianten objektiv gut sind.
+- **Stockfish** prüft, ob deine Varianten objektiv gut sind — in der **Theorieanalyse** (Kapitel 16) sogar das ganze Repertoire, zusammen mit der **Lichess-Meisterdatenbank**.
 - Deine **echten Partien** werden mit deinem Repertoire verglichen.
 - Ein **Repertoire-Baum** zeigt dein ganzes Repertoire als verzweigte Übersicht — inklusive **Lücken**, die du noch füllen solltest.
 
@@ -76,7 +76,7 @@ und bringt dich überallhin, gruppiert in vier Bereiche:
 - **Üben:** Heute fällig · ⏱ Blitz · Frei durchspielen
 - **Repertoire:** Repertoire-Baum · Alle Eröffnungen · Repertoire-Editor
 - **Auswerten:** Fortschritt · Trefferquote & Fehler · Partien auswerten · Repertoire-Prüfung
-- **Erkunden:** Eröffnungs-Explorer · Gegen Stockfish
+- **Erkunden:** Eröffnungs-Explorer · Gegen Stockfish · **Theorieanalyse** (Kapitel 16)
 
 Die Seite, auf der du gerade bist, ist in der Leiste **farbig markiert**. Ganz oben
 führt **Start** (⌘1) auf die hier gezeigte **Übersicht**: eine große
@@ -308,10 +308,198 @@ sofort umschaltbar).
 
 ---
 
-## 16. Ehrlich: was die App (noch) nicht kann
+## 16. Theorieanalyse — dein Repertoire prüfen lassen
+
+Die Theorieanalyse untersucht dein **ganzes Repertoire** (oder eine Datei, oder einzelne
+Kapitel) systematisch: **Stockfish** bewertet jeden deiner Züge, jede Stellung, in der der
+Gegner am Zug ist, und jedes Variantenende; die **Lichess-Meisterdatenbank** zeigt, was
+Meister in denselben Stellungen gespielt haben. Daraus entstehen **Befunde** mit einer
+**Priorität** und einer **Begründung** — du gehst sie durch und entscheidest selbst.
+
+> **Wichtig:** Die Theorieanalyse **ändert nichts** an deinem Repertoire, an deinen PGN-Dateien oder an deinen Trainingsdaten. Selbst bestätigte Änderungen landen in einer **neuen** PGN-Datei. Sie trifft **keine** Entscheidungen für dich.
+
+Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
+
+![Die Theorieanalyse mit den drei Arbeitsschritten](handbuch/20_theorie_schritte.png)
+
+### 16.1 Vorbereitung
+
+- **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ Freigegeben …"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
+- **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen über **Einstellungen → Lichess-Token …**.
+- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Repertoirefarbe*, *Profil* (Suchtiefe; Standard „Theorieanalyse" = Tiefe 22).
+
+### 16.2 Die drei Arbeitsschritte — farbig
+
+Oben stehen drei Knöpfe in der Reihenfolge, in der du vorgehst. Die Farbe zeigt, wo du stehst:
+
+| Farbe | Bedeutung |
+|---|---|
+| **grün mit Häkchen** | Schritt vollständig erledigt |
+| **blau** | dieser Schritt ist als Nächstes dran |
+| **grau** | noch nicht dran |
+
+Ein Schritt wird nur grün, wenn er **vollständig** gelaufen ist — ein abgebrochener Lauf bleibt blau.
+Unter den Knöpfen steht **„Stand:"** — dort liest du ab, was gerade läuft und ob alles vollständig ist (z. B. „Datenbank (Meister …): vollständig · … 0 fehlgeschlagen").
+
+① **Engine-Analyse starten** — Stockfish rechnet alle Stellungen durch. Für ein großes Repertoire (rund 600 Stellungen) dauert das beim ersten Mal **ein bis zwei Stunden**. Du kannst jederzeit **Abbrechen**; ein neuer Start setzt fort, denn fertige Stellungen liegen im **Zwischenspeicher** — ein zweiter Lauf dauert nur Sekunden.
+
+② **Meisterpraxis abfragen** — fragt für jede Stellung die Lichess-Meisterdatenbank ab. Lichess erlaubt nur **eine Anfrage pro Sekunde**; 600 Stellungen dauern daher etwa **10 Minuten** — danach kommt alles aus dem Zwischenspeicher. In der Zeile „Meisterpraxis für ②" wählst du den Zeitraum:
+
+| Profil | Inhalt |
+|---|---|
+| Historische Meisterpraxis | alle Meisterpartien |
+| Moderne Meisterpraxis | ab 2015 (einstellbar) |
+| Aktuelle Meisterpraxis | die letzten fünf Kalenderjahre (einstellbar) |
+| Praktische Spielbarkeit | Lichess-**Spieler**partien (eigene Quelle, mit Wertungs- und Bedenkzeitfilter) |
+
+und ob der Zwischenspeicher genutzt wird („Cache nutzen" · „veraltete neu laden" · „alles neu laden"). Der Knopf **„alle Datenbankzüge mit Stockfish nachrechnen"** lässt Stockfish zusätzlich die Meisterzüge bewerten, die in Schritt ① nicht dabei waren.
+
+③ **Befunde durchgehen** — öffnet die **Revisionsansicht** (16.4).
+
+### 16.3 Die Ergebnislisten
+
+Mit dem ersten Auswahlfeld über der Tabelle wählst du die Liste:
+
+- **Eigene Züge** — jeder deiner Repertoirezüge mit zwei getrennten Bewertungen: **Zugqualität** (wie viel er gegenüber dem besten Engine-Zug verliert) und **Stellungsqualität** (wie gut oder schlecht deine Farbe danach steht).
+- **Gegnerische Stellungen** — was der Gegner spielen kann und was davon in deinem Repertoire fehlt.
+- **Variantenenden** — wie deine Varianten enden.
+- **Kapitelübersicht** — Kennzahlen je Kapitel.
+- **Datenbank (Meisterpraxis)** — die Meisterdaten je Stellung.
+- **Revision (alle Befunde)** — alles zusammengeführt (16.4).
+
+Ein Klick auf eine Zeile stellt die Stellung **aufs Brett**; rechts darunter stehen alle Einzelheiten. Beispiel aus einem echten Lauf (Alapin, 4…Lg4 5.Sf3):
+
+![Eigene Züge — der Alapin-Fund ganz oben](handbuch/21_theorie_eigene_zuege.png)
+
+![Detailtext zum gewählten Zug](handbuch/21b_detail_eigener_zug.png)
+
+So liest du ihn: Dein Zug **Nf3** (= Sf3) verliert **472 cp** (= 4,72 Bauern) gegenüber **Qxg4** (= Dxg4), weil der Läufer auf g4 ungedeckt ist. Die **Gegenprobe unter gleichen Suchbedingungen** bestätigt es (451 cp), die gründliche **Referenzanalyse** ebenso (454 cp).
+
+> **Notation:** Die Analysetexte verwenden die **englischen Figurenbuchstaben**: N = Springer (S), B = Läufer (L), R = Turm (T), Q = Dame (D), K = König. Bewertungen stehen immer aus **Sicht von Weiß** (+ = Weiß steht besser).
+
+**Meisterpraxis einer Stellung** (Liste „Datenbank", Stellung nach 1.e4 c5 2.c3):
+
+![Meisterpraxis einer Stellung](handbuch/22_theorie_meisterpraxis.png)
+
+![Detailtext Meisterpraxis](handbuch/22b_detail_meisterpraxis.png)
+
+Je Fortsetzung: **Partien · Anteil · Erfolg für die ziehende Seite** (Sieg = 1, Remis = ½) und — falls vorhanden — die Stockfish-Bewertung. „Fehlende gegnerische Fortsetzungen" sind **Untersuchungskandidaten**, keine bestätigten Lücken. „(kleine Stichprobe)" heißt: zu wenige Partien für eine Aussage.
+
+> **Ehrlich:** Eine hohe Erfolgsquote **beweist nicht**, dass ein Zug gut ist (Spielstärke, Auswahl und Zeitraum spielen hinein), und ein seltener Zug ist **nicht automatisch** schlechter. Die Zahlen sind Hinweise für deine Prüfung.
+
+### 16.4 Die Revisionsansicht — Befunde durchgehen
+
+Hier steht **ein Befund je Stellung**, sortiert nach Priorität (oben das Wichtigste).
+
+![Revisionsansicht mit gewähltem Befund](handbuch/23_theorie_revision.png)
+
+**Prioritäten** (Spalte „Priorität"):
+
+| Priorität | Bedeutung |
+|---|---|
+| Taktischer Mattbefund | Matt verpasst oder ins Matt gelaufen |
+| Dringende Revision | dein Zug verliert sehr viel (ab 1 Bauer; ab 3 Bauern zählt er als taktischer Fehler) |
+| Hohe Priorität | deutlicher Verlust oder wichtiger fehlender Gegnerzug |
+| Untersuchen | merklicher Verlust, häufiger fehlender Gegnerzug, widersprüchliche Ergebnisse |
+| Unzureichende Datenbasis | eine Analyse fehlt oder wurde abgebrochen — gilt **nie** als bestanden |
+| Beobachten | z. B. Meisterpraxis und Engine sehen es unterschiedlich |
+| Keine Beanstandung | nichts gefunden (nur bei vollständiger Analyse) |
+
+**Klassen** (Spalte „Klassen", Buchstaben) — eine Stellung kann mehrere haben:
+
+| Klasse | Bedeutung |
+|---|---|
+| A | Taktischer Fehler |
+| B | Dein Zug verliert gegenüber dem besten Zug |
+| C | Die Stellung ist für deine Farbe schlecht |
+| D | Eine relevante gegnerische Fortsetzung fehlt |
+| E | Kritisches Variantenende |
+| F | Engine-Ergebnisse widersprechen sich |
+| G | Meisterpraxis und Engine sehen es unterschiedlich |
+| H | Die Popularität eines Zuges hat sich verändert |
+| I | Wenige oder keine Meisterpartien (nur Hinweis) |
+| J | Analyse unvollständig oder fehlgeschlagen |
+| K | Stellung kommt mehrfach vor (Zugumstellung) |
+
+Rechts unter **„— Revision:"** steht, **warum** der Befund diese Priorität hat — jede Zeile eine Regel mit Klasse und Grund. Darunter Status, Verlauf, Kommentare, Kandidatenvergleiche und Vorschläge:
+
+![Begründung, Verlauf und Kandidatenvergleich](handbuch/23b_detail_revision.png)
+
+**Filter** über der Tabelle: Liste · Kriterium (nur für „Eigene Züge" und „Gegnerische Stellungen") · **Priorität** (z. B. „ab dringend") · **Klasse** (z. B. nur „A") · **Status** (z. B. nur „Offen") · **Textfilter** (z. B. ein Kapitelname).
+
+> **Tipp:** Arbeite **Kapitel für Kapitel**: Textfilter = Kapitelname, Status = „Offen".
+
+**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
+
+### 16.5 Das Menü „Gewählte Stellung …"
+
+Alles, was die markierte Zeile betrifft, steckt in **einem** Menü — über den Knopf **„Gewählte Stellung …"** oder per **Rechtsklick** auf die Zeile:
+
+![Menü „Gewählte Stellung …"](handbuch/24_theorie_menue.png)
+
+| Eintrag | Wozu |
+|---|---|
+| Status setzen … | Bearbeitungsstand mit Begründung (wird mit Datum und Uhrzeit gespeichert) |
+| Kommentar … | eigene theoretische Notiz |
+| Kandidaten vergleichen … | mehrere Züge **in einer gemeinsamen Suche** prüfen (Tiefe 30) |
+| Referenzanalyse | gründliche Nachrechnung nur dieser Stellung |
+| Datenbankzüge mit Stockfish nachrechnen | Meisterzüge dieser Stellung bewerten |
+| Änderung vorschlagen … | Vorschlag für eine neue Repertoirefassung |
+| Variantenende kennzeichnen … | „bewusst abgeschlossen" oder „weiter untersuchen" |
+| Referenzpartien … | Meisterpartien zur Stellung; vollständige Partie als PGN laden |
+| Zeiträume vergleichen … | Popularität eines Zuges über die Jahrzehnte |
+| Datenbank erneut (100 Züge) | längere Liste von Fortsetzungen abfragen |
+
+**Status** (7 Stufen): Offen · In Untersuchung · Nachanalyse erforderlich · Beibehalten · Änderung vorgeschlagen · Änderung bestätigt · Bewusst zurückgestellt.
+
+**Kandidaten vergleichen:** Repertoirezug und bester Engine-Zug sind vorgewählt; weitere Kandidaten (Engine, Meisterpraxis) anhaken oder eigene Züge eintippen (deutsche Schreibweise geht, z. B. „Sf3"). Alle Züge werden in **einer** Suche unter gleichen Bedingungen bewertet (Tiefe 30, 1 Thread, 512 MB, Hash geleert) — das dauert pro Stellung etwa **2–3 Minuten**.
+
+![Kandidaten vergleichen](handbuch/25_theorie_kandidaten.png)
+
+**Zeiträume vergleichen:** Jahresgrenzen eingeben (Vorschlag „2000, 2010, 2020"). Rechts erscheint je Zug die Partienzahl und der Anteil pro Zeitraum, z. B. nach 1.e4 c5 2.c3: 2…Sf6 mit 34 % (bis 1999), 45 %, 50 % und 58 % (ab 2020). Frühere Abfragen bleiben erhalten.
+
+### 16.6 Vom Befund zur neuen Repertoirefassung
+
+So sah der echte Ablauf mit dem Alapin-Fund aus:
+
+1. **Befund** anklicken (Dringende Revision, Klassen A und B) → **Status setzen … → In Untersuchung**.
+2. **Kandidaten vergleichen …** → Ergebnis: Dxg4 +4,63 · Se2 +0,28 · Sf3 ±0,00.
+3. **Änderung vorschlagen …** → Art „Repertoirezug ersetzen", neuer Zug **Dxg4**, Begründung eintragen.
+4. **Vorschläge & neue Fassung …** → Vorschlag anklicken → **Bestätigen** → **Neue Repertoirefassung erzeugen …** → Ordner wählen.
+5. Die neue Datei laden, ① und ② erneut laufen lassen, dann **Bericht → Fassungen vergleichen …** (alter und neuer Bericht): Was ist behoben, was ist offen, ist alles **vollständig untersucht**?
+
+![Änderung vorschlagen](handbuch/26_theorie_vorschlag.png)
+
+![Vorschläge & neue Fassung](handbuch/27_theorie_vorschlaege.png)
+
+Vor dem Erzeugen prüft die App, ob alle Züge legal sind, ob ungewollt Varianten verloren gehen und ob Zugumstellungen in anderen Kapiteln betroffen sind. Ergebnis: eine **neue** Datei „…_revidiert_‹Datum›.pgn" plus eine Datei mit dem **Unterschied** zur alten Fassung. Dein Original bleibt **unverändert**.
+
+Mögliche Vorschlagsarten: Repertoirezug ersetzen (alter Zug wahlweise als Nebenvariante behalten) · gegnerische Fortsetzung ergänzen · Variantenende erweitern · redundante Variante zusammenführen · Zugreihenfolge ändern · theoretischen Kommentar ergänzen.
+
+### 16.7 Bericht & Einstellungen
+
+**Bericht** (Menü oben rechts):
+
+- **Exportieren …** — legt einen **neuen Ordner** an: `bericht.json` (vollständig, maschinenlesbar, mit Schemadatei), CSV-Tabellen für Tabellenprogramme, eine **annotierte PGN-Kopie** (Bewertungen als Kommentare, Original unverändert) und einen lesbaren **`revisionsbericht.md`**. Nichts wird überschrieben.
+- **Bericht speichern / öffnen …** — eine Analyse aufheben und später weiterbearbeiten (auch unvollständige; ältere Berichte lassen sich weiter öffnen).
+- **Fassungen vergleichen …** — siehe 16.6.
+
+**Einstellungen** (Menü oben rechts): Prüfschwellen (ab wie viel Verlust „untersuchen", „hoch", „dringend") · Engine-Profile · Datenbank-Einstellungen (Zeiträume, Häufigkeitsschwelle 5 %, Mindestpartien 20, Alter des Zwischenspeichers) · Lichess-Token.
+
+### 16.8 Ehrlich: Grenzen der Theorieanalyse
+
+- **Stockfish** bewertet objektiv, aber nicht unfehlbar; auch bei Tiefe 22 oder 30 können Bewertungen in komplizierten Stellungen schwanken. Widersprüche zeigt die App an (Klasse F).
+- **Meisterpraxis** ist Statistik, kein Beweis. Turnier und Link zur Originalpartie liefert Lichess nicht; das Turnier steht nur in der vollständigen PGN der Referenzpartie.
+- Die **Prioritäten** beruhen auf einfachen, dokumentierten Schwellen. Sie ordnen die Durchsicht — die schachliche Entscheidung triffst **du**.
+- Gründliche Analysen brauchen **Zeit**: ① für ein großes Repertoire ein bis zwei Stunden (danach Sekunden), ② etwa 10 Minuten, ein Kandidatenvergleich 2–3 Minuten.
+
+---
+
+## 17. Ehrlich: was die App (noch) nicht kann
 
 - Sie erfindet **keine Eröffnungs-Theorie**. Tiefe und Varianten kommen aus **deinen** PGNs oder aus dem, was du im Editor ergänzt. Für mehr Tiefe: variantenreiche PGNs laden oder Äste selbst bauen.
-- **Erklärungen/„Ideen"** zu Zügen sind nur so reichhaltig wie **deine eigenen Notizen** in der PGN. Dafür kann **Stockfish** dir objektiv sagen, ob ein Zug gut war.
+- **Erklärungen/„Ideen"** zu Zügen sind nur so reichhaltig wie **deine eigenen Notizen** in der PGN. Dafür kann **Stockfish** dir objektiv sagen, ob ein Zug gut war, und die **Theorieanalyse** zeigt dir, wo sich ein genauer Blick lohnt — entscheiden musst du selbst.
+- Für die **Meisterpraxis** braucht die App eine Internetverbindung und einen Lichess-Token; alles andere läuft lokal auf deinem Mac.
 - Die App läuft **lokal auf deinem Mac**, ohne Konto und ohne Cloud.
 
 ---

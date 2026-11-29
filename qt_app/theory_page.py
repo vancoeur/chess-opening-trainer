@@ -735,6 +735,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 lay.addRow(f"{label}: {name}", sp)
         btns = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel
                                           | QtWidgets.QDialogButtonBox.RestoreDefaults)
+        from qt_app.theory_rev_ui import german_buttons
+        german_buttons(btns)
         lay.addRow(btns)
 
         def defaults():
