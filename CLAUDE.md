@@ -100,15 +100,14 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29 (Nachmittag): Entwicklungsauftrag 4 (Analyseexport) umgesetzt, wartet auf Abnahme.**
-- main + GitHub = `35519f3` (Aufträge 1–3 abgenommen, /Applications = dieser Stand, Nummer noch v1.6.3).
-- NUR im Worktree-Zweig (nicht auf main, nicht gepusht): Auftrag 4 `a417da3` … `027d6b3` + Bericht-Nachtrag
-  (Teil 2 = ergänzende Red-Team-Abnahme: JSON-Schema `opening_trainer/data/theory-export-v1.schema.json` +
-  Validator/Konsistenzprüfung `opening_trainer/export_schema.py`, Rollback bei Abbruch, Historie, evaluation_basis,
-  PGN `[%ot_eval]` bei vorhandenem `[%eval]`, OT-Zeilen ersetzen statt verdoppeln).
-  Bericht: `docs/Entwicklungsbericht_Auftrag_4.md`; Formate: `docs/EXPORT_FORMAT.md`; Beispielexporte:
-  `docs/beispiel_export_auftrag4/`. Test-Bundle in `dist/` (aus `027d6b3`).
-- **Offen:** Achims Abnahme des Test-Bundles → dann ff-merge auf main, push, /Applications ersetzen. Kein Release.
+**Stand 2026-11-29 (Abend): Entwicklungsaufträge 1–4 ABGENOMMEN und ausgeliefert.**
+- main + GitHub = Auftrag 4 komplett (bis `5ec99a2` + dieser Nachtrag); `/Applications` = Test-Bundle aus `027d6b3`
+  (von Achim in 8 Schritten abgenommen: Prioritäten, Kapitelübersicht, Prüfschwellen, Referenzanalyse, Export,
+  Speichern/Öffnen, Abbruch-Export). Nummer noch v1.6.3 — kein Release, nur auf Achims Wunsch via `tools/release.sh`.
+- Auftrag 4 inkl. ergänzender Red-Team-Abnahme: JSON-Schema `opening_trainer/data/theory-export-v1.schema.json` +
+  Validator/Konsistenzprüfung `opening_trainer/export_schema.py`; Bericht `docs/Entwicklungsbericht_Auftrag_4.md`,
+  Formate `docs/EXPORT_FORMAT.md`, Beispiele `docs/beispiel_export_auftrag4/`.
+- Offenes Risiko: Schema-Gegenprobe mit `jsonschema` (nicht installiert; Test vorbereitet, Installation nur mit Freigabe).
 - Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
 Neue Bausteine (nicht neu erfinden):
