@@ -151,3 +151,21 @@ def test_revision_view_sorted_by_priority_and_button_label(tmp_path, monkeypatch
     first = page.table.item(0, 0).data(QtCore.Qt.UserRole)
     assert _alapin(first)                                     # »Dringende Revision« steht oben
     assert page.rev_props_btn.text().count("&") == 2         # »&&« = sichtbares »&« (kein Tastenkürzel)
+
+
+def test_work_steps_are_colour_coded_in_order(tmp_path, monkeypatch):
+    from opening_trainer import opening_db as odb
+    from tests.test_opening_db import FakeTransport
+    win, page, _e = _win(tmp_path, monkeypatch, text=PGN, name="Weiss.pgn", engine=MultiPVEngine(EVALS))
+    assert page.step_states() == ["next", "later", "later"]                 # noch nichts gemacht
+    assert "#1565c0" in page.start_btn.styleSheet()                         # ① ist dran (blau)
+    page.start()
+    _wait(page)
+    assert page.step_states() == ["done", "next", "later"]
+    assert page.start_btn.text().endswith("✓") and "#1565c0" in page.db_btn.styleSheet()
+    assert "#9e9e9e" in page.rev_go_btn.styleSheet()                         # ③ noch grau
+    win._lichess_token = "lip_test"
+    _query(page, odb.ExplorerClient("lip_test", transport=FakeTransport(), min_interval_s=0, sleep=lambda s: None))
+    assert page.step_states() == ["done", "done", "next"]
+    page.go_to_findings()
+    assert page.step_states() == ["done", "done", "done"] and page.rev_go_btn.text().endswith("✓")

@@ -437,6 +437,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.color.currentIndexChanged.connect(self._update_release)
         self.chapters.itemChanged.connect(lambda _i: self._update_release())
         self.view.currentIndexChanged.connect(self.fill_table)
+        self.view.currentIndexChanged.connect(lambda _i: self._color_steps())
         self.min_prio.currentIndexChanged.connect(self.fill_table)
         self.criterion.currentIndexChanged.connect(self.fill_table)
         self.text_filter.textChanged.connect(self.fill_table)
@@ -543,6 +544,48 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._rev_actions(idle)
         if hasattr(self, "pos_btn"):
             self.pos_btn.setEnabled(idle and getattr(self, "shown_obj", None) is not None and self.report is not None)
+        self._color_steps()
+
+    STEP_STYLE = {
+        "done": ("background:#e3f4e5; color:#1b5e20; border:2px solid #43a047; border-radius:8px; "
+                 "padding:6px 14px; font-weight:bold;"),
+        "next": ("background:#1565c0; color:white; border:2px solid #0d47a1; border-radius:8px; "
+                 "padding:6px 14px; font-weight:bold;"),
+        "later": ("background:#f2f2f2; color:#9e9e9e; border:2px solid #d0d0d0; border-radius:8px; "
+                  "padding:6px 14px;"),
+    }
+
+    def step_states(self) -> list[str]:
+        """Zustand der Arbeitsschritte ①–③: erledigt / nächster Schritt / noch nicht dran."""
+        rep = self.report
+        done1 = rep is not None and rep.state == th.STATE_DONE
+        db = getattr(rep, "database", None) if rep is not None else None
+        done2 = db is not None and db.state == "complete"
+        reviewed = self.view.currentData() == VIEW_REV if hasattr(self, "view") else False
+        done = [done1, done2, done1 and done2 and reviewed]
+        states, nxt = [], False
+        for d in done:
+            if d:
+                states.append("done")
+            elif not nxt:
+                states.append("next")
+                nxt = True
+            else:
+                states.append("later")
+        return states
+
+    def _color_steps(self) -> None:
+        """Farbige Reihenfolge: grün = erledigt (✓), blau = nächster Schritt, grau = noch nicht dran."""
+        if not hasattr(self, "rev_go_btn"):
+            return
+        labels = ((self.start_btn, ("①  Engine-Analyse starten", "①  Start engine analysis")),
+                  (self.db_btn, ("②  Meisterpraxis abfragen", "②  Query master practice")),
+                  (self.rev_go_btn, ("③  Befunde durchgehen", "③  Review findings")))
+        for (btn, (de, en)), state in zip(labels, self.step_states()):
+            btn.setText(t(de, en) + ("  ✓" if state == "done" else ""))
+            btn.setStyleSheet(f"QPushButton {{ {self.STEP_STYLE[state]} }} "
+                              "QPushButton:disabled { opacity: 0.6; }")
+            btn.setProperty("step_state", state)
 
     # ---------- Quellen / Programm ----------
     def settings_path(self):
