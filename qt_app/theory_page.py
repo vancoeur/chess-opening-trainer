@@ -556,6 +556,9 @@ class TheoryPage(QtWidgets.QWidget):
         self.table.clear()
         self.table.setColumnCount(len(heads))
         self.table.setHorizontalHeaderLabels(heads)
+        # linksbündig: bei sehr breiten Spalten (Variantenpfad) stünde die Überschrift
+        # sonst mittig außerhalb des sichtbaren Bereichs
+        self.table.horizontalHeader().setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
         self.table.setRowCount(len(shown))
         for r, (cells, obj, fen) in enumerate(shown):
             for c, (text, key) in enumerate(cells):
@@ -603,6 +606,14 @@ class TheoryPage(QtWidgets.QWidget):
                                   "abweichende Suchbedingungen.",
                                   "Note: repertoire move evaluated in a separate search (root_moves) — "
                                   "different search conditions."))
+                if obj.compare_verdict is not None:
+                    cl = "—" if obj.compare_loss_cp is None else obj.compare_loss_cp
+                    lines.insert(3, t(f"Gegenprobe unter gleichen Suchbedingungen ({obj.best_san} und "
+                                      f"{obj.move_san} in EINER Suche): Verlust {cl} cp · "
+                                      f"Urteil: {verdict_text(obj.compare_verdict)}",
+                                      f"Cross-check under equal search conditions ({obj.best_san} and "
+                                      f"{obj.move_san} in ONE search): loss {cl} cp · "
+                                      f"verdict: {verdict_text(obj.compare_verdict)}"))
         if isinstance(obj, th.OpponentResult) and obj.missing:
             lines.append(t("Fehlende Kandidaten sind Untersuchungskandidaten, keine festgestellten Lücken.",
                            "Missing candidates are things to investigate, not confirmed gaps."))

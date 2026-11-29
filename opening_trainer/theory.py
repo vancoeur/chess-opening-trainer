@@ -18,7 +18,7 @@ festgestellten Lücken. Am Repertoire wird nichts verändert.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import chess
 import chess.engine
@@ -66,6 +66,18 @@ class Thresholds:
         if loss_cp < self.urgent:
             return PRIO_HIGH
         return PRIO_URGENT
+
+    def verdict(self, v: ee.Verdict) -> ee.Verdict:
+        """Urteil für die THEORIEANALYSE nach demselben Maßstab wie die Priorität
+        (reiner Verlust gegenüber dem besten Zug). Das Trainings-/Partien-Urteil
+        (``engine_eval.judge``) lässt Züge durchgehen, nach denen die Stellung noch
+        »gesund« ist — in der Theorieprüfung widerspräche das der Priorität
+        (z. B. »in Ordnung« bei 468 cp Verlust). Matt-Urteile bleiben unverändert."""
+        if v.kind in (ee.MISSED_MATE, ee.INTO_MATE) or v.loss_cp is None:
+            return v
+        kind = (ee.OK if v.loss_cp < self.investigate
+                else ee.INACCURACY if v.loss_cp < self.urgent else ee.BLUNDER)
+        return replace(v, kind=kind)
 
 
 # --- Plan ---------------------------------------------------------------------
@@ -384,7 +396,7 @@ class TheoryRunner:
                 self.cache.put_root_move(self.engine_id, self._depth(), task.key, key, data, complete)
         b_ev = Candidate.from_dict(data[best.uci()]).eval
         r_ev = Candidate.from_dict(data[rep.uci()]).eval
-        return ee.judge(b_ev, r_ev, board.turn)
+        return self.thresholds.verdict(ee.judge(b_ev, r_ev, board.turn))
 
     # -- Hauptschleife --
     def run(self) -> TheoryReport:
@@ -476,6 +488,7 @@ class TheoryRunner:
             complete = complete and c_ok
         verdict = ee.judge(best.eval, cand.eval, board.turn,
                            same_move=(best.move_uci == cand.move_uci)) if best else ee.Verdict(ee.OK, None)
+        verdict = self.thresholds.verdict(verdict)
         mate = verdict.kind in (ee.MISSED_MATE, ee.INTO_MATE)
         prio = self.thresholds.priority(verdict.loss_cp, mate)
         cmp_loss = cmp_kind = None

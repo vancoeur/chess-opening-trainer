@@ -243,3 +243,38 @@ def test_report_is_export_ready():
         assert key in own
     assert own["candidates"][0]["pv"] and "cp" in own["candidates"][0]["eval"] or "mate" in own["candidates"][0]["eval"]
     assert back["opponent"][0]["missing"] is not None and back["endpoints"]
+
+
+# --- Abnahme 29.11.: Urteil und Priorität nach EINEM Maßstab ------------------
+@pytest.mark.parametrize("loss,kind", [(0, "ok"), (29, "ok"), (30, "ungenau"), (99, "ungenau"),
+                                       (100, "patzer"), (468, "patzer")])
+def test_theory_verdict_follows_the_priority_scale(loss, kind):
+    from opening_trainer import engine_eval as ee
+    v = th.Thresholds().verdict(ee.Verdict(ee.OK, loss))
+    assert v.kind == kind and v.loss_cp == loss
+
+
+def test_theory_verdict_keeps_mate_verdicts():
+    from opening_trainer import engine_eval as ee
+    for k in (ee.MISSED_MATE, ee.INTO_MATE):
+        assert th.Thresholds().verdict(ee.Verdict(k, None, 3, None)).kind == k
+    assert th.Thresholds().verdict(ee.Verdict(ee.OK, None)).kind == ee.OK
+
+
+def test_hanging_piece_is_not_called_fine():
+    """Echter Fall aus Achims Lauf: Alapin 4...Lg4 5.Sf3 statt 5.Dxg4 (Figur gewonnen).
+    Nach Sf3 steht Weiß ausgeglichen — das Trainings-Urteil sagte »in Ordnung«,
+    obwohl 468 cp verloren gehen. In der Theorieanalyse muss das ein Fehler sein."""
+    fen_moves = ("e2e4", "c7c5", "c2c3", "d7d5", "e4d5", "d8d5", "d2d4", "c8g4")
+    good = _epd(*fen_moves, "d1g4")
+    played = _epd(*fen_moves, "g1f3")
+    eng = MultiPVEngine({good: (451, None), played: (-17, None)})
+    text = ('[Event "Alapin"]\n\n1. e4 c5 2. c3 d5 3. exd5 Qxd5 4. d4 Bg4 5. Nf3 *\n')
+    plan = th.build_plan(import_pgn_text(text, "white"), chess.WHITE)
+    rep = th.TheoryRunner(plan, eng, DEFAULT_PROFILES["theorie"], "/sf").run()
+    nf3 = next(r for r in rep.own if r.move_san == "Nf3")
+    assert nf3.loss_cp == 468 and nf3.priority == th.PRIO_URGENT
+    assert nf3.verdict == "patzer"
+    for r in rep.own:                                   # nie »in Ordnung« bei hoher Priorität
+        if th.PRIO_RANK[r.priority] >= th.PRIO_RANK[th.PRIO_HIGH] and r.loss_cp is not None:
+            assert r.verdict != "ok"

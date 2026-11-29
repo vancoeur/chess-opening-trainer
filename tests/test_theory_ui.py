@@ -186,3 +186,23 @@ def test_colour_defaults_to_the_side_that_has_a_repertoire(tmp_path, monkeypatch
     page.scope.setCurrentIndex(0)
     page.refresh_selection()
     assert page.color.currentData() == chess.BLACK and len(page.selected_trees()) == 2
+
+
+def test_headers_left_aligned_and_cross_check_shown_in_detail(tmp_path, monkeypatch):
+    """Abnahme 29.11.: Überschrift »Variantenpfad« war mittig außerhalb des Sichtfelds;
+    das Ergebnis der Gegenprobe unter gleichen Suchbedingungen fehlte im Detailtext."""
+    from dataclasses import replace
+    from opening_trainer import engine_eval as ee
+    win, page, _ = _win(tmp_path, monkeypatch)
+    page.start()
+    _wait(page)
+    page.view.setCurrentIndex(0)
+    align = page.table.horizontalHeader().defaultAlignment()
+    assert align & QtCore.Qt.AlignLeft
+    r = page.report.own[0]
+    obj = replace(r, same_search=False, compare_loss_cp=468, compare_verdict=ee.BLUNDER,
+                  best_san="Qxg4", move_san=r.move_san)
+    page.show_result(obj)
+    text = page.detail.text()
+    assert "468" in text and ("Gegenprobe" in text or "Cross-check" in text)
+    assert "in Ordnung" not in text.split("\n")[3] and "fine" not in text.split("\n")[3]
