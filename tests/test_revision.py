@@ -403,3 +403,29 @@ def test_version_2_report_still_opens(tmp_path):
     new = json.loads(tx.dumps(tx.build_export(rep, commit="x")))
     assert new["schema_version"] == 3 and es.check_export(new) == []
     assert src.read_bytes() == raw
+
+
+def test_no_master_games_is_class_I_but_does_not_override_engine_priority():
+    rep = _rep()                                   # simulierte Datenbank kennt die Alapin-Stellung nicht (leer)
+    f = _f(rv.build_findings(rep), lambda f: f.fen.startswith("rn2kbnr/pp2pppp"))
+    assert "I" in f.classes and f.insufficient_data and f.priority == rv.P_URGENT
+    quiet = [g for g in rv.build_findings(rep) if g.classes == ["I"]]
+    assert all(g.priority == rv.P_NONE for g in quiet)          # nur Hinweis, keine künstliche Stufe
+
+
+def test_popularity_changes_only_between_disjoint_consecutive_periods():
+    rep = _rep()
+    key = next(p["position_key"] for p in rep.positions if p["fen"] == _fen("e2e4"))
+    k4 = " ".join(_fen("e2e4").split()[:4])
+    data = {"early": {k4: _resp(500, 300, 200, [("e7e5", "e5", 450, 250, 150), ("c7c5", "c5", 50, 50, 50)])},
+            "late": {k4: _resp(500, 300, 200, [("e7e5", "e5", 150, 100, 100), ("c7c5", "c5", 350, 200, 100)])}}
+    early, late = tdb.period_profiles([2010])
+    runs = [tdb.DbRunner(rep, _client(transport=FakeTransport(data[n])), p, odb.DbSettings(), keys=[key],
+                         sleep=lambda s: None).run() for n, p in (("late", late), ("early", early))]
+    whole = tdb.DbRunner(rep, _client(transport=FakeTransport(data["late"])), MASTERS, odb.DbSettings(), keys=[key],
+                         sleep=lambda s: None).run()
+    c = tdb.compare_runs([whole] + runs, key)
+    assert c["overlapping_periods"]                                               # gesamt überlappt beide
+    c5 = next(m for m in c["moves"] if m["san"] == "c5")
+    kinds = [(ch["kind"], ch["from"], ch["to"]) for ch in c5["changes"]]
+    assert kinds == [("popularity_up", runs[1].run_id, runs[0].run_id)]          # nur früh -> spät

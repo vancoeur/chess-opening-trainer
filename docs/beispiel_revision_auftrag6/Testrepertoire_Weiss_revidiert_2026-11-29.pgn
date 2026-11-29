@@ -1,0 +1,47 @@
+[Event "Italienisch"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[ChapterName "Italienisch - Giuoco Pianissimo"]
+
+{ Testrepertoire fuer die Abnahme von Auftrag 4 } 1. e4 { Koenigsbauer } 1...
+e5 2. Nf3 Nc6 3. Bc4 ( 3. Bb5 { Spanisch als Nebenweg } 3... a6 4. Ba4 ) 3...
+Bc5 $1 ( 3... Nf6 4. Ng5 d5 5. exd5 Na5 ) 4. c3 Nf6 5. d3 *
+
+[Event "Zugumstellung"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[ChapterName "Italienisch ueber Lc4"]
+
+1. e4 e5 2. Bc4 Nc6 3. Nf3 Bc5 4. c3 *
+
+[Event "Alapin"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[ChapterName "Sizilianisch - Alapin"]
+
+1. e4 c5 2. c3 { [%eval 0.12] [%depth 28] vorhandene Lichess-Bewertung } 2...
+d5 3. exd5 Qxd5 4. d4 Nf6 ( 4... Bg4 { Hier steht im Original 5.Sf3 } 5. Qxg4 )
+5. Nf3 e6 *
+
+[Event "Schaefermatt"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "*"]
+[ChapterName "Schaefermatt-Falle"]
+
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 $4 4. Qxf7# *

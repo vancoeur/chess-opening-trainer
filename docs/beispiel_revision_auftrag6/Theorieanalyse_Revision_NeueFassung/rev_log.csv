@@ -1,0 +1,5 @@
+﻿finding_id,type,at,from,to,text
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-29T21:44:59+01:00,offen,in_untersuchung,dringender Befund: Figurenverlust prüfen
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-29T21:47:48+01:00,in_untersuchung,aenderung_vorgeschlagen,Ersetzung 5.Sf3 → 5.Dxg4 vorgeschlagen
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-29T21:47:48+01:00,aenderung_vorgeschlagen,aenderung_bestaetigt,vom Nutzer bestätigt (Beispiel)
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,comment,2026-11-29T21:47:48+01:00,,,Referenzvergleich bestätigt: 5.Dxg4 gewinnt den ungedeckten Läufer; 4…Lg4 kommt in der Meisterpraxis nicht vor (0 Partien).

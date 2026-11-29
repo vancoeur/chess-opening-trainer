@@ -504,6 +504,7 @@ def compare_runs(runs: list, key: str) -> dict | None:
     rows = [(run, r) for run, r in rows if r is not None and r.status in (odb.ST_OK, odb.ST_EMPTY)]
     if len(rows) < 2:
         return None
+    rows.sort(key=lambda x: _span(x[0].profile))          # chronologisch nach Zeitraumbeginn
     mover = chess.Board(rows[0][1].params["fen"]).turn
     sources = {run.source for run, _ in rows}
     periods = [{"run_id": run.run_id, "profile_key": run.profile.get("key"), "source": run.source,
@@ -532,9 +533,17 @@ def compare_runs(runs: list, key: str) -> dict | None:
                         "listed": m is not None, "list_limited": r.truncated})
         san = next((r.move(u).san for _run, r in rows if r.move(u)), u)
         changes = []
-        for i in range(1, len(per)):
-            a, b = per[i - 1], per[i]
-            ra, rb = rows[i - 1][1], rows[i][1]
+        for i in range(len(per)):
+            # Vergleich nur mit dem unmittelbar vorangehenden, GETRENNTEN Zeitraum derselben Quelle;
+            # überlappende Läufe (z. B. »gesamt«) werden nur gekennzeichnet, nie verglichen.
+            s_i = _span(rows[i][0].profile)
+            prev = [j for j in range(len(rows)) if j != i and rows[j][0].source == rows[i][0].source
+                    and _span(rows[j][0].profile)[1] < s_i[0]]
+            if not prev:
+                continue
+            j = max(prev, key=lambda k: _span(rows[k][0].profile)[1])
+            a, b = per[j], per[i]
+            ra, rb = rows[j][1], rows[i][1]
             if a["frequency"] is None or b["frequency"] is None:
                 continue
             if not a["listed"] and b["listed"] and b["games"] >= POP_MIN_GAMES and not ra.truncated:

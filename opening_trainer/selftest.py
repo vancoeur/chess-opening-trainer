@@ -105,6 +105,54 @@ def run_selftest(out_dir) -> dict:
         doc2 = tx.build_export(back, "selftest")
         step("wiederherstellung", back.own == rep.own and back.database.results == rep.database.results
              and check_export(json.loads(tx.dumps(doc2))) == [])
+
+        # Auftrag 6: Revision im gebauten Programm
+        from opening_trainer import revision as rv
+        from opening_trainer import revision_changes as rc
+        from opening_trainer import revision_compare as rcmp
+        state = rv.RevisionState()
+        rep.revision = state
+        fs = rv.build_findings(rep, state)
+        al = next(r for r in rep.own if r.move_san == "Nf3" and "Bg4" in r.path)
+        f = next(x for x in fs if x.id == al.position_key)
+        step("revision_befund", "B" in f.classes and rv.PRIORITY_RANK[f.priority] >= rv.PRIORITY_RANK[rv.P_HIGH],
+             classes="".join(f.classes), priority=f.priority)
+        state.set_status(f.id, "in_untersuchung", "Selbsttest")
+        eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+        try:
+            pos = next(p for p in rep.positions if p["position_key"] == al.position_key)
+            prof_c = replace(rv.reference_profile(), depth=12, hash_mb=32)
+            cmp_ = rv.compare_candidates(eng, th.board_for(pos, al.fen), ["g1f3", "d1g4"], prof_c, str(sf),
+                                         position_key=al.position_key)
+        finally:
+            eng.quit()
+        state.comparisons.append(rv.comparison_to_json(cmp_))
+        step("kandidatenvergleich", cmp_["complete"] and cmp_["multipv"] == 2,
+             results={x["san"]: x["eval"].white.score(mate_score=100000) for x in cmp_["results"]})
+        occ = next(o for o in pos["occurrences"] if o["kind"] == "own")
+        prop = rc.new_proposal("replace_move", src.name, 0, occ["chapter"], occ["history_uci"],
+                               {"old_uci": "g1f3", "new_uci": "d1g4"}, "Selbsttest", f.id)
+        rc.decide(prop, rc.CONFIRMED)
+        state.proposals.append(prop)
+        raw = src.read_bytes()
+        nv = rc.write_revised_version(src, [prop], out, chess.WHITE)
+        step("neue_fassung", nv["ok"] and nv["source_unchanged"] and src.read_bytes() == raw,
+             output=nv.get("output"), removed=[x["san"] for x in nv["removed_lines"]])
+        exp3 = tx.export_folder(rep, out, "selftest", {src.name: src}, name="Export_Revision")
+        doc3 = json.loads(exp3["json"].read_text(encoding="utf-8"))
+        step("export_v3", exp3["validation"] == [] and doc3["schema_version"] == 3
+             and exp3["markdown"].exists(), problems=exp3["validation"][:5])
+        eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+        try:
+            newsrc = Path(nv["output"])
+            plan2 = th.build_plan(import_pgn_text(newsrc.read_text(encoding="utf-8"), "white"), chess.WHITE)
+            rep2 = th.TheoryRunner(plan2, eng, prof_e, str(sf)).run()
+        finally:
+            eng.quit()
+        rep2.database = tdb.DbRunner(rep2, client, prof, odb.DbSettings(), cache=cache2).run()
+        c = rcmp.compare_versions(rep, rep2, state)
+        step("fassungsvergleich", any(x["position_key"] == f.id for x in c["findings_resolved"]) and c["fully_examined"],
+             verdict=c["verdict"])
         res["ok"] = True
     except Exception as exc:  # noqa: BLE001
         res["error"] = f"{type(exc).__name__}: {exc}"

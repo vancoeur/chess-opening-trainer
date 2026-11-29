@@ -1,4 +1,4 @@
-# Theorieanalyse – Exportformate (Auftrag 4, erweitert in Auftrag 5)
+# Theorieanalyse – Exportformate (Auftrag 4, erweitert in Auftrag 5 und 6)
 
 Ein Export legt **immer einen neuen Ordner** an (`Theorieanalyse_<Farbe>_<Datum>_<Uhrzeit>`,
 bei unvollständigen Läufen mit Zusatz `_UNVOLLSTAENDIG`; gibt es den Namen schon:
@@ -7,7 +7,9 @@ bei unvollständigen Läufen mit Zusatz `_UNVOLLSTAENDIG`; gibt es den Namen sch
 | Datei | Zweck |
 |---|---|
 | `bericht.json` | **maßgebliches Austauschformat** (vollständig, versioniert); zugleich Speicherformat („Bericht öffnen …“) |
-| `theory-export-v2.schema.json` | maschinenlesbares JSON-Schema (Draft 2020-12) zum Nachprüfen (aktuelle Version 2) |
+| `theory-export-v3.schema.json` | maschinenlesbares JSON-Schema (Draft 2020-12) zum Nachprüfen (aktuelle Version 3) |
+| `revisionsbericht.md` | menschenlesbarer Revisionsbericht (Befunde, Begründungen, Entscheidungen, Lücken, Vorschläge) |
+| `rev_*.csv`, `db_period_comparison.csv` | Revisionstabellen, siehe Abschnitt 7 |
 | `db_*.csv` | Datenbanktabellen (nur wenn eine Datenbankabfrage zum Bericht gehört), siehe Abschnitt 6 |
 | `own_moves.csv` | eigene Repertoirezüge |
 | `opponent_positions.csv` | gegnerische Stellungen / fehlende Untersuchungskandidaten |
@@ -272,3 +274,85 @@ Regeln:
 * `db_supplemental.csv`: `position_key, fen, move_uci, san, eval_type, eval_cp_white, eval_mate_white, eval_mate_winner, depth, complete, basis, reason, analysed_at, profile_key, engine_fingerprint`
 
 In `db_reference_games.csv` stehen `event` und `page_url` immer als „nicht verfügbar“.
+
+
+## 7. Schema-Version 3 (Auftrag 6): Revision, Datenbankläufe, Statistik
+
+**Versionen und Migration.** Neue Exporte: `schema_version: 3` (`theory-export-v3.schema.json`). Versionen 1 und 2
+werden weiterhin gelesen und gegen ihr eigenes Schema geprüft. Migration 2 → 3: `database_runs = []`,
+`revision` wird aus den (unveränderten) Ergebnissen abgeleitet, ohne Bearbeitungsstand. Alte Dateien bleiben
+byte-gleich; Speichern/Export schreibt neue Dateien.
+
+**Statistik (Abschnitt 2 des Auftrags).** Ergebniswerte je Partie x ∈ {1, ½, 0} aus Sicht der ziehenden Seite.
+Erfolgsquote s = (Siege + ½·Remis)/n · Varianz σ² = (Siege + ¼·Remis)/n − s² · Standardfehler SE = √(σ²/n) ·
+95-%-Intervall s ± 1,96·SE · SE einer Differenz zweier Züge √(σ²₁/n₁ + σ²₂/n₂). Voraussetzungen: unabhängige
+Partien, Normalnäherung (bei < 20 Partien nur grob). Getrennt ausgewiesen: **Unsicherheit** (`uncertainty`
+{se, ci95, variance}), **Stichprobe** (`games`, `small_sample`), **Auswahl/Spielstärke**
+(`selection_bias.rating_differences` ab 50 Punkten Unterschied der Durchschnittswertung). Keine Erfolgsquote wird als
+Beweis für Zugqualität verwendet.
+
+**Abdeckung.** Je Datenbankstellung `coverage` (Anteil der Partien mit zurückgegebener Fortsetzung, 0–1),
+`uncovered_games` (nicht zugeordnete Partien — NICHT als ausgelassene Fortsetzungen gedeutet), `list_limited`.
+
+**`database_runs`** — weitere Läufe in derselben Form wie `database`, zusätzlich `run_id`, `scope` (null = alle
+Stellungen, sonst die gezielt abgefragten), `purpose` (`full` | `requery_limit` | `period_comparison`). Ein neuer
+Volllauf ersetzt `database`; der vorherige wandert unverändert nach `database_runs`.
+
+**`revision`**:
+```text
+rules {tactical_loss_cp, priorities[], classes[], note}
+findings[]   je Stellung genau einer:
+  id (= position_key), fen, to_move, occurrences[], classes [A…K], class_labels[], priority, priority_label,
+  insufficient_data, analysis_complete, reasons[{cls, priority, text, source{kind, chapter, path, move…}}],
+  status, status_label, decisions[{at, from, to, reason}], comments[{at, text}]
+gaps[] / remaining_gaps[] / critical_ends[]
+  kind missing_in_variation | covered_by_transposition | transposition_without_continuation |
+       critical_end | deliberate_end | end_needs_work | open_end | not_examined
+end_marks {"<position_key>|<Kapitel>|<Pfad>": {mark bewusst_abgeschlossen|weiter_untersuchen, at, reason}}
+candidate_comparisons[]  {id, position_key, fen, analysed_at, profile, effective_options, multipv, root_moves[],
+                          rejected_moves[], history, engine_fingerprint, results[{uci, san, eval, depth, seldepth,
+                          pv_san, complete, sources[]}], missing_results[], complete, comparability}
+proposals[] / confirmed_changes[]  {id, kind, file, chapter_index, chapter, path_uci[], params, reason, finding_id,
+                          status vorgeschlagen|bestaetigt|abgelehnt, created_at, decided_at, decision_reason}
+db_period_comparisons[]  {position_key, fen, periods[], overlapping_periods[], mixed_sources, moves[{uci, san,
+                          per_run[{run_id, games, frequency, score_mover, se, average_rating, listed}], changes[]}], note}
+completeness {engine_state, engine_complete, database_present, database_counts, database_complete}
+```
+
+**Befundklassen:** A taktischer Fehler (Matt verpasst/ins Matt, oder Verlust ≥ 300 cp) · B relativer
+Bewertungsverlust · C absolut problematische Stellung · D fehlende relevante gegnerische Fortsetzung · E kritische
+Variantenendstellung · F widersprüchliche Engine-Bewertungen · G Abweichung Meisterpraxis ⇔ Engine · H veränderte
+Popularität · I unzureichende Datenbasis · J unvollständige/fehlgeschlagene Analyse · K Mehrfachstellung/Zugumstellung.
+
+**Prioritäten** (`keine` < `beobachten` < `datenbasis` < `untersuchen` < `hoch` < `dringend` < `matt`): die
+Priorität ist die höchste Stufe der ausgelösten Regeln (jede mit Begründung in `reasons`). Regeln: B/C/E/D aus den
+vorhandenen Prioritäten der Theorieanalyse bzw. Datenbankklassen (häufig → untersuchen, häufig + Engine-kritisch →
+hoch), A → dringend/matt, F → untersuchen, G/H → beobachten, K und I → keine eigene Stufe (Information:
+Zugumstellung bzw. wenige/keine Meisterpartien), J → `datenbasis`. Fehlt eine Analysegrundlage (J: Engine-Analyse
+unvollständig/abgebrochen, Datenbankabfrage fehlgeschlagen/nicht durchgeführt), ist das Ergebnis nie »keine
+Beanstandung«. `insufficient_data` = Klasse I oder J vorhanden. Es gibt keinen verrechneten Gesamtscore. Die
+Exportprüfung rechnet jede Priorität aus ihren Begründungen nach.
+
+**Lücken:** fehlende Gegnerzüge (Engine-Kandidaten ≥ untersuchen, Datenbankklassen häufig/Engine-kritisch/beides)
+werden auf Zugumstellung geprüft: führt der Zug in eine Stellung, in der das Repertoire an anderer Stelle eine
+EIGENE Fortsetzung hat → `covered_by_transposition`; existiert die Stellung nur ohne Fortsetzung →
+`transposition_without_continuation`. Unmarkierte Variantenenden sind `open_end` (keine automatische Lücke).
+
+**Änderungsvorschläge** werden nur bestätigt und nur auf eine KOPIE angewendet (neue Datei
+`<Quelle>_revidiert_<Datum>.pgn` + `.unterschied.md`); alles-oder-nichts; geprüft werden Legalität, Rückimport,
+beabsichtigte vs. unbeabsichtigte Variantenverluste (verlängerte Linien gelten nicht als Verlust), neue
+Zugumstellungen und Auswirkungen auf andere Kapitel.
+
+**Fassungsvergleich** (`revision_compare.compare_versions`): hinzugefügte/entfernte Varianten, geänderte
+Repertoirezüge, behobene/offene Befunde, neue kritische Stellungen, Abdeckung vorher/nachher, Vollständigkeit;
+`fully_examined` nur bei vollständiger Engine- UND Datenbankanalyse ohne J-Befunde.
+
+### CSV-Tabellen der Revision
+
+* `rev_findings.csv`: `id, fen, to_move, chapters, paths, occurrences, classes, class_labels, priority, priority_label, insufficient_data, analysis_complete, status, status_label, reasons, last_decision_at, last_decision_reason, comments`
+* `rev_reasons.csv`: `finding_id, class, priority, text, source_kind, source_chapter, source_path, source_move`
+* `rev_gaps.csv`: `kind, position_key, san, uci, priority, reason, covered_in, chapter, path, mark`
+* `rev_log.csv`: `finding_id, type, at, from, to, text`
+* `rev_proposals.csv`: `id, kind, status, file, chapter, path_uci, params, reason, finding_id, created_at, decided_at, decision_reason`
+* `rev_candidate_comparisons.csv`: `comparison_id, position_key, fen, analysed_at, depth_requested, multipv, threads, hash_mb, clear_hash, complete, move_uci, san, sources, eval_type, eval_cp_white, eval_mate_white, eval_mate_winner, depth, seldepth, pv_san, move_complete`
+* `db_period_comparison.csv`: `position_key, move_uci, san, run_id, profile_key, since, until, games, frequency, score_mover, se, average_rating, listed, changes, overlapping_periods`

@@ -1,0 +1,74 @@
+﻿key,value
+schema,opening-trainer-theory-export
+schema_version,3
+metadata.program.name,Opening Trainer
+metadata.program.version,1.6.3
+metadata.program.git_commit,f70c24bfb8c518af8ce6da2b098f55b3559380a9+dirty
+metadata.analysis_id,3437ec8c662b4537807ed3550d5004f0
+metadata.exported_at,2026-11-29T21:56:13+01:00
+metadata.analysis_started_at,2026-11-29T21:47:54+01:00
+metadata.analysis_finished_at,2026-11-29T21:54:18+01:00
+metadata.pgn_sources,"[{""file"": ""Testrepertoire_Weiss_revidiert_2026-11-29.pgn"", ""path"": ""/Users/achim/Documents/OpeningTrainer/.claude/worktrees/loving-wilson-dec808/docs/beispiel_revision_auftrag6/Testrepertoire_Weiss_revidiert_2026-11-29.pgn"", ""sha256"": ""b8a32b267f8b54345fcad07901df2c6b3e2431b92e6e9b9361e82c90eb1ac90c""}]"
+metadata.repertoire_color,white
+metadata.chapters,"[""Italienisch - Giuoco Pianissimo"", ""Italienisch ueber Lc4"", ""Sizilianisch - Alapin"", ""Schaefermatt-Falle""]"
+metadata.engine.name,Stockfish 18
+metadata.engine.author,the Stockfish developers (see AUTHORS file)
+metadata.engine.version,18
+metadata.engine.path,/Users/achim/Documents/OpeningTrainer/.claude/worktrees/loving-wilson-dec808/assets/engine/stockfish
+metadata.engine.binary_sha256,adede32cc0c12af8f10e1d19ff41371f7347ad1c793271b6350db4865d84c963
+metadata.engine.networks.EvalFile,embedded:nn-c288c895ea92.nnue
+metadata.engine.networks.EvalFileSmall,embedded:nn-37f18f62d772.nnue
+metadata.engine.options.EvalFile,nn-c288c895ea92.nnue
+metadata.engine.options.EvalFileSmall,nn-37f18f62d772.nnue
+metadata.engine.options.Hash,256
+metadata.engine.options.Skill Level,20
+metadata.engine.options.Syzygy50MoveRule,True
+metadata.engine.options.SyzygyPath,<empty>
+metadata.engine.options.SyzygyProbeDepth,1
+metadata.engine.options.SyzygyProbeLimit,7
+metadata.engine.options.Threads,4
+metadata.engine.options.UCI_Chess960,False
+metadata.engine.options.UCI_Elo,1320
+metadata.engine.options.UCI_LimitStrength,False
+metadata.engine.fingerprint,Stockfish 18#f694f76e5a8c1a53
+metadata.nnue.EvalFile,embedded:nn-c288c895ea92.nnue
+metadata.nnue.EvalFileSmall,embedded:nn-37f18f62d772.nnue
+metadata.profile_key,theorie
+metadata.profile.key,theorie
+metadata.profile.depth,22
+metadata.profile.multipv,3
+metadata.profile.threads,4
+metadata.profile.hash_mb,256
+metadata.profile.time_limit_s,
+metadata.profile.clear_hash,False
+metadata.search.depth_requested,22
+metadata.search.multipv_requested,3
+metadata.search.time_limit_s,
+metadata.search.threads,4
+metadata.search.hash_mb,256
+metadata.search.clear_hash,False
+metadata.search.mode,position
+metadata.compare_same_conditions,True
+metadata.thresholds.relative.investigate,30
+metadata.thresholds.relative.high,60
+metadata.thresholds.relative.urgent,100
+metadata.thresholds.absolute.investigate,50
+metadata.thresholds.absolute.high,100
+metadata.thresholds.absolute.urgent,150
+metadata.analysis_mode,position
+metadata.evaluation_basis_legend.multipv,Bewertung aus der MultiPV-Suche der Stellung
+metadata.evaluation_basis_legend.root_moves,"Repertoirezug außerhalb der MultiPV-Kandidaten, gesondert per root_moves bewertet"
+metadata.evaluation_basis_legend.terminal,Endstellung (Matt/Patt) ohne Suche
+metadata.evaluation_basis_legend.control_only,"gemeinsame Kontrollsuche bester Zug + Repertoirezug (root_moves, MultiPV 2); nur Gegenprobe, die Priorität stammt aus evaluation_basis"
+metadata.evaluation_basis_legend.supplementary,Referenzanalyse (nachträglich); ändert keine Priorität des Laufs
+status.state,complete
+status.state_internal,abgeschlossen
+status.is_complete,True
+status.positions_planned,36
+status.positions_complete,36
+status.positions_incomplete,0
+status.positions_unchecked,0
+status.occurrences,47
+status.cache_hits,0
+status.runtime_s,384.7
+status.message,

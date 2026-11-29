@@ -1,0 +1,2 @@
+﻿id,kind,status,file,chapter,path_uci,params,reason,finding_id,created_at,decided_at,decision_reason
+6307c8f62200,replace_move,bestaetigt,Testrepertoire_Weiss.pgn,Sizilianisch - Alapin,e2e4 c7c5 c2c3 d7d5 e4d5 d8d5 d2d4 c8g4,"{""old_uci"": ""g1f3"", ""new_uci"": ""d1g4"", ""line_uci"": [], ""keep_old"": false}",5.Dxg4 gewinnt eine Figur (Referenzvergleich),rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,2026-11-29T21:47:48+01:00,2026-11-29T21:47:48+01:00,Ergebnis der Referenzanalyse eindeutig

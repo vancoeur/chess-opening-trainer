@@ -332,12 +332,13 @@ def revision_problems(doc: dict) -> list[str]:
     for f in r["findings"]:
         normal = max((_RANK[x["priority"]] for x in f["reasons"] if x["priority"] != "datenbasis"), default=0)
         insufficient = any(x["cls"] in ("I", "J") for x in f["reasons"])
-        expect = normal if not (insufficient and normal < _RANK["untersuchen"]) else _RANK["datenbasis"]
+        missing_basis = any(x["cls"] == "J" for x in f["reasons"])
+        expect = normal if not (missing_basis and normal < _RANK["untersuchen"]) else _RANK["datenbasis"]
         if _RANK[f["priority"]] != expect:
             p.append(f"revision: Priorität von {f['id']} nicht aus den Begründungen nachvollziehbar")
         if sorted({x["cls"] for x in f["reasons"]}) != f["classes"]:
             p.append(f"revision: Klassen von {f['id']} passen nicht zu den Begründungen")
-        if f["priority"] == "keine" and (status_of.get(f["id"]) != "complete" or insufficient):
+        if f["priority"] == "keine" and (status_of.get(f["id"]) != "complete" or missing_basis):
             p.append(f"revision: {f['id']} ohne Beanstandung trotz unvollständiger Grundlage")
         if f["insufficient_data"] != insufficient:
             p.append(f"revision: insufficient_data von {f['id']} widersprüchlich")

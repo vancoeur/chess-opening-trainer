@@ -158,7 +158,7 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
                                                     "gegenläufig (statistisch tragfähig)"
                                       + ("; Spielstärkeunterschied — mögliche Verzerrung" if bias else ""), src))
                 if cmp_ and cmp_.get("repertoire") and cmp_["repertoire"]["small_sample"]:
-                    rules.append(Rule("I", P_DATA, f"{r.move_san}: nur {cmp_['repertoire']['games']} Meisterpartien", src))
+                    rules.append(Rule("I", P_NONE, f"{r.move_san}: nur {cmp_['repertoire']['games']} Meisterpartien", src))
         # C/D — Gegnerstellung
         opp = opp_by.get(key)
         if opp is not None:
@@ -205,8 +205,12 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
                                                                      else "nicht durchgeführt"),
                                   {"kind": "database", "status": r.status}))
             elif r.status == odb.ST_OK and r.total < int(db.settings.get("min_games", 20)):
-                rules.append(Rule("I", P_DATA, f"nur {r.total} Meisterpartien in dieser Stellung",
+                rules.append(Rule("I", P_NONE, f"nur {r.total} Meisterpartien in dieser Stellung — "
+                                               "Praxisvergleich wenig aussagekräftig",
                                   {"kind": "database", "games": r.total}))
+            elif r.status == odb.ST_EMPTY:
+                rules.append(Rule("I", P_NONE, "keine Meisterpartien mit dieser Stellung — kein Praxisvergleich möglich",
+                                  {"kind": "database", "games": 0}))
         # K — Zugumstellung / Mehrfachvorkommen
         occ = p["occurrences"]
         if len({(o["chapter"], o["path"]) for o in occ}) > 1:
@@ -216,9 +220,10 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
                               {"kind": "position", "occurrences": len(occ)}))
         classes = sorted({r.cls for r in rules})
         insufficient = any(r.cls in ("I", "J") for r in rules)
+        missing_basis = any(r.cls == "J" for r in rules)
         prio = _max_prio([r for r in rules if r.priority != P_DATA])
-        if insufficient and PRIORITY_RANK[prio] < PRIORITY_RANK[P_CHECK]:
-            prio = P_DATA                          # nie »keine Beanstandung« bei fehlender Grundlage
+        if missing_basis and PRIORITY_RANK[prio] < PRIORITY_RANK[P_CHECK]:
+            prio = P_DATA                          # nie »keine Beanstandung« bei fehlender/abgebrochener Grundlage
         out.append(Finding(key, key, p["fen"], p["to_move"], occ, classes, prio, insufficient, rules,
                            p["status"] == "complete" and not any(r.cls == "J" for r in rules)))
     return out

@@ -1,0 +1,221 @@
+{
+ "old": {
+  "analysis_id": "94ae39ff8b8a42be91e7f714616f9097",
+  "started_at": "2026-11-29T15:39:16+01:00"
+ },
+ "new": {
+  "analysis_id": "3437ec8c662b4537807ed3550d5004f0",
+  "started_at": "2026-11-29T21:47:54+01:00"
+ },
+ "added_variations": [
+  "e4 c5 c3 d5 exd5 Qxd5 d4 Bg4 Qxg4"
+ ],
+ "removed_variations": [
+  "e4 c5 c3 d5 exd5 Qxd5 d4 Bg4 Nf3"
+ ],
+ "changed_repertoire_moves": [
+  {
+   "position_key": "rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1",
+   "fen": "rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - 1 5",
+   "before": [
+    "g1f3"
+   ],
+   "after": [
+    "d1g4"
+   ]
+  }
+ ],
+ "findings_resolved": [
+  {
+   "position_key": "rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1",
+   "classes_before": [
+    "A",
+    "B",
+    "I"
+   ],
+   "priority_before": "dringend",
+   "how": "Priorität jetzt keine",
+   "classes_after": [
+    "I"
+   ]
+  }
+ ],
+ "findings_open": [
+  {
+   "position_key": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - hmc0",
+   "classes_before": [
+    "D",
+    "K"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D",
+    "K"
+   ]
+  },
+  {
+   "position_key": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - hmc0",
+   "classes_before": [
+    "B",
+    "G",
+    "K"
+   ],
+   "priority_before": "hoch",
+   "priority_after": "hoch",
+   "classes_after": [
+    "B",
+    "K"
+   ]
+  },
+  {
+   "position_key": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - hmc1",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "r1bqkb1r/ppp2ppp/2n2n2/3Pp1N1/2B5/8/PPPP1PPP/RNBQK2R b KQkq - hmc0",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - hmc3",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - hmc1",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "rnbqkbnr/pp1ppppp/8/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR b KQkq - hmc0",
+   "classes_before": [
+    "D",
+    "H"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "rnb1kbnr/pp2pppp/8/2pq4/3P4/2P5/PP3PPP/RNBQKBNR b KQkq - hmc0",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "rnb1kb1r/pp2pppp/5n2/2pq4/3P4/2P2N2/PP3PPP/RNBQKB1R b KQkq - hmc2",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  },
+  {
+   "position_key": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - hmc3",
+   "classes_before": [
+    "D"
+   ],
+   "priority_before": "untersuchen",
+   "priority_after": "untersuchen",
+   "classes_after": [
+    "D"
+   ]
+  }
+ ],
+ "new_critical_positions": [],
+ "coverage_before": {
+  "positions": 36,
+  "own_positions": 16,
+  "opponent_positions": 14,
+  "variations": 7,
+  "missing_relevant_opponent_moves": 15,
+  "critical_ends": 0
+ },
+ "coverage_after": {
+  "positions": 36,
+  "own_positions": 16,
+  "opponent_positions": 14,
+  "variations": 7,
+  "missing_relevant_opponent_moves": 15,
+  "critical_ends": 0
+ },
+ "completeness_before": {
+  "engine_state": "abgeschlossen",
+  "engine_complete": true,
+  "positions_incomplete": 0,
+  "positions_unchecked": 0,
+  "database_present": true,
+  "database_complete": true,
+  "database_counts": {
+   "ok": 33,
+   "empty": 2,
+   "failed": 0,
+   "not_queried": 0,
+   "from_cache": 0,
+   "stale": 0,
+   "limited": 0,
+   "planned": 35
+  }
+ },
+ "completeness_after": {
+  "engine_state": "abgeschlossen",
+  "engine_complete": true,
+  "positions_incomplete": 0,
+  "positions_unchecked": 0,
+  "database_present": true,
+  "database_complete": true,
+  "database_counts": {
+   "ok": 32,
+   "empty": 3,
+   "failed": 0,
+   "not_queried": 0,
+   "from_cache": 0,
+   "stale": 0,
+   "limited": 0,
+   "planned": 35
+  }
+ },
+ "fully_examined": true,
+ "examination_reasons": [
+  "alle vorgesehenen Untersuchungen vollständig"
+ ],
+ "open_findings_remaining": 10,
+ "verdict": "vollständig untersucht, aber 10 Befund(e) weiter offen",
+ "note": "»Vollständig untersucht« bedeutet nur: alle vorgesehenen Untersuchungen liefen vollständig. Es ist keine theoretische Garantie."
+}
