@@ -121,7 +121,7 @@ def test_json_has_all_required_metadata_and_roundtrips(tmp_path):
 
 
 def test_json_mate_is_its_own_type():
-    assert tx.eval_json(ee.Evaluation.mate_in(-3)) == {"type": "mate", "mate_white": -3}
+    assert tx.eval_json(ee.Evaluation.mate_in(-3)) == {"type": "mate", "mate_white": -3, "winner": "black"}
     assert tx.eval_json(ee.Evaluation.cp(35)) == {"type": "cp", "cp_white": 35}
     given = tx.eval_json(ee.Evaluation(-chess.engine.MateGiven))
     assert given == {"type": "mate", "mate_white": 0, "winner": "black"}

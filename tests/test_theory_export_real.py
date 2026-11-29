@@ -50,6 +50,7 @@ def test_real_export_all_formats(engine, tmp_path):
     assert mate["eval"]["type"] == "mate"
     chk = res["pgn_checks"][0]
     assert chk["identical"] and chk["source_unchanged"], chk
+    assert res["validation"] == []                                    # Schema + Konsistenz
     assert tx.report_from_export(doc).own[0].fen == rep.own[0].fen
 
 
@@ -62,3 +63,32 @@ def test_real_reference_analysis(engine):
     assert ref.complete and ref.candidates[0].san == "Qxg4"
     assert ref.cmp_loss_cp is not None and ref.cmp_loss_cp > 200 and ref.cmp_verdict == "patzer"
     assert ref.previous["loss_cp"] == nf3.loss_cp and engine.protocol.config["Threads"] == 1
+
+
+def test_real_history_mode_export_and_reference(engine, tmp_path):
+    from opening_trainer import export_schema as es
+    plan = th.build_plan(import_pgn_text(REP, "white"), chess.WHITE, history=True)
+    rep = th.TheoryRunner(plan, engine, PROF, str(SF)).run()
+    row = next(r for r in rep.own if r.move_san == "Nf3" and r.chapter == "Alapin")
+    pos = next(p for p in rep.positions if p["position_key"] == row.position_key)
+    ref = th.reference_analysis(engine, row, replace(DEFAULT_PROFILES["referenz"], depth=12, hash_mb=32),
+                                str(SF), history=True, board=th.board_for(pos, row.fen))
+    assert ref.history and ref.complete and ref.candidates[0].san == "Qxg4"
+    rep.reference.append(ref)
+    doc = tx.build_export(rep, "1.6.3")
+    assert es.check_export(json.loads(tx.dumps(doc))) == []
+    back = tx.report_from_export(json.loads(tx.dumps(doc)))
+    assert back.reference == rep.reference and back.own == rep.own
+
+
+def test_real_cancelled_export_is_consistent(engine, tmp_path):
+    import threading
+    from opening_trainer import export_schema as es
+    plan = th.build_plan(import_pgn_text(REP, "white"), chess.WHITE)
+    flag = {"c": False}
+    threading.Timer(2.0, lambda: flag.update(c=True)).start()
+    rep = th.TheoryRunner(plan, engine, replace(DEFAULT_PROFILES["tiefe"], threads=1, hash_mb=32), str(SF),
+                          should_cancel=lambda: flag["c"]).run()
+    assert rep.state == th.STATE_CANCELLED
+    res = tx.export_folder(rep, tmp_path, "1.6.3")
+    assert res["validation"] == []

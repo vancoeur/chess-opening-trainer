@@ -165,6 +165,7 @@ class Occurrence:
     move_number: int              # Zugnummer in der Stellung
     kind: str                     # KIND_OWN / KIND_OPP / KIND_END
     moves: tuple = ()             # vorgesehene Züge an DIESER Fundstelle (uci)
+    history_uci: tuple = ()       # Zugfolge von der Kapitel-Startstellung bis hierher (uci)
 
 
 @dataclass
@@ -255,7 +256,7 @@ def build_plan(trees, color: chess.Color, history: bool = False) -> TheoryPlan:
             for _c, m in kids:
                 task.repertoire_moves.setdefault(m.uci(), board.san(m))
             task.occurrences.append(Occurrence(tree.name, tree.id, node_id, " ".join(labels),
-                                               board.fullmove_number, kind, mv_ucis))
+                                               board.fullmove_number, kind, mv_ucis, tuple(moves)))
             n_occ += 1
             for child, mv in reversed(kids):               # Hauptlinie zuerst abarbeiten
                 nb = board.copy(stack=history)             # historienbezogen: Verlauf mitführen
@@ -415,17 +416,34 @@ def _score_for(ev: ee.Evaluation | None, color: chess.Color):
     return None if ev is None else ev.for_side(color)
 
 
+def _rollback(report: "TheoryReport", marks: tuple) -> None:
+    del report.own[marks[0]:]
+    del report.opponent[marks[1]:]
+    del report.endpoints[marks[2]:]
+
+
+def history_hash(root_fen: str, history_uci) -> str:
+    """SHA-256 über Startstellung + Zugfolge — dieselbe Grundlage wie der Schlüssel
+    historienbezogener Analysen (``analysis_key`` nutzt die ersten 16 Zeichen)."""
+    import hashlib
+    return hashlib.sha256((root_fen + "|" + " ".join(history_uci)).encode()).hexdigest()
+
+
 def _position_entry(task: PositionTask, st) -> dict:
     """Eine eindeutige Stellung mit ALLEN Variantenfundstellen und ihrem Status."""
     b = task.board()
     analysed = st is not None
+    root_fen = b.root().fen()
     return {"position_key": task.key, "fen": b.fen(), "to_move": _side(b.turn),
+            "root_fen": root_fen, "history_uci": list(task.moves_uci),
+            "history_hash": history_hash(root_fen, task.moves_uci),
             "kinds": sorted(task.kinds),
             "status": ("complete" if st[0] else "incomplete") if analysed else "unchecked",
             "from_cache": bool(st[1]) if analysed else False,
             "reached_depth": st[2] if analysed else None,
             "occurrences": [{"chapter": o.chapter, "path": o.path, "move_number": o.move_number,
-                             "kind": o.kind, "moves": list(o.moves)} for o in task.occurrences]}
+                             "kind": o.kind, "moves": list(o.moves), "history_uci": list(o.history_uci)}
+                            for o in task.occurrences]}
 
 
 class TheoryRunner:
@@ -561,21 +579,30 @@ class TheoryRunner:
                     prog.state = STATE_CANCELLED
                     break
                 prog.current_chapter, prog.current_path = task.chapter, task.path
+                marks = (len(report.own), len(report.opponent), len(report.endpoints))
                 try:
                     pa, cached = self._analysis(task)
                     if self.should_cancel():
                         raise _Cancelled()            # mitten in der Stellung abgebrochen: nicht werten
                     self._collect(task, pa, report)
+                    if self.should_cancel():
+                        raise _Cancelled()            # Abbruch während einer Zusatzsuche: Stellung nicht werten
                 except _Cancelled:
+                    _rollback(report, marks)          # keine halben Ergebnisse einer ungeprüften Stellung
                     prog.state = STATE_CANCELLED
                     break
                 except Exception as exc:  # noqa: BLE001
+                    _rollback(report, marks)
                     if self.should_cancel():       # Abbruch-Folge (z. B. leere Teilantwort)
                         prog.state = STATE_CANCELLED
                         break
                     raise exc
-                status[task.key] = (pa.complete, cached, pa.reached_depth)
-                if pa.complete:
+                # Stellung nur dann »vollständig«, wenn die MultiPV-Suche UND alle Zusatzsuchen
+                # (root_moves für Repertoirezüge/Antworten) die verlangte Tiefe erreicht haben.
+                rows = report.own[marks[0]:] + report.opponent[marks[1]:] + report.endpoints[marks[2]:]
+                task_complete = pa.complete and all(r.complete for r in rows)
+                status[task.key] = (task_complete, cached and task_complete, pa.reached_depth)
+                if task_complete:
                     prog.done += 1
                     prog.from_cache += 1 if cached else 0
                 else:
@@ -750,6 +777,21 @@ class ReferenceResult:
     cmp_verdict: str | None = None
     previous: dict = field(default_factory=dict)
     complete: bool = False
+    history: bool = False                 # mit Zugverlauf (Wiederholungen) gerechnet?
+    root_fen: str = ""
+    history_uci: tuple = ()
+
+
+def board_for(position: dict | None, fen: str) -> chess.Board:
+    """Stellung mit Zugverlauf aus einem Positions-Eintrag (root_fen + history_uci)
+    wiederherstellen; ohne Eintrag nur die FEN."""
+    if position and position.get("root_fen"):
+        b = chess.Board(position["root_fen"])
+        for u in position.get("history_uci", []):
+            b.push_uci(u)
+        if b.fen() == fen:
+            return b
+    return chess.Board(fen)
 
 
 def previous_snapshot(obj) -> dict:
@@ -771,7 +813,7 @@ def previous_snapshot(obj) -> dict:
 
 def reference_analysis(engine, obj, profile, engine_path: str | None = None,
                        history: bool = False, thresholds: Thresholds | None = None,
-                       should_stop=None) -> ReferenceResult:
+                       should_stop=None, board: chess.Board | None = None) -> ReferenceResult:
     """Nachanalyse der Stellung einer Ergebniszeile (``obj``) mit ``profile``
     (in der Regel »Referenz«: 1 Thread, Hash leeren, große Tiefe):
     1. uneingeschränkte Kandidatensuche (MultiPV des Profils),
@@ -784,9 +826,10 @@ def reference_analysis(engine, obj, profile, engine_path: str | None = None,
         engine.configure(profile.engine_options())
     except Exception:  # noqa: BLE001
         pass
-    board = chess.Board(obj.fen)
+    board = board if board is not None else chess.Board(obj.fen)
+    history = bool(history and board.move_stack)
     eid = engine_fingerprint(engine, engine_path, profile.multipv, profile.clear_hash, history)
-    pa = analyse_position(engine, board, profile.limit(), profile.multipv,
+    pa = analyse_position(engine, board, profile.limit(), profile.multipv, history=history,
                           clear_hash_first=profile.clear_hash, should_stop=should_stop)
     complete = pa.complete
     move_uci = getattr(obj, "move_uci", None) if isinstance(obj, OwnMoveResult) else None
@@ -803,8 +846,8 @@ def reference_analysis(engine, obj, profile, engine_path: str | None = None,
             if profile.clear_hash:
                 from opening_trainer.engine_analysis import clear_hash
                 clear_hash(engine)
-            infos = run_search(engine, position_only(board), profile.limit(), multipv=2,
-                               root_moves=[best_mv, rep_mv], should_stop=should_stop)
+            infos = run_search(engine, board.copy() if history else position_only(board), profile.limit(),
+                               multipv=2, root_moves=[best_mv, rep_mv], should_stop=should_stop)
             if isinstance(infos, dict):
                 infos = [infos]
             got = {}
@@ -823,4 +866,5 @@ def reference_analysis(engine, obj, profile, engine_path: str | None = None,
     return ReferenceResult(
         getattr(obj, "position_key", "") or analysis_key(board, False), obj.fen, obj.chapter,
         obj.path, move_uci, move_san, _now_iso(), asdict(profile), eid, pa.candidates,
-        cb, cm, loss, verdict, previous_snapshot(obj), bool(complete and not should_stop()))
+        cb, cm, loss, verdict, previous_snapshot(obj), bool(complete and not should_stop()),
+        history, board.root().fen(), tuple(m.uci() for m in board.move_stack))

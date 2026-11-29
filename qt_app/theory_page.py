@@ -170,9 +170,10 @@ class ReferenceWorker(QtCore.QObject):
     finished = QtCore.Signal(object)     # theory.ReferenceResult
     failed = QtCore.Signal(str)
 
-    def __init__(self, obj, profile, thresholds: th.Thresholds) -> None:
+    def __init__(self, obj, profile, thresholds: th.Thresholds, board=None, history: bool = False) -> None:
         super().__init__()
         self._obj, self._profile, self._thr = obj, profile, thresholds
+        self._board, self._history = board, history
         self._cancel = False
 
     def cancel(self) -> None:
@@ -193,7 +194,8 @@ class ReferenceWorker(QtCore.QObject):
             return
         try:
             res = th.reference_analysis(engine, self._obj, self._profile, str(sf),
-                                        thresholds=self._thr, should_stop=lambda: self._cancel)
+                                        history=self._history, thresholds=self._thr,
+                                        should_stop=lambda: self._cancel, board=self._board)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(f"{type(exc).__name__}: {exc}")
             return
@@ -532,7 +534,13 @@ class TheoryPage(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, t("Export", "Export"), str(exc))
             return None
         lines = [t(f"Neuer Ordner: {res['folder']}", f"New folder: {res['folder']}"),
-                 t("bericht.json (maßgeblich) · 5 CSV-Tabellen", "bericht.json (authoritative) · 5 CSV tables")]
+                 t("bericht.json (maßgeblich) · JSON-Schema · 5 CSV-Tabellen",
+                   "bericht.json (authoritative) · JSON schema · 5 CSV tables")]
+        if res["validation"]:
+            lines.append(t("✗ Schema-/Konsistenzprüfung: ", "✗ Schema/consistency check: ")
+                         + "; ".join(res["validation"][:5]))
+        else:
+            lines.append(t("✓ Schema- und Konsistenzprüfung bestanden", "✓ Schema and consistency check passed"))
         for chk in res["pgn_checks"]:
             ok = chk["identical"] and chk["source_unchanged"]
             lines.append((t("✓ ", "✓ ") if ok else "✗ ") + t(
@@ -561,10 +569,13 @@ class TheoryPage(QtWidgets.QWidget):
                 options=QtWidgets.QFileDialog.DontConfirmOverwrite)
         if not path:
             return None
-        target = tx.save_report(self.report, path, self.program_version())   # überschreibt nie
+        problems: list = []
+        target = tx.save_report(self.report, path, self.program_version(), problems)   # überschreibt nie
         note = "" if str(target) == str(path) else t(
             "\n(Datei gab es schon — unter neuem Namen gespeichert, nichts überschrieben.)",
             "\n(File existed — saved under a new name, nothing overwritten.)")
+        if problems:
+            note += "\n" + t("✗ Schema-/Konsistenzprüfung: ", "✗ Schema/consistency check: ") + "; ".join(problems[:5])
         QtWidgets.QMessageBox.information(self, t("Bericht gespeichert", "Report saved"), f"{target}{note}")
         return target
 
@@ -652,7 +663,10 @@ class TheoryPage(QtWidgets.QWidget):
             return
         profile = self.win.engine_settings.profile("referenz")
         self._thread = QtCore.QThread(self)
-        self._worker = ReferenceWorker(obj, profile, self.thresholds.relative)
+        key = getattr(obj, "position_key", "")
+        pos = next((p for p in self.report.positions if p.get("position_key") == key), None)
+        board = th.board_for(pos, obj.fen)              # historienbezogen: mit Zugverlauf
+        self._worker = ReferenceWorker(obj, profile, self.thresholds.relative, board, self.report.history)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.finished.connect(self._on_ref_finished)

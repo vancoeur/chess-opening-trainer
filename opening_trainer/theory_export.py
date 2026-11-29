@@ -92,10 +92,9 @@ def eval_json(ev: ee.Evaluation | None) -> dict | None:
         return None
     if ev.is_mate:
         m = ev.white.mate()
-        d = {"type": "mate", "mate_white": m}
-        if m == 0:
-            d["winner"] = "white" if ev.white > chess.engine.Cp(0) else "black"
-        return d
+        # Gewinner IMMER angeben (bei mate_white = 0 ist das Vorzeichen nicht lesbar)
+        return {"type": "mate", "mate_white": m,
+                "winner": "white" if ev.white > chess.engine.Cp(0) else "black"}
     return {"type": "cp", "cp_white": ev.white.score()}
 
 
@@ -187,6 +186,33 @@ def _occ_lookup(report) -> dict:
     return {p["position_key"]: p["occurrences"] for p in report.positions}
 
 
+def _history_of(report, key: str, chapter: str, path: str):
+    """(root_fen, history_uci) der Fundstelle (Kapitel + Pfad) einer Stellung."""
+    for p in report.positions:
+        if p["position_key"] == key:
+            for o in p["occurrences"]:
+                if o["chapter"] == chapter and o["path"] == path:
+                    return p.get("root_fen"), o.get("history_uci", p.get("history_uci"))
+            return p.get("root_fen"), p.get("history_uci")
+    return None, None
+
+
+# Analysegrundlage der ENDGÜLTIGEN Bewertung/Priorität einer Zeile
+BASIS_MULTIPV = "multipv"            # Kandidat aus der MultiPV-Suche der Stellung
+BASIS_ROOT_MOVES = "root_moves"      # gesonderte Suche nur für diesen Zug (root_moves)
+BASIS_TERMINAL = "terminal"          # Matt/Patt auf dem Brett, keine Suche
+ROLE_CONTROL = "control_only"        # gemeinsame Kontrollsuche: nur zur Gegenprobe, ändert nichts
+ROLE_REFERENCE = "supplementary"     # Referenzanalyse: ergänzend, ändert keine Priorität
+BASIS_LEGEND = {
+    "multipv": "Bewertung aus der MultiPV-Suche der Stellung",
+    "root_moves": "Repertoirezug außerhalb der MultiPV-Kandidaten, gesondert per root_moves bewertet",
+    "terminal": "Endstellung (Matt/Patt) ohne Suche",
+    "control_only": "gemeinsame Kontrollsuche bester Zug + Repertoirezug (root_moves, MultiPV 2); "
+                    "nur Gegenprobe, die Priorität stammt aus evaluation_basis",
+    "supplementary": "Referenzanalyse (nachträglich); ändert keine Priorität des Laufs",
+}
+
+
 def _search(report, r_same: bool | None = None) -> dict:
     prof = report.profile or {}
     d = {"depth_requested": prof.get("depth"), "multipv_requested": prof.get("multipv"),
@@ -203,8 +229,10 @@ def _own_json(r: th.OwnMoveResult, report, occ) -> dict:
     if r.compare_verdict is not None or r.compare_loss_cp is not None:
         ctrl = {"best_move_eval": eval_json(r.compare_best_eval),
                 "repertoire_move_eval": eval_json(r.compare_move_eval),
-                "loss_cp": r.compare_loss_cp, "verdict": r.compare_verdict,
+                "loss_cp": r.compare_loss_cp, "verdict": r.compare_verdict, "role": ROLE_CONTROL,
                 "conditions": "best move and repertoire move in ONE search (root_moves, MultiPV 2)"}
+    root_fen, hist = _history_of(report, r.position_key, r.chapter, r.path)
+    basis = BASIS_MULTIPV if r.same_search else BASIS_ROOT_MOVES
     return {
         "position_key": r.position_key, "fen": r.fen, "chapter": r.chapter, "path": r.path,
         "occurrences": occ.get(r.position_key, []), "move_number": r.move_number,
@@ -215,17 +243,23 @@ def _own_json(r: th.OwnMoveResult, report, occ) -> dict:
         "relative_quality": {"loss_cp": r.loss_cp, "verdict": r.verdict, "priority": r.priority},
         "absolute_quality": {"eval_after_move": eval_json(r.move_eval),
                              "disadvantage_cp": r.abs_disadvantage_cp, "priority": r.abs_priority},
+        "evaluation_basis": basis,
         "reached_depth": r.reached_depth, "search": _search(report, r.same_search),
         "control_search": ctrl, "complete": r.complete,
+        "root_fen": root_fen, "history_uci": hist,
     }
 
 
 def _opp_json(r: th.OpponentResult, report, occ) -> dict:
+    multipv_sans = {c.san for c in r.strongest}
+    root_fen, hist = _history_of(report, r.position_key, r.chapter, r.path)
     return {
         "position_key": r.position_key, "fen": r.fen, "chapter": r.chapter, "path": r.path,
         "occurrences": occ.get(r.position_key, []), "move_number": r.move_number, "mover": r.mover,
         "strongest": [_cand_json(c) for c in r.strongest],
-        "existing_replies": [{"san": s, "eval": eval_json(e)} for s, e in r.existing],
+        "existing_replies": [{"san": s, "eval": eval_json(e),
+                              "evaluation_basis": BASIS_MULTIPV if s in multipv_sans else BASIS_ROOT_MOVES}
+                             for s, e in r.existing],
         "missing_candidates": [{"move_uci": m.move_uci, "move_san": m.san, "eval": eval_json(m.eval),
                                 "pv_san": list(m.pv_san), "diff_cp_for_opponent": m.diff_cp,
                                 "forces_mate": m.mate_flag, "priority": m.priority,
@@ -234,18 +268,24 @@ def _opp_json(r: th.OpponentResult, report, occ) -> dict:
         "relative_priority": r.priority,
         "absolute_quality": {"eval_best_play": eval_json(r.abs_eval),
                              "disadvantage_cp": r.abs_disadvantage_cp, "priority": r.abs_priority},
+        "evaluation_basis": BASIS_MULTIPV if r.strongest else BASIS_TERMINAL,
+        "also_in": list(r.also_in),
         "reached_depth": r.reached_depth, "search": _search(report), "complete": r.complete,
+        "root_fen": root_fen, "history_uci": hist,
     }
 
 
 def _end_json(e: th.EndpointResult, report, occ) -> dict:
+    root_fen, hist = _history_of(report, e.position_key, e.chapter, e.path)
     return {
         "position_key": e.position_key, "fen": e.fen, "chapter": e.chapter, "path": e.path,
         "occurrences": occ.get(e.position_key, []), "move_number": e.move_number, "to_move": e.mover,
         "eval": eval_json(e.eval), "best_move_san": e.best_san, "pv_san": list(e.pv_san),
         "terminal": e.terminal,
         "absolute_quality": {"disadvantage_cp": e.abs_disadvantage_cp, "priority": e.abs_priority},
+        "evaluation_basis": BASIS_TERMINAL if e.terminal else BASIS_MULTIPV,
         "reached_depth": e.reached_depth, "search": _search(report), "complete": e.complete,
+        "root_fen": root_fen, "history_uci": hist,
     }
 
 
@@ -272,6 +312,7 @@ def build_export(report: th.TheoryReport, program_version: str = "", commit: str
         "compare_same_conditions": report.compare_same_conditions,
         "thresholds": report.thresholds,
         "analysis_mode": "history" if report.history else "position",
+        "evaluation_basis_legend": BASIS_LEGEND,
     }
     status = {
         "state": STATE_LABELS.get(report.state, report.state), "state_internal": report.state,
@@ -346,7 +387,7 @@ def report_from_export(doc: dict) -> th.TheoryReport:
                                   tuple(x["pv_san"]), x["diff_cp_for_opponent"], x["forces_mate"],
                                   x["priority"]) for x in r["missing_candidates"]),
             r["reached_depth"], r["complete"], r["relative_priority"],
-            tuple(f"{o['chapter']} · {o['path']}" for o in r["occurrences"][1:]),
+            tuple(r["also_in"]),
             r["position_key"], r["mover"], eval_from_json(r["absolute_quality"]["eval_best_play"]),
             r["absolute_quality"]["disadvantage_cp"], r["absolute_quality"]["priority"]))
     for e in doc.get("endpoints", []):
@@ -378,7 +419,9 @@ def reference_json(x) -> dict:
                             "repertoire_move_eval": eval_json(x.cmp_move_eval),
                             "loss_cp": x.cmp_loss_cp, "verdict": x.cmp_verdict}
                            if x.cmp_verdict is not None or x.cmp_loss_cp is not None else None),
-        "previous": x.previous, "complete": x.complete,
+        "previous": x.previous, "complete": x.complete, "role": ROLE_REFERENCE,
+        "analysis_mode": "history" if x.history else "position",
+        "root_fen": x.root_fen, "history_uci": list(x.history_uci),
     }
 
 
@@ -390,17 +433,24 @@ def reference_from_json(d) -> th.ReferenceResult:
         d["analysed_at"], dict(d["profile"]), d["engine_fingerprint"],
         tuple(_cand_from(x) for x in d["candidates"]), eval_from_json(c.get("best_move_eval")),
         eval_from_json(c.get("repertoire_move_eval")), c.get("loss_cp"), c.get("verdict"),
-        d.get("previous") or {}, d["complete"])
+        d.get("previous") or {}, d["complete"], d.get("analysis_mode") == "history",
+        d.get("root_fen", ""), tuple(d.get("history_uci", [])))
 
 
 # --- CSV ----------------------------------------------------------------------------
+EV_SUFFIXES = ("type", "cp_white", "mate_white", "mate_winner")
+
+
 def _ev_cols(prefix: str, ev: dict | None) -> dict:
-    """Bewertung in drei eindeutige Spalten: Typ, Centibauern (Weiß), Matt (Weiß)."""
+    """Bewertung in vier eindeutige Spalten: Typ, Centibauern (Weiß), Matt (Weiß),
+    Gewinner bei Matt (white/black — eindeutig auch bei mate_white = 0)."""
     if ev is None:
-        return {f"{prefix}_type": "", f"{prefix}_cp_white": "", f"{prefix}_mate_white": ""}
+        return {f"{prefix}_{k}": "" for k in EV_SUFFIXES}
     if ev["type"] == "mate":
-        return {f"{prefix}_type": "mate", f"{prefix}_cp_white": "", f"{prefix}_mate_white": ev["mate_white"]}
-    return {f"{prefix}_type": "cp", f"{prefix}_cp_white": ev["cp_white"], f"{prefix}_mate_white": ""}
+        return {f"{prefix}_type": "mate", f"{prefix}_cp_white": "", f"{prefix}_mate_white": ev["mate_white"],
+                f"{prefix}_mate_winner": ev["winner"]}
+    return {f"{prefix}_type": "cp", f"{prefix}_cp_white": ev["cp_white"], f"{prefix}_mate_white": "",
+            f"{prefix}_mate_winner": ""}
 
 
 def _b(v) -> str:
@@ -413,20 +463,22 @@ def _none(v):
 
 OWN_COLUMNS = (["chapter", "path", "move_number", "mover", "position_key", "fen", "occurrences",
                 "repertoire_move_san", "repertoire_move_uci", "best_move_san", "best_move_uci"]
-               + [f"best_eval_{k}" for k in ("type", "cp_white", "mate_white")]
-               + [f"move_eval_{k}" for k in ("type", "cp_white", "mate_white")]
+               + [f"best_eval_{k}" for k in EV_SUFFIXES]
+               + [f"move_eval_{k}" for k in EV_SUFFIXES]
                + ["relative_loss_cp", "relative_verdict", "relative_priority",
                   "absolute_disadvantage_cp", "absolute_priority", "reached_depth",
-                  "same_search", "control_loss_cp", "control_verdict", "best_pv_san", "complete"])
+                  "evaluation_basis", "same_search", "control_loss_cp", "control_verdict", "best_pv_san",
+                  "complete", "history_uci"])
 OPP_COLUMNS = (["chapter", "path", "move_number", "mover", "position_key", "fen", "occurrences",
                 "existing_replies", "missing_candidates", "missing_count", "relative_priority",
                 "strongest_san"]
-               + [f"best_play_eval_{k}" for k in ("type", "cp_white", "mate_white")]
-               + ["absolute_disadvantage_cp", "absolute_priority", "reached_depth", "complete"])
+               + [f"best_play_eval_{k}" for k in EV_SUFFIXES]
+               + ["absolute_disadvantage_cp", "absolute_priority", "evaluation_basis", "reached_depth",
+                  "complete", "history_uci"])
 END_COLUMNS = (["chapter", "path", "move_number", "to_move", "position_key", "fen", "occurrences"]
-               + [f"eval_{k}" for k in ("type", "cp_white", "mate_white")]
+               + [f"eval_{k}" for k in EV_SUFFIXES]
                + ["terminal", "best_move_san", "pv_san", "absolute_disadvantage_cp",
-                  "absolute_priority", "reached_depth", "complete"])
+                  "absolute_priority", "evaluation_basis", "reached_depth", "complete", "history_uci"])
 SUMMARY_COLUMNS = ["chapter", "positions_unique", "occurrences", "positions_complete",
                    "completeness_pct", "own_moves", "own_moves_investigate", "relative_high",
                    "relative_urgent", "absolute_problems", "absolute_high", "absolute_urgent",
@@ -460,10 +512,11 @@ def csv_rows(doc: dict) -> dict[str, tuple[list, list[dict]]]:
             "relative_priority": r["relative_quality"]["priority"],
             "absolute_disadvantage_cp": _none(r["absolute_quality"]["disadvantage_cp"]),
             "absolute_priority": r["absolute_quality"]["priority"],
-            "reached_depth": _none(r["reached_depth"]),
+            "reached_depth": _none(r["reached_depth"]), "evaluation_basis": r["evaluation_basis"],
             "same_search": _b(r["search"].get("repertoire_move_in_same_search")),
             "control_loss_cp": _none(ctrl.get("loss_cp")), "control_verdict": _none(ctrl.get("verdict")),
-            "best_pv_san": " ".join(best["pv_san"]) if best else "", "complete": _b(r["complete"])})
+            "best_pv_san": " ".join(best["pv_san"]) if best else "", "complete": _b(r["complete"]),
+            "history_uci": " ".join(r["history_uci"] or [])})
     opp = []
     for r in doc["opponent_positions"]:
         opp.append({
@@ -477,8 +530,9 @@ def csv_rows(doc: dict) -> dict[str, tuple[list, list[dict]]]:
             "strongest_san": r["strongest"][0]["move_san"] if r["strongest"] else "",
             **_ev_cols("best_play_eval", r["absolute_quality"]["eval_best_play"]),
             "absolute_disadvantage_cp": _none(r["absolute_quality"]["disadvantage_cp"]),
-            "absolute_priority": r["absolute_quality"]["priority"],
-            "reached_depth": _none(r["reached_depth"]), "complete": _b(r["complete"])})
+            "absolute_priority": r["absolute_quality"]["priority"], "evaluation_basis": r["evaluation_basis"],
+            "reached_depth": _none(r["reached_depth"]), "complete": _b(r["complete"]),
+            "history_uci": " ".join(r["history_uci"] or [])})
     end = []
     for e in doc["endpoints"]:
         end.append({
@@ -488,8 +542,9 @@ def csv_rows(doc: dict) -> dict[str, tuple[list, list[dict]]]:
             "terminal": _none(e["terminal"]), "best_move_san": _none(e["best_move_san"]),
             "pv_san": " ".join(e["pv_san"]),
             "absolute_disadvantage_cp": _none(e["absolute_quality"]["disadvantage_cp"]),
-            "absolute_priority": e["absolute_quality"]["priority"],
-            "reached_depth": _none(e["reached_depth"]), "complete": _b(e["complete"])})
+            "absolute_priority": e["absolute_quality"]["priority"], "evaluation_basis": e["evaluation_basis"],
+            "reached_depth": _none(e["reached_depth"]), "complete": _b(e["complete"]),
+            "history_uci": " ".join(e["history_uci"] or [])})
     summ = []
     for c in doc["chapter_summary"]:
         row = {k: c[k] for k in SUMMARY_COLUMNS if k != "critical_endpoints"}
@@ -557,12 +612,19 @@ def default_name(report: th.TheoryReport) -> str:
     return f"Theorieanalyse_{color}_{stamp}{flag}"
 
 
-def save_report(report: th.TheoryReport, path, program_version: str = "") -> Path:
+def save_report(report: th.TheoryReport, path, program_version: str = "",
+                problems: list | None = None) -> Path:
     """Bericht (vollständig ODER unvollständig) als JSON speichern; vorhandene Datei
-    wird NIE überschrieben (dann eindeutiger Name)."""
+    wird NIE überschrieben (dann eindeutiger Name). ``problems`` erhält das Ergebnis
+    der Schema- und Konsistenzprüfung (leer = in Ordnung)."""
     from opening_trainer.atomic_io import atomic_write_text
+    from opening_trainer.export_schema import check_export
+    doc = build_export(report, program_version)
+    text = dumps(doc)
+    if problems is not None:
+        problems.extend(check_export(json.loads(text)))
     target = unique_path(path)
-    atomic_write_text(target, dumps(build_export(report, program_version)))
+    atomic_write_text(target, text)
     return target
 
 
@@ -570,12 +632,17 @@ def export_folder(report: th.TheoryReport, parent, program_version: str = "",
                   source_paths: dict | None = None, name: str | None = None) -> dict:
     """Legt einen NEUEN Ordner an mit ``bericht.json``, CSV-Tabellen und – falls die
     Quelldateien vorliegen – annotierten PGN-Kopien. Rückgabe: Übersicht der Dateien."""
+    import shutil
+    from opening_trainer.export_schema import SCHEMA_FILE, check_export, schema_path
     folder = unique_path(Path(parent) / (name or default_name(report)))
     folder.mkdir(parents=True)
     doc = build_export(report, program_version)
-    (folder / "bericht.json").write_text(dumps(doc), encoding="utf-8")
-    files = {"json": folder / "bericht.json", "csv": write_csv_tables(doc, folder), "pgn": [],
-             "pgn_checks": []}
+    text = dumps(doc)
+    (folder / "bericht.json").write_text(text, encoding="utf-8")
+    shutil.copyfile(schema_path(), folder / SCHEMA_FILE)            # Schema zum Nachprüfen beilegen
+    files = {"json": folder / "bericht.json", "schema": folder / SCHEMA_FILE,
+             "validation": check_export(json.loads((folder / "bericht.json").read_text(encoding="utf-8"))),
+             "csv": write_csv_tables(doc, folder), "pgn": [], "pgn_checks": []}
     if source_paths:
         from opening_trainer.theory_pgn import annotate_pgn_file
         for fname, src in sorted(source_paths.items()):
