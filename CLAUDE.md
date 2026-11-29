@@ -100,18 +100,30 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29 (nachts): Aufträge 5 + 6 umgesetzt, warten auf Abnahme/Freigabe.**
-- main + GitHub = `58a39bd` (Aufträge 1–4); `/Applications` = Bundle aus `027d6b3`. Lokale Tags (ungepusht):
-  `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
-- NUR im Worktree-Zweig (ungepusht): Auftrag 5 (`2c149eb`…`55a42e8`) + Auftrag 6 (`139dfec`…`367a77c` + Bericht).
-  Test-Bundle `dist/` aus `246f744` (danach: Seite neu geordnet in Schritte ①②③ farbig + Menüs, Handbuch Kap. 16). Berichte `docs/Entwicklungsbericht_Auftrag_5.md`, `…_6.md`; Beispiele
-  `docs/beispiel_export_auftrag5/`, `docs/beispiel_revision_auftrag6/`.
-- Selbsttest des gebauten Programms: `"dist/Opening Trainer.app/Contents/MacOS/Opening Trainer" --selftest /tmp/x`
-  (Netz, Meister-DB, PGN, Cache, Export, Revision; schreibt nur nach /tmp/x).
-- **Offen:** Achims Handabnahme der Oberfläche (Datenbank + Revision) → Freigabe → ff-merge main, push inkl. Tags,
-  /Applications. jsonschema per pip --user installiert (nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1`.
-- Achims Wunsch-Grenzen (Auftrag 6): keine automatischen Repertoireentscheidungen; Vorschläge nur bestätigt, nur als
-  neue Datei; Original-PGN/Benutzerdaten nie verändern.
+**Stand 2026-11-29 (Sitzungsende) — Fortsetzung am nächsten Tag hier ansetzen:**
+- main + GitHub = `58a39bd` (Aufträge 1–4 abgenommen; `/Applications` = Bundle aus `027d6b3`, Nummer v1.6.3).
+- NUR im Worktree-Zweig `claude/program-interface-overview-b4216c` (ungepusht, sauber committet bis `1f8389a`):
+  Auftrag 5 (Meister-DB) + Auftrag 6 (Revision, Schema v3) + Abnahme-Änderungen (Fenstergröße, Seite neu geordnet:
+  Schritte ①②③ farbig grün/blau/grau, Menüs „Bericht“/„Einstellungen“, Menü „Gewählte Stellung …“, Klartexte)
+  + Handbuch Kap. 16 „Theorieanalyse“ (md+pdf) + `docs/Zusammenfassung_Auftrag_6.md`.
+- Lokale Tags (ungepusht): `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
+- Test-Bundle `dist/` aus `246f744` (Selbsttest 14/14). Start:
+  `OPENING_TRAINER_DATA_DIR=/tmp/ot-test "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
+  **Testdaten gesichert** (wegen /tmp-Löschung beim Neustart): `~/Documents/OpeningTrainer-Testdaten/ot-test`
+  (Weiß-Repertoire, 624 Engine-Analysen ≈ 2 h Rechenzeit, Meisterdaten-Cache). Falls /tmp/ot-test fehlt:
+  `cp -R ~/Documents/OpeningTrainer-Testdaten/ot-test /tmp/ot-test`.
+- **Nächste Schritte (Reihenfolge):**
+  1. Achims Handabnahme im Test-Bundle fortsetzen (Testanleitung: ① ② ③, „Gewählte Stellung …“ → Status,
+     Kommentar, Kandidaten vergleichen, Änderung vorschlagen; „Vorschläge & neue Fassung“; Referenzpartien;
+     Zeiträume; Export). Ganzes Weiß-Repertoire ist bereits durch ① ② (alles grün).
+  2. **Prüfpunkt offen:** viele „Dringende Revision“ der Klasse C (Stellung schlecht) bei Französisch-/Caro-Kann-
+     Vorstoß (Weiß) wirken unplausibel → Achim schickt Bildschirmfoto des Detailtexts einer BCI-Zeile; Ursache klären
+     (PGN-Fehler? Sichtweise? Schwelle?), bevor er dort Zeit investiert.
+  3. Optional angeboten: Kriterium-Feld in der Revisionsansicht ausblenden; Notation in Analysetexten auf S/L/T/D.
+  4. Nach Achims ausdrücklicher Freigabe: ff-merge nach main (Haupt-Checkout), `git push` inkl. beider Tags,
+     /Applications ersetzen (vorher prüfen, dass keine Produktions-App läuft). Release nur auf Wunsch.
+- jsonschema per pip --user installiert (nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1` (Token aus QSettings).
+- Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
 Neue Bausteine (nicht neu erfinden):
 - `opening_trainer/pgn_errors.py` PGN-Fehlerprotokoll + eigener Leser (umgeht Fehler-Erholung von
