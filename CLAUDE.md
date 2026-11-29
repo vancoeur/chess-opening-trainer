@@ -100,19 +100,13 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29, Entwicklungsaufträge 1–3 (Engine/PGN/Theorie) ABGENOMMEN:**
-- Auftrag 3 (Theorieanalyse, Seite 14) von Achim am 29.11. abgenommen: Volllauf Weiß-Repertoire
-  624 Stellungen ✓ (Profil Theorie, 1:58 h), zweiter Lauf komplett aus dem Cache, Sofort-Abbruch < 1 s.
-- Abnahme-Fix `5400711`: Urteil in der Theorieanalyse nach demselben Verlust-Maßstab wie die Priorität
-  (`Thresholds.verdict`; <30 ok, <100 ungenau, sonst Fehler) — vorher Trainings-Urteil »in Ordnung« bei
-  468 cp; Gegenprobe (gleiche Suche) im Detailtext; Tabellenköpfe linksbündig.
-- Alles auf `main` + GitHub; `/Applications` = dieser Stand. Kein Release, keine neue Versionsnummer
-  (Nummer noch v1.6.3) — Release nur auf Achims Wunsch via `tools/release.sh`.
-- Echter Fund aus dem Lauf: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
-- Berichte: `docs/QS_Auftrag_1_PGN_Engine.md`, `docs/Entwicklungsbericht_Auftrag_2.md`,
-  `docs/Entwicklungsbericht_Auftrag_3.md`, `docs/Pruefbericht_Engine_PGN_2026-11-28.md`.
-- Bekannt wackelig: `tests/test_explorer_ui.py::test_explorer_shows_friendly_429` scheitert selten im Volllauf
-  (einzeln grün) — Zeitabhängigkeit, noch nicht untersucht.
+**Stand 2026-11-29 (Nachmittag): Entwicklungsauftrag 4 (Analyseexport) umgesetzt, wartet auf Abnahme.**
+- main + GitHub = `35519f3` (Aufträge 1–3 abgenommen, /Applications = dieser Stand, Nummer noch v1.6.3).
+- NUR im Worktree-Zweig (nicht auf main, nicht gepusht): Auftrag 4 `a417da3` … `fbee642` + Bericht-Nachtrag.
+  Bericht: `docs/Entwicklungsbericht_Auftrag_4.md`; Formate: `docs/EXPORT_FORMAT.md`; Beispielexporte:
+  `docs/beispiel_export_auftrag4/`. Test-Bundle in `dist/` (aus `fbee642`).
+- **Offen:** Achims Abnahme des Test-Bundles → dann ff-merge auf main, push, /Applications ersetzen. Kein Release.
+- Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
 Neue Bausteine (nicht neu erfinden):
 - `opening_trainer/pgn_errors.py` PGN-Fehlerprotokoll + eigener Leser (umgeht Fehler-Erholung von
@@ -122,8 +116,11 @@ Neue Bausteine (nicht neu erfinden):
   (MultiPV, root_moves, SHA-256-Fingerabdruck, Hash leeren, Stellungs-/Historienmodus, unterbrechbare Suche),
   `analysis_cache.py` (Format 2, nur vollständige Ergebnisse), `theory.py` (Plan/Lauf/Ergebnisse).
 - `qt_app/theory_page.py` = Seite 14 „Theorieanalyse“. Engine-Dialog: Datei → Engine-Einstellungen.
+- Auftrag 4: `theory.py` `AbsThresholds`/`ThresholdSettings` (theory_settings.json), `reference_analysis`;
+  `theory_export.py` (JSON-Schema 1 = Speicherformat, CSV, Kapitelzusammenfassung, nie überschreiben);
+  `theory_pgn.py` (annotierte PGN + Rückimport-Vergleich). `build_app.sh` stempelt Git-Commit in `data/build_info.json`.
 - Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-- Tests: ~663, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+- Tests: ~707, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
 
 Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.

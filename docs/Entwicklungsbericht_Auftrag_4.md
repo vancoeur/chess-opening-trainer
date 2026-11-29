@@ -158,7 +158,8 @@ Nicht umgesetzt (wie verlangt): Lichess Masters / andere Datenbanken, automatisc
   `test_theory_export.py` (28), `test_theory_export_real.py` (2, echte Engine), `test_theory_ui_a4.py` (10);
   angepasst `test_theory_ui.py` (neue Spalten), `test_explorer_ui.py` (sprachunabhängig).
 * Offscreen-Bildschirmfotos der Seite (Eigene Züge mit beiden Qualitätsspalten, Kapitelübersicht) geprüft.
-* Test-Bundle: __BUNDLE__
+* Test-Bundle: `dist/Opening Trainer.app`, gebaut aus `fbee642` (Git-Stempel im Paket), `codesign --verify` gültig,
+  Starttest mit Wegwerf-Datenordner ohne Fehler. **Nicht** nach `/Applications` kopiert.
 
 ## 12. Beispielexporte zur externen Abnahme
 
