@@ -100,14 +100,14 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29 (Abend): Entwicklungsaufträge 1–4 ABGENOMMEN und ausgeliefert.**
-- main + GitHub = Auftrag 4 komplett (bis `5ec99a2` + dieser Nachtrag); `/Applications` = Test-Bundle aus `027d6b3`
-  (von Achim in 8 Schritten abgenommen: Prioritäten, Kapitelübersicht, Prüfschwellen, Referenzanalyse, Export,
-  Speichern/Öffnen, Abbruch-Export). Nummer noch v1.6.3 — kein Release, nur auf Achims Wunsch via `tools/release.sh`.
-- Auftrag 4 inkl. ergänzender Red-Team-Abnahme: JSON-Schema `opening_trainer/data/theory-export-v1.schema.json` +
-  Validator/Konsistenzprüfung `opening_trainer/export_schema.py`; Bericht `docs/Entwicklungsbericht_Auftrag_4.md`,
-  Formate `docs/EXPORT_FORMAT.md`, Beispiele `docs/beispiel_export_auftrag4/`.
-- Offenes Risiko: Schema-Gegenprobe mit `jsonschema` (nicht installiert; Test vorbereitet, Installation nur mit Freigabe).
+**Stand 2026-11-29 (spätabends): Auftrag 5 (Eröffnungsdatenbank/Meisterpraxis) umgesetzt, wartet auf Abnahme.**
+- main + GitHub = `58a39bd` (Aufträge 1–4 abgenommen; /Applications = Bundle aus `027d6b3`). Tag `auftrag4-abgenommen`
+  auf `58a39bd` NUR lokal (Push mit nächster Freigabe).
+- NUR im Worktree-Zweig (ungepusht): Auftrag 5 `2c149eb`, `c961a4b`, `ed5e0fe` + Bericht. Test-Bundle `dist/` aus `ed5e0fe`.
+  Bericht `docs/Entwicklungsbericht_Auftrag_5.md`, Beispiel `docs/beispiel_export_auftrag5/` (echte Meisterdaten).
+- **Offen:** Achims Abnahme (bes. echte Datenbankabfrage im Bundle) → ff-merge main, push (inkl. Tag), /Applications.
+- jsonschema 4.26.0 per `pip --user` installiert (Achims Freigabe, nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1`
+  (Token aus QSettings `lichess_token`, nie ausgeben/speichern).
 - Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
 Neue Bausteine (nicht neu erfinden):
@@ -121,8 +121,11 @@ Neue Bausteine (nicht neu erfinden):
 - Auftrag 4: `theory.py` `AbsThresholds`/`ThresholdSettings` (theory_settings.json), `reference_analysis`;
   `theory_export.py` (JSON-Schema 1 = Speicherformat, CSV, Kapitelzusammenfassung, nie überschreiben);
   `theory_pgn.py` (annotierte PGN + Rückimport-Vergleich). `build_app.sh` stempelt Git-Commit in `data/build_info.json`.
+- Auftrag 5: `opening_trainer/opening_db.py` (Explorer-Client explorer.lichess.org, Profile, DbCache `opening_db_cache.json`,
+  Status ok/empty/failed/not_queried), `theory_db.py` (DbRunner, Vergleich, fehlende Gegnerzüge, ergänzende root_moves-Analyse,
+  `analysis_conflicts`), `qt_app/theory_db_ui.py` (DbPanelMixin der Theorieseite). Export-Schema Version 2 (+ v1 lesbar).
 - Gebaute App mit Wegwerf-Daten prüfen: `OPENING_TRAINER_DATA_DIR=/tmp/x "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-- Tests: ~736, davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
+- Tests: ~786 (+6 echte DB-Tests opt-in), davon Integrationstests mit echtem Stockfish 18 (`tests/*_real.py`).
 
 Davor zuletzt veröffentlicht: **v1.6.3** (Härtung). Details im Auto-Memory
 (`opening-trainer-repertoire-training.md`) — vor Arbeitsbeginn lesen.
