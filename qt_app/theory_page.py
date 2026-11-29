@@ -9,7 +9,7 @@ wird NICHTS verändert.
 from __future__ import annotations
 
 import chess
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from opening_trainer import pgn_errors
 from opening_trainer import theory as th
@@ -303,38 +303,72 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.release = QtWidgets.QLabel("")
         self.release.setWordWrap(True)
         outer.addWidget(self.release)
-        row = QtWidgets.QHBoxLayout()
-        self.start_btn = QtWidgets.QPushButton(t("▶  Analyse starten", "▶  Start analysis"))
+        # --- Arbeitsschritte ①–③ (eine Reihe) + Menüs für Seltenes ---
+        self._make_db_widgets()
+        self._make_rev_widgets()
+        self.start_btn = QtWidgets.QPushButton(t("①  Engine-Analyse starten", "①  Start engine analysis"))
         self.start_btn.clicked.connect(self.start)
         self.cancel_btn = QtWidgets.QPushButton(t("Abbrechen", "Cancel"))
         self.cancel_btn.setObjectName("more")
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.setVisible(False)
-        row.addWidget(self.start_btn)
-        row.addWidget(self.cancel_btn)
-        row.addStretch(1)
-        outer.addLayout(row)
+        steps = QtWidgets.QHBoxLayout()
+        for w in (self.start_btn, self.db_btn, self.rev_go_btn, self.cancel_btn):
+            steps.addWidget(w)
+        steps.addStretch(1)
+        self.report_menu_btn = QtWidgets.QPushButton(t("Bericht", "Report"))
+        self.settings_menu_btn = QtWidgets.QPushButton(t("Einstellungen", "Settings"))
+        for b_ in (self.report_menu_btn, self.settings_menu_btn):
+            b_.setObjectName("more")
+            steps.addWidget(b_)
+        rmenu = QtWidgets.QMenu(self)
+        self.export_btn = rmenu.addAction(t("Exportieren (JSON · CSV · PGN) …", "Export (JSON · CSV · PGN) …"))
+        self.export_btn.triggered.connect(lambda: self.export_report())
+        self.save_btn = rmenu.addAction(t("Bericht speichern …", "Save report …"))
+        self.save_btn.triggered.connect(lambda: self.save_report())
+        self.open_btn = rmenu.addAction(t("Bericht öffnen …", "Open report …"))
+        self.open_btn.triggered.connect(lambda: self.open_report())
+        rmenu.addSeparator()
+        self.rev_versions_btn = rmenu.addAction(t("Fassungen vergleichen …", "Compare versions …"))
+        self.rev_versions_btn.triggered.connect(lambda: self.compare_versions_dialog())
+        self.report_menu_btn.setMenu(rmenu)
+        smenu = QtWidgets.QMenu(self)
+        self.thr_btn = smenu.addAction(t("Prüfschwellen …", "Thresholds …"))
+        self.thr_btn.triggered.connect(lambda: self.edit_thresholds())
+        smenu.addAction(t("Engine-Profile …", "Engine profiles …")).triggered.connect(self.win._show_engine_settings)
+        self.db_set_btn = smenu.addAction(t("Datenbank-Einstellungen …", "Database settings …"))
+        self.db_set_btn.triggered.connect(lambda: self.edit_db_settings())
+        smenu.addAction(t("🔑 Lichess-Token …", "🔑 Lichess token …")).triggered.connect(self.win._edit_lichess_token)
+        self.settings_menu_btn.setMenu(smenu)
+        outer.addLayout(steps)
+        dbrow = QtWidgets.QHBoxLayout()
+        dbrow.addWidget(QtWidgets.QLabel(t("Meisterpraxis für ②:", "Master practice for ②:")))
+        dbrow.addWidget(self.db_profile, 1)
+        dbrow.addWidget(self.db_refresh)
+        dbrow.addWidget(self.db_supp_all_btn)
+        outer.addLayout(dbrow)
+        strow = QtWidgets.QHBoxLayout()
+        st_lbl = QtWidgets.QLabel(t("Stand:", "Status:"))
+        st_lbl.setObjectName("rowname")
+        st_lbl.setAlignment(QtCore.Qt.AlignTop)
         self.status = QtWidgets.QLabel(t("Noch keine Analyse.", "No analysis yet."))
         self.status.setWordWrap(True)
-        outer.addWidget(self.status)
-        acts = QtWidgets.QHBoxLayout()
-        self.export_btn = QtWidgets.QPushButton(t("Exportieren (JSON · CSV · PGN) …", "Export (JSON · CSV · PGN) …"))
-        self.export_btn.clicked.connect(self.export_report)
-        self.save_btn = QtWidgets.QPushButton(t("Bericht speichern …", "Save report …"))
-        self.save_btn.clicked.connect(self.save_report)
-        self.open_btn = QtWidgets.QPushButton(t("Bericht öffnen …", "Open report …"))
-        self.open_btn.clicked.connect(self.open_report)
-        self.thr_btn = QtWidgets.QPushButton(t("Prüfschwellen …", "Thresholds …"))
-        self.thr_btn.clicked.connect(self.edit_thresholds)
-        self.ref_btn = QtWidgets.QPushButton(t("Referenzanalyse der gewählten Stellung", "Reference analysis of selected position"))
-        self.ref_btn.clicked.connect(self.start_reference)
-        for b in (self.export_btn, self.save_btn, self.open_btn, self.thr_btn, self.ref_btn):
-            b.setObjectName("more")
-            acts.addWidget(b)
-        acts.addStretch(1)
-        outer.addLayout(acts)
-        self._build_db_bar(outer)
-        self._build_rev_bar(outer)
+        strow.addWidget(st_lbl, 0, QtCore.Qt.AlignTop)
+        strow.addWidget(self.status, 1)
+        outer.addLayout(strow)
+        self.ref_btn = QtGui.QAction(t("Referenzanalyse (Stockfish, gründlich)", "Reference analysis (Stockfish, thorough)"), self)
+        self.ref_btn.triggered.connect(lambda: self.start_reference())
+        # EIN Menü für alles, was die gewählte Stellung betrifft (Knopf + Rechtsklick in der Tabelle)
+        self.pos_menu = QtWidgets.QMenu(self)
+        for item in (self.rev_status_btn, self.rev_comment_btn, None, self.rev_cmp_btn, self.ref_btn,
+                     self.db_supp_btn, None, self.rev_prop_btn, self.rev_end_btn, None, self.db_games_btn,
+                     self.rev_period_btn, self.rev_requery_btn):
+            if item is None:
+                self.pos_menu.addSeparator()
+            else:
+                self.pos_menu.addAction(item)
+        self.pos_btn = QtWidgets.QPushButton(t("Gewählte Stellung …", "Selected position …"))
+        self.pos_btn.setMenu(self.pos_menu)
 
         # Ergebnisse
         filt = QtWidgets.QHBoxLayout()
@@ -361,6 +395,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._build_rev_filters(filt)
         filt.addWidget(self.text_filter, 1)
         outer.addLayout(filt)
+        props_row = QtWidgets.QHBoxLayout()
+        props_row.addWidget(self.pos_btn)
+        props_row.addWidget(self.rev_props_btn)
+        props_row.addStretch(1)
+        outer.addLayout(props_row)
         split = QtWidgets.QHBoxLayout()
         self.table = QtWidgets.QTableWidget()
         self.table.setSortingEnabled(True)
@@ -368,6 +407,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
         self.table.itemSelectionChanged.connect(self._show_selected)
+        self.table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
         self.table.setMinimumHeight(360)             # Seite scrollt lieber, als die Tabelle zu quetschen
         split.addWidget(self.table, 3)
         # Brett + Details in einem eigenen, scrollbaren Bereich: das Brett hat eine
@@ -489,7 +530,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._update_actions()
 
     def _update_actions(self) -> None:
-        if not hasattr(self, "export_btn"):
+        if not hasattr(self, "export_btn") or not hasattr(self, "rev_go_btn"):
             return
         idle = self._thread is None
         have = self.report is not None
@@ -500,6 +541,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.ref_btn.setEnabled(idle and have and getattr(self, "shown_obj", None) is not None)
         self._db_actions(idle)
         self._rev_actions(idle)
+        if hasattr(self, "pos_btn"):
+            self.pos_btn.setEnabled(idle and getattr(self, "shown_obj", None) is not None and self.report is not None)
 
     # ---------- Quellen / Programm ----------
     def settings_path(self):
@@ -950,6 +993,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.table.sortItems(0, QtCore.Qt.DescendingOrder)
         self.table.resizeColumnsToContents()
         self._update_actions()
+
+    def _table_menu(self, pos) -> None:
+        """Rechtsklick auf eine Zeile: dieselben Aktionen wie »Gewählte Stellung …«."""
+        if getattr(self, "shown_obj", None) is not None and self.pos_btn.isEnabled():
+            self.pos_menu.popup(self.table.viewport().mapToGlobal(pos))
 
     def _show_selected(self) -> None:
         """Stellung des gewählten Eintrags aufs Brett übernehmen + Details zeigen."""

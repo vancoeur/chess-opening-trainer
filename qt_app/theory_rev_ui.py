@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import chess
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from opening_trainer import opening_db as odb
 from opening_trainer import revision as rv
@@ -27,35 +27,29 @@ def _lbl(d: dict, key: str) -> str:
 
 class RevisionPanelMixin:
     # ---------- Aufbau ----------
-    def _build_rev_bar(self, outer) -> None:
+    def _make_rev_widgets(self) -> None:
+        """Bedienelemente der Revision (angeordnet von der Seite)."""
         self.rev_state = rv.RevisionState.load(self.rev_state_path())
-        r1 = QtWidgets.QHBoxLayout()
-        r1.addWidget(QtWidgets.QLabel(t("Revision:", "Revision:")))
-        self.rev_status_btn = QtWidgets.QPushButton(t("Status setzen …", "Set status …"))
-        self.rev_comment_btn = QtWidgets.QPushButton(t("Kommentar …", "Comment …"))
-        self.rev_cmp_btn = QtWidgets.QPushButton(t("Kandidaten vergleichen …", "Compare candidates …"))
-        self.rev_prop_btn = QtWidgets.QPushButton(t("Änderung vorschlagen …", "Propose change …"))
-        self.rev_end_btn = QtWidgets.QPushButton(t("Variantenende kennzeichnen …", "Mark variation end …"))
-        for b, fn in ((self.rev_status_btn, self.edit_rev_status), (self.rev_comment_btn, self.add_rev_comment),
-                      (self.rev_cmp_btn, self.compare_candidates_dialog), (self.rev_prop_btn, self.propose_change_dialog),
-                      (self.rev_end_btn, self.mark_end_dialog)):
-            b.setObjectName("more")
-            b.clicked.connect(lambda _=False, f=fn: f())
-            r1.addWidget(b)
-        r1.addStretch(1)
-        outer.addLayout(r1)
-        r2 = QtWidgets.QHBoxLayout()
-        self.rev_period_btn = QtWidgets.QPushButton(t("Zeiträume vergleichen …", "Compare periods …"))
-        self.rev_requery_btn = QtWidgets.QPushButton(t("Datenbank erneut (100 Züge)", "Re-query database (100 moves)"))
+        self.rev_go_btn = QtWidgets.QPushButton(t("③  Befunde durchgehen", "③  Review findings"))
+        self.rev_go_btn.clicked.connect(self.go_to_findings)
         self.rev_props_btn = QtWidgets.QPushButton(t("Vorschläge && neue Fassung …", "Proposals && new version …"))
-        self.rev_versions_btn = QtWidgets.QPushButton(t("Fassungen vergleichen …", "Compare versions …"))
-        for b, fn in ((self.rev_period_btn, self.compare_periods_dialog), (self.rev_requery_btn, self.requery_selected),
-                      (self.rev_props_btn, self.proposals_dialog), (self.rev_versions_btn, self.compare_versions_dialog)):
-            b.setObjectName("more")
-            b.clicked.connect(lambda _=False, f=fn: f())
-            r2.addWidget(b)
-        r2.addStretch(1)
-        outer.addLayout(r2)
+        self.rev_props_btn.clicked.connect(lambda: self.proposals_dialog())
+        # Aktionen für die gewählte Stellung
+        specs = (("rev_status_btn", ("Status setzen …", "Set status …"), self.edit_rev_status),
+                 ("rev_comment_btn", ("Kommentar …", "Comment …"), self.add_rev_comment),
+                 ("rev_cmp_btn", ("Kandidaten vergleichen …", "Compare candidates …"), self.compare_candidates_dialog),
+                 ("rev_prop_btn", ("Änderung vorschlagen …", "Propose change …"), self.propose_change_dialog),
+                 ("rev_end_btn", ("Variantenende kennzeichnen …", "Mark variation end …"), self.mark_end_dialog),
+                 ("rev_period_btn", ("Zeiträume vergleichen …", "Compare periods …"), self.compare_periods_dialog),
+                 ("rev_requery_btn", ("Datenbank erneut (100 Züge)", "Re-query database (100 moves)"),
+                  self.requery_selected))
+        for attr, (de, en), fn in specs:
+            act = QtGui.QAction(t(de, en), self)
+            act.triggered.connect(lambda _=False, f=fn: f())
+            setattr(self, attr, act)
+
+    def go_to_findings(self) -> None:
+        self.view.setCurrentIndex(self.view.findData(VIEW_REV))
 
     def _build_rev_filters(self, filt) -> None:
         self.rev_class = QtWidgets.QComboBox()
@@ -113,8 +107,12 @@ class RevisionPanelMixin:
         db = getattr(self.report, "database", None) if have else None
         self.rev_period_btn.setEnabled(idle and sel and bool(getattr(self.win, "_lichess_token", "")))
         self.rev_requery_btn.setEnabled(idle and sel and db is not None)
-        self.rev_props_btn.setEnabled(idle)
-        self.rev_versions_btn.setEnabled(idle)
+        n_open = sum(1 for p in self.rev_state.proposals if p["status"] == rc.PROPOSED)
+        n_conf = sum(1 for p in self.rev_state.proposals if p["status"] == rc.CONFIRMED)
+        self.rev_props_btn.setText(t(f"Vorschläge && neue Fassung ({n_open} offen, {n_conf} bestätigt) …",
+                                     f"Proposals && new version ({n_open} open, {n_conf} confirmed) …"))
+        self.rev_props_btn.setEnabled(idle and bool(self.rev_state.proposals))
+        self.rev_go_btn.setEnabled(have)
 
     # ---------- Befundliste ----------
     def findings(self) -> list:

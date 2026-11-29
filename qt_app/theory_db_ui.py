@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import chess
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from opening_trainer import opening_db as odb
 from opening_trainer import theory as th
@@ -69,37 +69,27 @@ class DbPanelMixin:
     """Wird in ``TheoryPage`` eingemischt."""
 
     # ---------- Aufbau ----------
-    def _build_db_bar(self, outer) -> None:
+    def _make_db_widgets(self) -> None:
+        """Bedienelemente des Datenbankteils (angeordnet von der Seite)."""
         self.db_settings = odb.DbSettings.load(self.db_settings_path())
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel(t("Datenbank:", "Database:")))
         self.db_profile = QtWidgets.QComboBox()
-        row.addWidget(self.db_profile, 1)
+        self.db_profile.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.db_profile.setMinimumContentsLength(38)
         self.db_refresh = QtWidgets.QComboBox()
         self.db_refresh.addItem(t("Cache nutzen", "use cache"), "none")
         self.db_refresh.addItem(t("veraltete neu laden", "reload stale"), "stale")
         self.db_refresh.addItem(t("alles neu laden", "reload all"), "all")
-        row.addWidget(self.db_refresh)
-        self.db_btn = QtWidgets.QPushButton(t("Meisterpraxis abfragen", "Query master practice"))
-        self.db_btn.clicked.connect(self.start_db)
-        self.db_supp_btn = QtWidgets.QPushButton(t("Stockfish: Datenbankzüge nachanalysieren",
-                                                   "Stockfish: analyse database moves"))
-        self.db_supp_btn.clicked.connect(self.start_supplemental)
-        self.db_games_btn = QtWidgets.QPushButton(t("Referenzpartien …", "Reference games …"))
-        self.db_games_btn.clicked.connect(self.show_reference_games)
-        self.db_set_btn = QtWidgets.QPushButton(t("Datenbank-Einstellungen …", "Database settings …"))
-        self.db_set_btn.clicked.connect(self.edit_db_settings)
-        token = QtWidgets.QPushButton(t("🔑 Lichess-Token", "🔑 Lichess token"))
-        token.clicked.connect(self.win._edit_lichess_token)
-        self.db_btn.setObjectName("more")
-        row.addWidget(self.db_btn)
-        outer.addLayout(row)
-        row2 = QtWidgets.QHBoxLayout()                  # zweite Zeile: hält die Seite schmal
-        for b in (self.db_supp_btn, self.db_games_btn, self.db_set_btn, token):
-            b.setObjectName("more")
-            row2.addWidget(b)
-        row2.addStretch(1)
-        outer.addLayout(row2)
+        self.db_btn = QtWidgets.QPushButton(t("②  Meisterpraxis abfragen", "②  Query master practice"))
+        self.db_btn.clicked.connect(lambda: self.start_db())
+        self.db_supp_all_btn = QtWidgets.QPushButton(t("alle Datenbankzüge mit Stockfish nachrechnen",
+                                                       "evaluate all database moves with Stockfish"))
+        self.db_supp_all_btn.setObjectName("more")
+        self.db_supp_all_btn.clicked.connect(lambda: self.start_supplemental(all_positions=True))
+        # Aktionen für die gewählte Stellung
+        self.db_supp_btn = QtGui.QAction(t("Datenbankzüge mit Stockfish nachrechnen", "Evaluate database moves with Stockfish"), self)
+        self.db_supp_btn.triggered.connect(lambda: self.start_supplemental())
+        self.db_games_btn = QtGui.QAction(t("Referenzpartien …", "Reference games …"), self)
+        self.db_games_btn.triggered.connect(lambda: self.show_reference_games())
         self._fill_db_profiles()
 
     def _fill_db_profiles(self) -> None:
@@ -123,12 +113,12 @@ class DbPanelMixin:
         have = self.report is not None
         db = getattr(self.report, "database", None) if have else None
         self.db_btn.setEnabled(idle and have)
-        self.db_supp_btn.setEnabled(idle and db is not None)
+        self.db_supp_btn.setEnabled(idle and db is not None and getattr(self, "shown_obj", None) is not None)
+        self.db_supp_all_btn.setEnabled(idle and db is not None)
         obj = getattr(self, "shown_obj", None)
         games = bool(db and obj is not None and db.results.get(getattr(obj, "position_key", "")) is not None
                      and db.results[obj.position_key].top_games)
         self.db_games_btn.setEnabled(idle and games)
-        self.db_set_btn.setEnabled(idle)
 
     # ---------- Lauf ----------
     def _run_in_thread(self, fn, on_done, on_fail, text) -> None:
@@ -206,14 +196,15 @@ class DbPanelMixin:
                  f"{c['not_queried']} not queried · {c['from_cache']} from cache · {c['stale']} stale"
                  + (f" · {db.message}" if db.message else ""))
 
-    def start_supplemental(self, engine_factory=None) -> None:
+    def start_supplemental(self, engine_factory=None, all_positions: bool = False) -> None:
         db = getattr(self.report, "database", None)
         if db is None or self._thread is not None:
             return
         profile = self.win.engine_settings.profile(self.profile.currentData())
         report = self.report
         obj = getattr(self, "shown_obj", None)
-        keys = [obj.position_key] if obj is not None and getattr(obj, "position_key", "") in db.results else None
+        keys = None if all_positions else (
+            [obj.position_key] if obj is not None and getattr(obj, "position_key", "") in db.results else None)
 
         def job(should_cancel, progress):
             import chess.engine
