@@ -107,7 +107,13 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
   Schritte ①②③ farbig grün/blau/grau, Menüs „Bericht“/„Einstellungen“, Menü „Gewählte Stellung …“, Klartexte)
   + Handbuch Kap. 16 „Theorieanalyse“ (md+pdf) + `docs/Zusammenfassung_Auftrag_6.md`.
 - Lokale Tags (ungepusht): `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
-- Test-Bundle `dist/` aus `246f744` (Selbsttest 14/14). Start:
+- **2026-11-30:** Red-Team-Prüfpaket (Weiß-Repertoire, Dateien 1–4) in `docs/pruefpaket_2026-11-30/` (NICHT
+  committet, enthält Achims echte Daten) + Kopie `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30`. Ergänzende
+  Red-Team-Prüfung A6 → Korrekturen in `2b4b323` (Kapitelzuordnung eindeutig + Fingerabdrücke, Zusammenführung über
+  Zugübergänge/Kommentare/Gesamtabdeckung, Zugumstellung ohne 50-Züge-Zähler, Klasse A »gravierender
+  Bewertungsverlust« + Materialbeleg, vier Abschlussstufen `rv.final_status`); Tests 858 + 6 skip.
+  Offen (Freigabe nötig): Klasse-D-Text/Stufe; Test-Bundle NEU bauen (dist/ ist noch 246f744 = ohne Korrekturen).
+- Test-Bundle `dist/` aus `246f744` (Selbsttest 14/14, OHNE die Korrekturen von 2b4b323). Start:
   `OPENING_TRAINER_DATA_DIR=/tmp/ot-test "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
   **Testdaten gesichert** (wegen /tmp-Löschung beim Neustart): `~/Documents/OpeningTrainer-Testdaten/ot-test`
   (Weiß-Repertoire, 624 Engine-Analysen ≈ 2 h Rechenzeit, Meisterdaten-Cache). Falls /tmp/ot-test fehlt:
