@@ -255,7 +255,7 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
             for g in gaps_by.get(key, []):
                 if g["kind"] == "missing_in_variation":
                     rules.append(Rule("D", g["priority"], f"fehlende Fortsetzung {g['san']}: {g['reason']}",
-                                      {**src, "move": g["san"]}))
+                                      {**src, "move": g["san"], "assessment": g.get("assessment")}))
                 elif g["kind"] == "covered_by_transposition":
                     rules.append(Rule("K", P_NONE, f"{g['san']} führt in eine an anderer Stelle ausgearbeitete "
                                                    f"Stellung ({g['covered_in']})", {**src, "move": g["san"]}))
@@ -349,6 +349,145 @@ def _same_board_index(report: th.TheoryReport) -> dict:
     return out
 
 
+# --- Klasse D: fehlende Gegnerzüge getrennt bewerten (Restabnahme) ---------------------------------
+D_VERY_FREQUENT = 0.50     # Anteil der Meisterpartien: »sehr häufig« -> praktische Dringlichkeit dringend
+D_FREQUENT = 0.20          # »häufig« -> hoch; ab Häufigkeitsschwelle (Standard 5 %) -> untersuchen
+
+
+D_LEVEL = {P_NONE: "gering", P_CHECK: "untersuchen", P_HIGH: "hoch", P_URGENT: "dringend", P_MATE: "Matt"}
+
+
+def _color_de(color: chess.Color) -> str:
+    return "Weiß" if color == chess.WHITE else "Schwarz"
+
+
+def _thresholds_of(report) -> "th.ThresholdSettings":
+    try:
+        return th.ThresholdSettings.from_dict(report.thresholds)
+    except Exception:                       # noqa: BLE001 — ältere Berichte ohne Schwellen
+        return th.ThresholdSettings()
+
+
+def _cap(prio: str, limit: str) -> str:
+    return prio if PRIORITY_RANK[prio] <= PRIORITY_RANK[limit] else limit
+
+
+def missing_move_assessment(report, opp, san: str, engine_miss, db_item, om) -> dict:
+    """Fehlender Gegnerzug (Klasse D), fünf GETRENNTE Angaben — nichts wird verrechnet:
+    1. relativer Bewertungsgewinn des fehlenden Zugs gegenüber der stärksten vorbereiteten
+       gegnerischen Fortsetzung (Sicht des Gegners, cp);
+    2. absolute Stellungsbewertung nach dem fehlenden Zug aus Sicht der Repertoirefarbe;
+    3. Häufigkeit und Partienzahl in der Meisterpraxis;
+    4. schachtheoretische Gefährdung = max(absolute Stufe, relative Stufe höchstens »hoch«) —
+       »dringend« nur, wenn die Stellung auch absolut schlecht für die Repertoirefarbe ist;
+    5. praktische Dringlichkeit der Ergänzung aus der Häufigkeit (sehr häufig ≥ 50 % -> dringend,
+       häufig ≥ 20 % -> hoch, ab Häufigkeitsschwelle -> untersuchen; bei zu kleiner Stichprobe
+       höchstens »untersuchen«).
+    Priorität des Befunds = höhere von 4 und 5 (mindestens »untersuchen«). Fehlt eine Grundlage,
+    steht das ausdrücklich da (``basis_missing``)."""
+    color = report.color
+    opp_color = not color
+    thr = _thresholds_of(report)
+    notes: list = []
+    # vorbereitete Antworten
+    prepared = [(s_, e) for s_, e in opp.existing if e is not None]
+    best_prep = max(prepared, key=lambda x: x[1].for_side(opp_color)) if prepared else None
+    # Engine-Bewertung des fehlenden Zugs
+    ev = engine_miss.eval if engine_miss is not None else (db_item or {}).get("engine_eval")
+    basis = "MultiPV" if engine_miss is not None else (db_item or {}).get("engine_basis")
+    mate_flag = bool(engine_miss is not None and engine_miss.mate_flag)
+    # 1. relativ
+    rel = None
+    if engine_miss is not None:
+        rel = engine_miss.diff_cp
+    elif db_item is not None:
+        rel = db_item.get("engine_diff_cp_for_opponent")
+    if rel is None:
+        if ev is None:
+            notes.append("keine Engine-Bewertung des fehlenden Zugs")
+        elif best_prep is None:
+            notes.append("keine bewertete vorbereitete Antwort — kein relativer Vergleich möglich")
+        else:
+            notes.append("Mattbewertung — relativer Vergleich in cp nicht möglich")
+    # 2. absolut (Repertoirefarbe)
+    abs_cp = ev.cp_for(color) if ev is not None and not ev.is_mate else None
+    abs_mate = ev.mate_for(color) if ev is not None and ev.is_mate else None
+    prep_cp = best_prep[1].cp_for(color) if best_prep and not best_prep[1].is_mate else None
+    # 3. Meisterpraxis
+    db = report.database
+    db_status = (om or {}).get("db_status") if om is not None else (None if db is None else "not_queried")
+    pos_games = (om or {}).get("position_games")
+    games = (db_item or {}).get("games")
+    freq = (db_item or {}).get("frequency")
+    if db is None:
+        notes.append("Meisterpraxis nicht abgefragt")
+    elif om is None or db_status not in (odb.ST_OK, odb.ST_EMPTY):
+        notes.append("keine Meisterdaten für diese Stellung")
+    elif not pos_games:
+        notes.append("keine Meisterpartien in dieser Stellung")
+    if db is not None and om is not None and db_status in (odb.ST_OK, odb.ST_EMPTY) and pos_games and games is None:
+        games, freq = 0, 0.0                    # Zug kommt in der Meisterpraxis nicht vor
+    min_games = int(db.settings.get("min_games", 20)) if db is not None else 20
+    freq_thr = float(db.settings.get("freq_threshold_pct", 5.0)) / 100 if db is not None else 0.05
+    small = bool(pos_games) and pos_games < min_games
+    # 4. schachtheoretische Gefährdung
+    if mate_flag or (ev is not None and ev.is_mate and ev.is_lost_for(color)):
+        theo = P_MATE
+    else:
+        abs_p = _FROM_TH.get(thr.absolute.priority(ev, color), P_NONE) if ev is not None else P_NONE
+        rel_p = _FROM_TH.get(thr.relative.priority(rel), P_NONE) if rel is not None else P_NONE
+        theo = _max_prio([Rule("D", abs_p, "", {}), Rule("D", _cap(rel_p, P_HIGH), "", {})])
+    # 5. praktische Dringlichkeit
+    if freq is None or not pos_games:
+        prac, prac_txt = P_NONE, "keine Datengrundlage"
+    else:
+        if freq >= D_VERY_FREQUENT:
+            prac, prac_txt = P_URGENT, "sehr häufig"
+        elif freq >= D_FREQUENT:
+            prac, prac_txt = P_HIGH, "häufig"
+        elif freq >= freq_thr:
+            prac, prac_txt = P_CHECK, "gelegentlich"
+        else:
+            prac, prac_txt = P_NONE, "selten"
+        if small and PRIORITY_RANK[prac] > PRIORITY_RANK[P_CHECK]:
+            prac = P_CHECK
+            prac_txt += f", aber nur {pos_games} Partien in der Stellung — Stichprobe zu klein"
+    prio = _max_prio([Rule("D", theo, "", {}), Rule("D", prac, "", {}), Rule("D", P_CHECK, "", {})])
+    # Text
+    opp_de, col_de = _color_de(opp_color), _color_de(color)
+    parts = []
+    if rel is not None and best_prep is not None:
+        parts.append(f"relativ: {rel:+d} cp für {opp_de} gegenüber der vorbereiteten Antwort {best_prep[0]}")
+    else:
+        parts.append("relativ: keine belastbare Vergleichsbasis")
+    if abs_cp is not None:
+        parts.append(f"absolut nach {san}: {abs_cp / 100:+.2f} aus Sicht von {col_de}"
+                     + (f" (nach {best_prep[0]}: {prep_cp / 100:+.2f})" if prep_cp is not None else ""))
+    elif abs_mate is not None:
+        parts.append(f"absolut nach {san}: Matt in {abs(abs_mate)} "
+                     + ("für " + col_de if abs_mate > 0 else "gegen " + col_de))
+    else:
+        parts.append("absolut: keine Engine-Bewertung")
+    if freq is not None and pos_games:
+        parts.append(f"Meisterpraxis: {games} von {pos_games} Partien ({100 * freq:.1f} %)")
+    else:
+        parts.append("Meisterpraxis: keine Daten")
+    parts.append(f"theoretische Gefährdung: {D_LEVEL[theo]}")
+    parts.append(f"praktische Dringlichkeit: {D_LEVEL[prac]} ({prac_txt})")
+    text = " · ".join(parts) + (" — Hinweis: " + "; ".join(notes) if notes else "")
+    data = {"relative_gain_cp_for_opponent": rel,
+            "prepared_best": best_prep[0] if best_prep else None,
+            "eval_after_for_repertoire_cp": abs_cp, "eval_after_mate_for_repertoire": abs_mate,
+            "eval_after_prepared_for_repertoire_cp": prep_cp,
+            "repertoire_color": "white" if color == chess.WHITE else "black",
+            "engine_basis": basis,
+            "master_games": games, "master_position_games": pos_games, "master_frequency": freq,
+            "master_db_status": db_status, "small_sample": small,
+            "theoretical_risk": theo, "practical_urgency": prac,
+            "basis_missing": notes}
+    return {"priority": prio, "text": text, "data": data}
+
+
 def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = None) -> list:
     """Unterscheidet Lückenarten. Fehlende Gegnerzüge: Engine-Kandidaten (Priorität ≥ untersuchen)
     und — falls vorhanden — Datenbankkandidaten (häufig / Engine-kritisch / beides). Für jeden wird
@@ -366,26 +505,21 @@ def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = Non
         if p is None:
             continue
         board = th.board_for(p, p["fen"])
-        cands: dict = {}
+        cands: dict = {}                       # uci -> {"san", "engine": MissingReply|None, "db": dict|None}
         for m in opp.missing:
             if th.PRIO_RANK[m.priority] >= th.PRIO_RANK[th.PRIO_CHECK] or m.mate_flag:
-                cands[m.move_uci] = (m.san, _FROM_TH.get(m.priority, P_CHECK),
-                                     f"Engine-Kandidat ({m.priority}"
-                                     + (f", {m.diff_cp:+d} cp für den Gegner" if m.diff_cp is not None else "") + ")")
-        if db is not None:
-            om = tdb.opponent_missing(report, db, opp)
-            for m in (om or {}).get("missing", []):
-                prio = {tdb.MISS_BOTH: P_HIGH, tdb.MISS_ENGINE: P_CHECK, tdb.MISS_FREQUENT: P_CHECK}.get(m["classification"])
-                if prio is None:
-                    continue
-                old = cands.get(m["uci"])
-                why = f"Meisterpraxis: {m['classification']}" + (
-                    f", {m['games']} Partien ({100 * m['frequency']:.1f} %)" if m["frequency"] is not None else "")
-                if old is None or PRIORITY_RANK[prio] > PRIORITY_RANK[old[1]]:
-                    cands[m["uci"]] = (m["san"], prio, why if old is None else old[2] + "; " + why)
-                else:
-                    cands[m["uci"]] = (old[0], old[1], old[2] + "; " + why)
-        for uci, (san, prio, why) in cands.items():
+                cands[m.move_uci] = {"san": m.san, "engine": m, "db": None}
+        om = tdb.opponent_missing(report, db, opp) if db is not None else None
+        for m in (om or {}).get("missing", []):
+            if m["uci"] in cands:
+                cands[m["uci"]]["db"] = m
+            elif m["classification"] in (tdb.MISS_BOTH, tdb.MISS_ENGINE, tdb.MISS_FREQUENT):
+                cands[m["uci"]] = {"san": m["san"], "engine": None, "db": m}
+        assessed = {}
+        for uci, c in cands.items():
+            a = missing_move_assessment(report, opp, c["san"], c["engine"], c["db"], om)
+            assessed[uci] = (c["san"], a["priority"], a["text"], a)
+        for uci, (san, prio, why, assess) in assessed.items():
             mv = chess.Move.from_uci(uci)
             if mv not in board.legal_moves:
                 continue
@@ -409,7 +543,8 @@ def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = Non
                              "covered_in": f"{o['chapter']} · {o['path']}"})
             else:
                 gaps.append({"kind": "missing_in_variation", "position_key": opp.position_key, "san": san,
-                             "uci": uci, "priority": prio, "reason": why, "target_key": k2})
+                             "uci": uci, "priority": prio, "reason": why, "target_key": k2,
+                             "assessment": assess["data"]})
     for e in report.endpoints:
         mark = state.end_mark(e.position_key, e.chapter, e.path) if state else None
         if e.abs_priority in _FROM_TH:

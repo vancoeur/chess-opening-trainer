@@ -6,6 +6,7 @@
 4. Abschlussstatus (vier getrennte Stufen)
 """
 import os
+from pathlib import Path
 from dataclasses import replace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -88,12 +89,73 @@ def test_deleted_chapter_blocks_the_proposal():
     assert not r["ok"] and r["errors"]
 
 
-def test_changed_content_of_unique_chapter_is_reassigned_by_name_with_note():
+def test_changed_content_of_unique_chapter_needs_explicit_reconfirmation():
+    """Restabnahme: ein eindeutiger Kapitelname allein genügt NICHT, wenn das Zielkapitel inhaltlich
+    verändert wurde — erst nach ausdrücklicher Bestätigung für genau diesen Inhalt."""
     text = '[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Event "B"]\n\n1. e4 c5 2. c3 *\n'
     p = _confirmed(text, "add_comment", 1, "B", ["e2e4", "c7c5"], {"text": "Alapin"})
     changed = text.replace("2. c3 *", "2. c3 d5 *")                          # Kapitel B verändert, Name eindeutig
     r = rc.apply_confirmed(changed, [p], chess.WHITE)
-    assert r["ok"] and "eindeutig neu zugeordnet" in r["assignment_notes"][0]["note"]
+    assert not r["ok"] and r["text"] is None
+    e = r["errors"][0]
+    assert e["needs_reconfirmation"] and e["chapter_index"] == 1 and "erneute ausdrückliche Bestätigung" in e["error"]
+    rc.reconfirm_chapter(p, e["chapter_sha256"], e["chapter"], "2026-11-30T12:00:00")
+    r = rc.apply_confirmed(changed, [p], chess.WHITE)
+    assert r["ok"] and "ausdrücklich erneut bestätigt" in r["assignment_notes"][0]["note"]
+    assert "Alapin" in str(rc.read_games(r["text"])[1])
+    # Kapitel ändert sich NACH der Bestätigung erneut -> wieder blockiert
+    again = changed.replace("2. c3 d5 *", "2. c3 d5 3. exd5 *")
+    r = rc.apply_confirmed(again, [p], chess.WHITE)
+    assert not r["ok"] and r["errors"][0]["needs_reconfirmation"]
+
+
+def test_moved_but_unchanged_chapter_still_needs_no_reconfirmation():
+    text = '[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Event "B"]\n\n1. e4 c5 2. c3 *\n'
+    p = _confirmed(text, "add_comment", 1, "B", ["e2e4", "c7c5"], {"text": "Alapin"})
+    moved = '[Event "B"]\n\n1. e4 c5 2. c3 *\n\n[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 *\n'   # nur umsortiert
+    r = rc.apply_confirmed(moved, [p], chess.WHITE)
+    assert r["ok"] and "verschoben" in r["assignment_notes"][0]["note"]
+    assert "Alapin" in str(rc.read_games(r["text"])[0])
+
+
+def test_legacy_proposal_without_fingerprint_needs_reconfirmation_even_with_unique_name():
+    text = '[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Event "B"]\n\n1. e4 c5 2. c3 *\n'
+    p = _confirmed(text, "add_comment", 1, "B", ["e2e4", "c7c5"], {"text": "x"}, with_fp=False)
+    r = rc.apply_confirmed(text, [p], chess.WHITE)
+    assert not r["ok"] and r["errors"][0]["needs_reconfirmation"]
+
+
+def test_ui_asks_before_applying_to_a_changed_chapter_and_default_is_blocked(tmp_path, monkeypatch):
+    from tests.test_theory_rev_ui import PGN, _alapin, _ready, _select
+    win, page, _client, _i = _ready(tmp_path, monkeypatch)
+    src = Path(page.report.sources[0]["path"])
+    games = rc.read_games(src.read_text(encoding="utf-8"))
+    idx = next(i for i, g in enumerate(games) if rc.locate_chapters(games, rc.chapter_names(games)[1][i],
+                                                                    ["e2e4", "c7c5"]) == [i])
+    name = rc.chapter_names(games)[1][idx]
+    fp = rc.chapter_fingerprint(src.read_bytes(), games, idx)
+    p = rc.new_proposal("add_comment", src.name, idx, name, ["e2e4", "c7c5"], {"text": "Prüfnotiz"}, "Test", None, fp)
+    rc.decide(p, rc.CONFIRMED, "ok")
+    page.rev_state.proposals.append(p)
+    end = games[idx].end()                                                   # NUR dieses Kapitel ändern
+    b = end.board()
+    end.add_main_variation(next(iter(b.legal_moves)))
+    src.write_text("\n\n".join(str(g) for g in games) + "\n", encoding="utf-8")
+    assert rc.chapter_sha256(rc.read_games(src.read_text(encoding="utf-8"))[idx]) != fp["chapter_sha256"]
+    asked = []
+    monkeypatch.setattr(page, "_confirm_changed_chapter", lambda q, e: asked.append(e) or False)
+    out = tmp_path / "out1"
+    out.mkdir()
+    txt = page.build_new_version(str(out))
+    assert asked and txt.startswith("✗") and not list(out.glob("*.pgn"))
+    assert "chapter_reconfirmed_sha256" not in p
+    monkeypatch.setattr(page, "_confirm_changed_chapter", lambda q, e: True)
+    txt = page.build_new_version(str(out))
+    assert txt.startswith("✓") and list(out.glob("*.pgn")) and p["chapter_reconfirmed_sha256"]
+    # Bestätigung wird mit dem Bearbeitungsstand gespeichert (übersteht Neustart)
+    from opening_trainer import revision as rv
+    saved = rv.RevisionState.load(page.rev_state_path())
+    assert next(q for q in saved.proposals if q["id"] == p["id"])["chapter_reconfirmed_sha256"] == p["chapter_reconfirmed_sha256"]
 
 
 def test_legacy_proposal_without_fingerprint_is_blocked_when_names_are_ambiguous():

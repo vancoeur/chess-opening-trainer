@@ -130,8 +130,10 @@ def run_selftest(out_dir) -> dict:
         step("kandidatenvergleich", cmp_["complete"] and cmp_["multipv"] == 2,
              results={x["san"]: x["eval"].white.score(mate_score=100000) for x in cmp_["results"]})
         occ = next(o for o in pos["occurrences"] if o["kind"] == "own")
+        # wie die App: Vorschlag mit Fingerabdruck von Quelldatei und Kapitel
+        fp = rc.chapter_fingerprint(src.read_bytes(), rc.read_games(src.read_text(encoding="utf-8")), 0)
         prop = rc.new_proposal("replace_move", src.name, 0, occ["chapter"], occ["history_uci"],
-                               {"old_uci": "g1f3", "new_uci": "d1g4"}, "Selbsttest", f.id)
+                               {"old_uci": "g1f3", "new_uci": "d1g4"}, "Selbsttest", f.id, fp)
         rc.decide(prop, rc.CONFIRMED)
         state.proposals.append(prop)
         raw = src.read_bytes()

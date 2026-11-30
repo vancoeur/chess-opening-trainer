@@ -438,7 +438,7 @@ Rechts unter **„— Revision:"** steht, **warum** der Befund diese Priorität 
 
 > **Tipp:** Arbeite **Kapitel für Kapitel**: Textfilter = Kapitelname, Status = „Offen".
 
-**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt (auch wenn sie dort über eine andere Zugfolge erreicht wird). „+110 cp für den Gegner" bei einem fehlenden Gegnerzug heißt: **110 cp besser für den Gegner als die Antwort, die du vorbereitet hast** — nicht, dass er danach besser steht. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
+**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt (auch wenn sie dort über eine andere Zugfolge erreicht wird). Ein **fehlender Gegnerzug (Klasse D)** zeigt fünf Angaben **getrennt**: ① **relativ** — um wie viel der fehlende Zug besser für den Gegner ist als die stärkste Antwort, die du vorbereitet hast (z. B. „+110 cp für Schwarz gegenüber Sxe5" — das heißt **nicht**, dass Schwarz danach besser steht); ② **absolut** — die Stellung nach dem fehlenden Zug aus Sicht deiner Repertoirefarbe (z. B. „+0.96 aus Sicht von Weiß"); ③ **Meisterpraxis** — Partien und Anteil (z. B. „142 von 148 Partien, 95.9 %"); ④ **theoretische Gefährdung** — „dringend" nur, wenn die Stellung danach auch **absolut** schlecht für dich ist; ein reiner Relativverlust zählt höchstens „hoch"; ⑤ **praktische Dringlichkeit** — sehr häufig (ab 50 %) = dringend, häufig (ab 20 %) = hoch, gelegentlich (ab 5 %) = untersuchen; bei weniger als 20 Partien in der Stellung höchstens „untersuchen". Die Priorität ist die höhere von ④ und ⑤: Ein sehr häufiger Zug ohne Vorbereitung ist auch bei guter eigener Stellung eine **dringende Vorbereitungslücke**. Fehlt eine Grundlage (keine Engine-Bewertung, keine bewertete vorbereitete Antwort, keine Meisterdaten), steht das ausdrücklich als **Hinweis** dabei. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
 
 ### 16.5 Das Menü „Gewählte Stellung …"
 
@@ -481,7 +481,7 @@ So sah der echte Ablauf mit dem Alapin-Fund aus:
 
 ![Vorschläge & neue Fassung](handbuch/27_theorie_vorschlaege.png)
 
-**Kapitel eindeutig:** Kommt die Stellung mehrfach vor oder passen mehrere Kapitel (z. B. zwei gleichnamige Kapitel, in der App „X" und „X (2)"), fragt die App **ausdrücklich**, wofür der Vorschlag gilt — sie nimmt nie einfach das erste. Hat sich die Quelldatei seit dem Vorschlag verändert, ordnet sie ihn nur zu, wenn das Kapitel noch **eindeutig** zu finden ist; sonst wird der Vorschlag blockiert (bitte neu anlegen).
+**Kapitel eindeutig:** Kommt die Stellung mehrfach vor oder passen mehrere Kapitel (z. B. zwei gleichnamige Kapitel, in der App „X" und „X (2)"), fragt die App **ausdrücklich**, wofür der Vorschlag gilt — sie nimmt nie einfach das erste. Hat sich die Quelldatei seit dem Vorschlag verändert: Ist das Kapitel **inhaltlich unverändert** (nur verschoben), findet die App es selbst wieder. Wurde das **Zielkapitel selbst verändert**, genügt der Name nicht — die App fragt beim Erzeugen der neuen Fassung **ausdrücklich nach** („Ja, auf verändertes Kapitel anwenden" / „Nein, blockiert lassen"; vorgewählt ist Nein). Deine Bestätigung gilt nur für genau diesen Kapitelinhalt; ändert sich das Kapitel danach wieder, fragt sie erneut. Ist das Kapitel nicht mehr eindeutig zu finden, bleibt der Vorschlag blockiert (bitte neu anlegen).
 
 Vor dem Erzeugen prüft die App, ob alle Züge legal sind, ob ungewollt Varianten verloren gehen und ob Zugumstellungen in anderen Kapiteln betroffen sind. **Zusammenführen** einer redundanten Variante geht nur, wenn **jeder Zugübergang** (Stellung + Zug, auch der Zug in die Variante hinein) anderswo vorkommt und **keine Kommentare oder Bewertungszeichen** nur dort stehen — sonst lehnt die App ab, damit deine Repertoireabdeckung nie schrumpft. Ergebnis: eine **neue** Datei „…_revidiert_‹Datum›.pgn" plus eine Datei mit dem **Unterschied** zur alten Fassung. Dein Original bleibt **unverändert**.
 
@@ -495,7 +495,7 @@ Mögliche Vorschlagsarten: Repertoirezug ersetzen (alter Zug wahlweise als Neben
 - **Bericht speichern / öffnen …** — eine Analyse aufheben und später weiterbearbeiten (auch unvollständige; ältere Berichte lassen sich weiter öffnen).
 - **Fassungen vergleichen …** — siehe 16.6.
 
-**Einstellungen** (Menü oben rechts): Prüfschwellen (ab wie viel Verlust „untersuchen", „hoch", „dringend") · Engine-Profile · Datenbank-Einstellungen (Zeiträume, Häufigkeitsschwelle 5 %, Mindestpartien 20, Alter des Zwischenspeichers) · Lichess-Token.
+**Einstellungen** (Menü oben rechts): Prüfschwellen (ab wie viel Verlust „untersuchen", „hoch", „dringend"; Standard: Zugverlust 30 / 60 / 100 cp, Stellungsnachteil 50 / 100 / 150 cp; Klasse A „gravierender Bewertungsverlust" ab 300 cp) · Engine-Profile · Datenbank-Einstellungen (Zeiträume, Häufigkeitsschwelle 5 %, Mindestpartien 20, Alter des Zwischenspeichers) · Lichess-Token.
 
 ### 16.8 Ehrlich: Grenzen der Theorieanalyse
 

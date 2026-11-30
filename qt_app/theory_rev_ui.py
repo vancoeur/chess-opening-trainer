@@ -655,6 +655,24 @@ class RevisionPanelMixin:
         self._props_dialog = (dlg, lst, out, conf, rej, build)
         dlg.open()
 
+    def _confirm_changed_chapter(self, p: dict, err: dict) -> bool:
+        """Rückfrage: Zielkapitel seit dem Vorschlag inhaltlich verändert. Standard = Nein (blockiert)."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+        box.setWindowTitle(t("Kapitel verändert", "Chapter changed"))
+        box.setText(t(f"Das Kapitel »{err['chapter']}« (jetzt Nr. {err['chapter_index'] + 1}) wurde seit dem "
+                      "Vorschlag in der PGN-Datei inhaltlich verändert.\n\n"
+                      f"Vorschlag: {rc.describe(p)}\n\n"
+                      "Soll der Vorschlag auf die VERÄNDERTE Fassung dieses Kapitels angewendet werden?",
+                      f"The chapter “{err['chapter']}” (now no. {err['chapter_index'] + 1}) has changed in the PGN "
+                      "file since the proposal was made.\n\nApply the proposal to the CHANGED chapter?"))
+        yes = box.addButton(t("Ja, auf verändertes Kapitel anwenden", "Yes, apply to changed chapter"),
+                            QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton(t("Nein, blockiert lassen", "No, keep blocked"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
     def build_new_version(self, out_dir: str | None = None) -> str | None:
         """Bestätigte Vorschläge je Quelldatei auf eine KOPIE anwenden; neue Datei + Unterschied."""
         confirmed = [p for p in self.rev_state.proposals if p["status"] == rc.CONFIRMED]
@@ -674,6 +692,19 @@ class RevisionPanelMixin:
                 texts.append(t(f"✗ {fname}: Quelldatei nicht gefunden", f"✗ {fname}: source file not found"))
                 continue
             res = rc.write_revised_version(src, confirmed, out_dir, color)
+            pending = [e for e in res.get("errors", []) if e.get("needs_reconfirmation")]
+            if pending and not res["ok"]:
+                # Zielkapitel inhaltlich verändert: jede Zuordnung einzeln ausdrücklich bestätigen lassen
+                asked = False
+                for e in pending:
+                    p = next((q for q in self.rev_state.proposals if q["id"] == e["id"]), None)
+                    if p is not None and self._confirm_changed_chapter(p, e):
+                        rc.reconfirm_chapter(p, e["chapter_sha256"], e["chapter"])
+                        asked = True
+                if asked:
+                    self.save_rev_state()
+                    confirmed = [p for p in self.rev_state.proposals if p["status"] == rc.CONFIRMED]
+                    res = rc.write_revised_version(src, confirmed, out_dir, color)
             md = rc.diff_markdown(res)
             if res["ok"]:
                 self.rev_state.record_validation(rv.VAL_NEW_VERSION, ok=True, file=fname, output=res["output"],

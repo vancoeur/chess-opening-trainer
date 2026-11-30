@@ -2780,6 +2780,12 @@
       "dringend",
       "matt"
      ]
+    },
+    "assessment": {
+     "type": [
+      "object",
+      "null"
+     ]
     }
    }
   },
@@ -2857,6 +2863,15 @@
       "string",
       "null"
      ]
+    },
+    "chapter_reconfirmed_sha256": {
+     "type": "string"
+    },
+    "chapter_reconfirmed_name": {
+     "type": "string"
+    },
+    "chapter_reconfirmed_at": {
+     "type": "string"
     }
    },
    "required": [

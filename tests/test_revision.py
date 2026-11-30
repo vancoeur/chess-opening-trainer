@@ -202,8 +202,11 @@ def test_candidate_sources_and_joint_search_under_reference_conditions():
 CHAPTER_NAMES = {0: "Alapin", 1: "Ita", 2: "Zug", 3: "Doppelt"}
 
 
-def _prop(kind, path, params, chapter=0, name=None):
-    p = rc.new_proposal(kind, "rep.pgn", chapter, name or CHAPTER_NAMES[chapter], path, params, "Test")
+def _prop(kind, path, params, chapter=0, name=None, text=None):
+    # wie die App seit 2b4b323: Vorschlag mit Fingerabdruck von Quelldatei und Kapitel
+    text = PGN if text is None else text
+    fp = rc.chapter_fingerprint(text.encode("utf-8"), rc.read_games(text), chapter)
+    p = rc.new_proposal(kind, "rep.pgn", chapter, name or CHAPTER_NAMES[chapter], path, params, "Test", None, fp)
     rc.decide(p, rc.CONFIRMED, "bestätigt")
     return p
 
@@ -249,7 +252,7 @@ def test_add_opponent_move_extend_endpoint_and_comment():
 
 def test_merge_redundant_only_when_all_positions_exist_elsewhere():
     text = PGN + '\n[Event "Doppelt"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 *\n'
-    ok = rc.apply_confirmed(text, [_prop("merge_redundant", ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4"], {}, 3)],
+    ok = rc.apply_confirmed(text, [_prop("merge_redundant", ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4"], {}, 3, text=text)],
                             chess.WHITE)
     assert ok["ok"] and ok["removed_lines"]
     refused = rc.apply_confirmed(PGN, [_prop("merge_redundant", list(ALAPIN), {}, 0)], chess.WHITE)
@@ -259,10 +262,10 @@ def test_merge_redundant_only_when_all_positions_exist_elsewhere():
 def test_reorder_moves_continuations_to_new_move_order():
     text = '[Event "R"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 *\n'
     p = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3", "b8c6", "f1c4"],
-                                            "new_segment_uci": ["f1c4", "b8c6", "g1f3"]}, name="R")
+                                            "new_segment_uci": ["f1c4", "b8c6", "g1f3"]}, name="R", text=text)
     r = rc.apply_confirmed(text, [p], chess.WHITE)
     assert r["ok"] and "2. Bc4 Nc6 3. Nf3 Bc5 4. c3" in r["text"] and not r["unintended_losses"]
-    wrong = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3"], "new_segment_uci": ["f1c4"]}, name="R")
+    wrong = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3"], "new_segment_uci": ["f1c4"]}, name="R", text=text)
     assert "dieselbe Stellung" in rc.apply_confirmed(text, [wrong], chess.WHITE)["errors"][0]["error"]
 
 
@@ -273,7 +276,7 @@ def test_changes_report_effects_on_other_chapters():
                                        {"line_uci": ["f8c5"]}, 1)], chess.WHITE)
     assert r["ok"]
     text = '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 e5 2. Bc4 Nc6 3. Nf3 *\n'
-    r2 = rc.apply_confirmed(text, [_prop("extend_endpoint", ["e2e4", "e7e5", "g1f3"], {"line_uci": ["b8c6", "f1c4"]}, 0, name="A")],
+    r2 = rc.apply_confirmed(text, [_prop("extend_endpoint", ["e2e4", "e7e5", "g1f3"], {"line_uci": ["b8c6", "f1c4"]}, 0, name="A", text=text)],
                             chess.WHITE)
     assert r2["ok"] and r2["new_transpositions"] and r2["other_chapter_effects"]
 
@@ -282,8 +285,7 @@ def test_write_revised_version_never_touches_the_source(tmp_path):
     src = tmp_path / "rep.pgn"
     src.write_text(PGN, encoding="utf-8")
     raw = src.read_bytes()
-    p = rc.new_proposal("replace_move", "rep.pgn", 0, "Alapin", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
-    rc.decide(p, rc.CONFIRMED)
+    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
     r1 = rc.write_revised_version(src, [p], color=chess.WHITE)
     r2 = rc.write_revised_version(src, [p], color=chess.WHITE)
     assert r1["source_unchanged"] and src.read_bytes() == raw
@@ -294,8 +296,7 @@ def test_write_revised_version_never_touches_the_source(tmp_path):
 # --- Fassungsvergleich ---------------------------------------------------------------------
 def test_compare_versions_resolved_open_and_examination_status():
     old = _rep()
-    p = rc.new_proposal("replace_move", "rep.pgn", 0, "Alapin", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
-    rc.decide(p, rc.CONFIRMED)
+    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
     new_text = rc.apply_confirmed(PGN, [p], chess.WHITE)["text"]
     new = _rep(text=new_text)
     c = rcmp.compare_versions(old, new)

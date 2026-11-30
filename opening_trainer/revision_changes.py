@@ -107,6 +107,24 @@ class ChangeError(ValueError):
     pass
 
 
+class ReconfirmRequired(ChangeError):
+    """Zielkapitel seit dem Vorschlag INHALTLICH verändert: der eindeutige Name allein genügt nicht —
+    die Zuordnung muss ausdrücklich erneut bestätigt werden (``reconfirm_chapter``)."""
+    def __init__(self, msg: str, index: int, chapter: str, chapter_sha: str):
+        super().__init__(msg)
+        self.index, self.chapter, self.chapter_sha = index, chapter, chapter_sha
+
+
+def reconfirm_chapter(p: dict, chapter_sha: str, chapter: str, when: str | None = None) -> dict:
+    """Ausdrückliche erneute Bestätigung: der Vorschlag gilt für GENAU diesen (veränderten) Kapitelinhalt.
+    Ändert sich das Kapitel danach erneut, ist wieder eine Bestätigung nötig."""
+    from datetime import datetime
+    p["chapter_reconfirmed_sha256"] = chapter_sha
+    p["chapter_reconfirmed_name"] = chapter
+    p["chapter_reconfirmed_at"] = when or datetime.now().isoformat(timespec="seconds")
+    return p
+
+
 def new_proposal(kind: str, file: str, chapter_index: int, chapter: str, path_uci: list, params: dict,
                  reason: str = "", finding_id: str | None = None, fingerprint: dict | None = None) -> dict:
     """``fingerprint`` (aus :func:`chapter_fingerprint`): Prüfsummen von Quelldatei und Kapitel,
@@ -283,7 +301,15 @@ def resolve_chapter(games, p: dict, current_sha: str) -> tuple[int, str]:
     if len(hits) != 1:
         raise ChangeError(f"Quelldatei verändert: Kapitel »{name}« mit dieser Zugfolge "
                           + ("nicht mehr gefunden" if not hits else "mehrdeutig") + " — Vorschlag blockiert")
-    return hits[0], f"Quelldatei seit dem Vorschlag verändert; Kapitel »{name}« eindeutig neu zugeordnet (Nr. {hits[0] + 1})"
+    # Kapitelinhalt verändert (oder alter Vorschlag ohne Kapitel-Fingerabdruck): eindeutiger Name genügt
+    # NICHT — nur mit ausdrücklicher erneuter Bestätigung für genau diesen Kapitelinhalt.
+    cur = chapter_sha256(games[hits[0]])
+    if p.get("chapter_reconfirmed_sha256") == cur:
+        return hits[0], (f"Quelldatei seit dem Vorschlag verändert; Kapitel »{name}« (Nr. {hits[0] + 1}) inhaltlich "
+                         f"verändert — Zuordnung am {p.get('chapter_reconfirmed_at', '?')} ausdrücklich erneut bestätigt")
+    raise ReconfirmRequired(f"Kapitel »{name}« (jetzt Nr. {hits[0] + 1}) wurde seit dem Vorschlag inhaltlich verändert — "
+                            "erneute ausdrückliche Bestätigung nötig, Vorschlag bis dahin blockiert",
+                            hits[0], name, cur)
 
 
 def edges_of(games) -> dict:
@@ -458,6 +484,9 @@ def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = 
             intended += [(x, q["kind"]) for x in res1["intended_removed"]]
             intended_edges |= set(res1["intended_edges"])
             resolved.append(q)
+        except ReconfirmRequired as e:
+            errors.append({"id": p["id"], "kind": p["kind"], "error": str(e), "needs_reconfirmation": True,
+                           "chapter_index": e.index, "chapter": e.chapter, "chapter_sha256": e.chapter_sha})
         except (ChangeError, IndexError, KeyError) as e:
             errors.append({"id": p["id"], "kind": p["kind"], "error": str(e)})
     before, after = lines_of(before_games), lines_of(games)

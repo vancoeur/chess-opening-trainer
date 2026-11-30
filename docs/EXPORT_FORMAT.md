@@ -305,7 +305,10 @@ findings[]   je Stellung genau einer:
   id (= position_key), fen, to_move, occurrences[], classes [A…K], class_labels[], priority, priority_label,
   insufficient_data, analysis_complete, reasons[{cls, priority, text, source{kind, chapter, path, move…}}],
   status, status_label, decisions[{at, from, to, reason}], comments[{at, text}]
-gaps[] / remaining_gaps[] / critical_ends[]
+gaps[] / remaining_gaps[] / critical_ends[]   (fehlende Gegnerzüge: gaps[].assessment = Klasse-D-Einzelangaben: relative_gain_cp_for_opponent,
+          prepared_best, eval_after_for_repertoire_cp, eval_after_mate_for_repertoire, eval_after_prepared_for_repertoire_cp,
+          repertoire_color, engine_basis, master_games, master_position_games, master_frequency, master_db_status,
+          small_sample, theoretical_risk, practical_urgency, basis_missing[])
   kind missing_in_variation | covered_by_transposition | transposition_without_continuation |
        critical_end | deliberate_end | end_needs_work | open_end | not_examined
 end_marks {"<position_key>|<Kapitel>|<Pfad>": {mark bewusst_abgeschlossen|weiter_untersuchen, at, reason}}
@@ -321,6 +324,8 @@ validations[{kind: new_version|version_comparison, at, …}]        (Nachweise f
 final_status {analysis_complete, findings_processed, changes_validated, finally_revised}
             je {state: erfuellt|offen|entfaellt, reasons[], label}
 proposals[…, source_sha256?, chapter_sha256?, chapter_base?]     (Fingerabdrücke zur Kapitelzuordnung)
+          chapter_reconfirmed_sha256?, chapter_reconfirmed_name?, chapter_reconfirmed_at?
+                                       (ausdrückliche erneute Bestätigung für ein inhaltlich verändertes Zielkapitel)
 ```
 
 **Abschlussstatus (`final_status`)** — vier getrennte Stufen, keine folgt aus einer anderen: (1) Analyse vollständig
