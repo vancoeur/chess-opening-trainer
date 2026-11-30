@@ -1,7 +1,8 @@
 # Zusammenfassung: Entwicklungsauftrag 6 – Integrierte schachtheoretische Revision
 
-Stand 29.11.2026 · Programmstand `5f1ff5b` (Test-Bundle) · noch nicht in der installierten App, noch nicht auf GitHub.
-Ausführlicher Prüfbericht: `docs/Entwicklungsbericht_Auftrag_6.md`.
+Endstand 30.11.2026 · Programmstand `e3be5c5` (Test-Bundle) · noch nicht in der installierten App, noch nicht auf GitHub.
+Ausführlich: `docs/Entwicklungsbericht_Auftrag_6.md` · Prüfpaket Weiß-Repertoire mit Red-Team-Prüfbericht:
+`~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/`.
 
 ## Worum es ging
 
@@ -45,10 +46,14 @@ zusammenführen, Zugreihenfolge ändern, Kommentar ergänzen. Erst nach **deiner
 PGN-Datei**; vorher prüft das Programm Legalität, ungewollte Variantenverluste und Zugumstellungen. Das Original
 bleibt unverändert.
 
-**9. Fassungen vergleichen** – alte gegen neue Fassung: was ist hinzugekommen/weggefallen, welche Befunde sind
+**9. Abschluss in vier Stufen** – die Zeile »Abschluss:« zeigt getrennt: ① Analyse vollständig · ② alle Befunde
+entschieden · ③ bestätigte Änderungen in einer neuen Fassung geprüft · ④ Repertoire abschließend revidiert.
+Schritt ③ oben wird erst grün, wenn du die Befunde **entschieden** hast — Ansehen allein reicht nicht.
+
+**10. Fassungen vergleichen** – alte gegen neue Fassung: was ist hinzugekommen/weggefallen, welche Befunde sind
 behoben oder offen. »Vollständig untersucht« nur, wenn Engine- und Datenbankprüfung komplett liefen.
 
-**10. Bericht** – Export (JSON Version 3 mit Schemadatei, CSV-Tabellen, annotierte PGN) und ein lesbarer
+**11. Bericht** – Export (JSON Version 3 mit Schemadatei, CSV-Tabellen, annotierte PGN) und ein lesbarer
 **Revisionsbericht** (`revisionsbericht.md`). Ältere Berichte lassen sich weiter öffnen.
 
 ## Echtes Beispiel (dein Alapin-Fund)
@@ -59,7 +64,21 @@ Zeitraumvergleich, dass 2…Sf6 gegen 2.c3 in Meisterpartien von 34 % (bis 1999)
 
 ## Was dabei geprüft wurde
 
-- 829 automatische Tests (simuliert) und 39 Tests mit echtem Stockfish und echter Lichess-Datenbank – alle grün.
+- 858 automatische Tests (simuliert) und 39 Tests mit echtem Stockfish und echter Lichess-Datenbank – alle grün (am 30.11. erneut gelaufen).
+- Ergänzende Red-Team-Prüfung (30.11.) – gefunden und behoben:
+  - Ein Vorschlag für »Italienisch (2)« landete im **ersten** Italienisch-Kapitel; nach Einfügen eines Kapitels in
+    die PGN-Datei sogar in einem fremden Kapitel. Jetzt eindeutige Zuordnung (mit Fingerabdruck der Datei), sonst
+    fragt die App bzw. blockiert.
+  - »Redundante Variante zusammenführen« konnte einen Zugumstellungszug (2…e5), Kommentare/Bewertungszeichen
+    oder – zusammen mit einem zweiten Vorschlag – eine Variante ganz verlieren. Jetzt wird jeder Zugübergang und
+    jede Anmerkung geprüft, am Ende die Abdeckung der ganzen Datei.
+  - 5 Gegnerzüge galten fälschlich als fehlend, weil eine Zugumstellung mit anderem 50-Züge-Zähler übersehen wurde.
+  - »Taktischer Fehler« hieß jeder Verlust ab 300 cp. Jetzt »gravierender Bewertungsverlust«, und »taktisch belegt«
+    nur, wenn die Engine einen Materialgewinn/-verlust zeigt (beim Alapin-Fund: ja, 4 Bauerneinheiten).
+  - Schritt ③ wurde schon beim bloßen Ansehen grün → vier getrennte Abschlussstufen.
+  - Geprüft und in Ordnung: »dünne Datenbasis« verdeckt nie dringende oder Matt-Befunde.
+- Die vielen »dringenden« C-Befunde im Französisch- und Caro-Kann-Vorstoß sind **echte Schwächen der PGN-Datei**,
+  kein Programmfehler (unabhängig nachgerechnet).
 - Selbsttest im **gebauten** Programm (Netz, Meisterdaten, Partie-PGN, Cache, Export, ganze Revisionskette): 14/14.
 - Beim Red-Team gefunden und behoben: verlängerte Varianten galten fälschlich als »verloren«, neue Zugumstellungen
   wurden übersehen, der Zeitraumvergleich verglich überlappende Zeiträume, dünne Datenbasis überschwemmte die
@@ -74,7 +93,8 @@ die Entscheidung triffst du.
 
 ## Offen
 
-- Deine Handabnahme der Oberfläche läuft noch.
-- Prüfpunkt: die vielen »dringenden« C-Befunde im Französisch- und Caro-Kann-Vorstoß (Weiß) wirken ungewöhnlich und
-  sollten geklärt werden, bevor du dort Zeit investierst.
+- Deine Handabnahme im Test-Bundle läuft noch (neu ansehen: Zeile »Abschluss:«, Schritt ③ bleibt blau bis zur
+  Entscheidung, Auswahl der Fundstelle bei »Änderung vorschlagen …«, Text des Alapin-Befunds).
+- Klasse D (fehlender Gegnerzug): Text und Stufe »dringend« sind teils missverständlich – Verbesserung vorgeschlagen,
+  wartet auf deine Freigabe.
 - Nach deiner Freigabe: Übernahme nach main, Hochladen (inkl. der Sicherungs-Tags), Ersetzen der installierten App.
