@@ -1,0 +1,49 @@
+# Installationsprotokoll Produktionsfreigabe — 30.11.2026
+
+Freigabe durch Achim nach bestandener externer Abschlussprüfung (Aufträge 5 und 6, Restabnahme, Prüfnotiz 5.Sf3).
+
+## Installierter Programmstand
+
+| Punkt | Wert |
+|---|---|
+| Version | 1.6.3 (Versionsnummer unverändert; keine Veröffentlichung) |
+| Installierter Programm-Commit | **`1cfdc0900736dcaa676dcfdf1e0afaac5e4590bd`** (`1cfdc09`) |
+| Zweig | `main` (Fast-Forward von `58a39bd`, 22 Commits aus `claude/program-interface-overview-b4216c`); danach nur dieses Protokoll + Stand in CLAUDE.md (Dokumentation, kein Programmcode) |
+| Bauvermerk im Programm | `1cfdc09…` (sauber, ohne „+dirty“) |
+| Ort | `/Applications/Opening Trainer.app` |
+| GitHub | **nicht hochgeladen** (`origin/main` = `58a39bd`) |
+
+## Ablauf und Prüfungen
+
+| Schritt | Ergebnis |
+|---|---|
+| 1. Sicherung | `~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/`: vorherige App (Stand `027d6b3`, Signatur gültig), Nutzerdaten (`Application Support - Opening Trainer`, inhaltsgleich geprüft, Prüfsummen in `Nutzerdaten_SHA256.txt`), Einstellungen (`Preferences/*.plist`) |
+| 2. Git-Status | Arbeitszweig sauber bis auf den absichtlich nicht eingecheckten Prüfpaket-Ordner mit echten Daten; Haupt-Checkout sauber, `main` = `origin/main` = `58a39bd` |
+| 3. Überführung nach main | `git merge --ff-only` → `main` = `1cfdc09` |
+| 4. Volle Testsuite auf main | **883 bestanden**, 6 übersprungen (opt-in), 0 fehlgeschlagen |
+| 5. Produktions-Bundle | `./build_app.sh` erfolgreich; `codesign --verify --deep --strict` gültig; Schema im Bundle identisch; Selbsttest im Bundle **14/14** |
+| 6. Ersetzen | Produktions-App lief nicht; alte App entfernt, neue mit `ditto` installiert; Signatur nach Installation gültig |
+| 7. Start und Daten | App startet; Startseite zeigt die bestehenden Daten (46 Repertoires, 6155 Stellungen, 293 heute fällig); Seite „Theorieanalyse“ mit Arbeitsschritten ①②③ und Zeile „Abschluss“ vorhanden; Selbsttest der **installierten** App 14/14 |
+
+**Nutzerdaten nach dem Start:** Lernplan (`position_schedule.json`), Trainingsstatistik, Einstellungen, Seitenzuordnung,
+alte Sicherungsdateien — **byte-gleich** mit der Sicherung. `repertoire_trees.json` wird bei jedem Start aus den
+PGN-Quellen neu aufgebaut (so auch zuletzt mit der alten Version am 29.11. 16:44): **inhaltlich identisch** (312 Bäume,
+gleiche Züge, Kommentare, Kopfzeilen, Reihenfolge), nur die internen Kennnummern sind neu vergeben; keine andere Datei
+verweist auf sie. `pgn_fehlerprotokoll.txt`: nur der Zeitstempel in der ersten Zeile neu.
+Ein Analyse-Zwischenspeicher bestand in den Produktionsdaten noch nicht (die Theorieanalyse wurde bisher nur mit
+Testdaten genutzt); die Testdaten mit 624 Analysen liegen weiter in `~/Documents/OpeningTrainer-Testdaten/`.
+
+## Rückkehr zur vorherigen Version
+
+1. Opening Trainer beenden (⌘Q).
+2. Im Terminal:
+   - `rm -rf "/Applications/Opening Trainer.app"`
+   - `ditto ~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/"Opening Trainer.app" "/Applications/Opening Trainer.app"`
+3. Nur falls auch die Daten zurück sollen (normalerweise nicht nötig — die neue Version verändert sie nicht):
+   `ditto ~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/"Application Support - Opening Trainer" ~/Library/Application\ Support/Opening\ Trainer`
+4. Code-Stand der vorherigen Installation: `58a39bd` (Tag `auftrag4-abgenommen`; das alte Bundle war aus `027d6b3`).
+
+## Offen (nicht Teil dieser Freigabe)
+
+* Hochladen zu GitHub (`git push` inkl. Tags `auftrag4-abgenommen`, `auftrag5-selbsttest`) — wartet auf Achims Wort.
+* Veröffentlichung einer neuen Versionsnummer — nur über `tools/release.sh`, nur auf Wunsch.

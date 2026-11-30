@@ -100,7 +100,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-30 abends — Finale Restabnahme A6 umgesetzt (Commit `2fef2f8`, lokal, ungepusht):**
+**Stand 2026-11-30 spät — PRODUKTIONSFREIGABE ERTEILT UND INSTALLIERT:** main = `1cfdc09` (ff-merge, lokal,
+**ungepusht**: origin/main = `58a39bd`); `/Applications` = Bundle aus `1cfdc09` (Version 1.6.3, Selbsttest 14/14);
+Sicherung der alten App + Nutzerdaten: `~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/`;
+Protokoll + Rückweg: `docs/Installationsprotokoll_2026-11-30.md`. Offen: `git push` (+ Tags) nur auf Achims Wort; Release nur auf Wunsch.
+
+**Davor — Finale Restabnahme A6 umgesetzt (Commit `2fef2f8`):**
 - Klasse D getrennt (relativ/absolut/Meisterpraxis/Gefährdung/Dringlichkeit, `revision.missing_move_assessment`,
   Grenzen 50 %/20 % zur Bestätigung durch Achim offen); verändertes Zielkapitel nur nach ausdrücklicher
   Neubestätigung (`rc.ReconfirmRequired`, `rc.reconfirm_chapter`, UI `_confirm_changed_chapter`).
