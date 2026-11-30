@@ -100,52 +100,48 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-30 spät — PRODUKTIONSFREIGABE ERTEILT UND INSTALLIERT:** main = `1cfdc09` (ff-merge, lokal,
-**ungepusht**: origin/main = `58a39bd`); `/Applications` = Bundle aus `1cfdc09` (Version 1.6.3, Selbsttest 14/14);
-Sicherung der alten App + Nutzerdaten: `~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/`;
-Protokoll + Rückweg: `docs/Installationsprotokoll_2026-11-30.md`. Offen: `git push` (+ Tags) nur auf Achims Wort; Release nur auf Wunsch.
+**Stand 2026-11-30 Sitzungsende — Aufträge 5 + 6 PRODUKTIV, alles auf GitHub. Morgen hier ansetzen.**
+- main = GitHub = Stand dieses Commits (Programmcode `1cfdc09`); Tags `auftrag4-abgenommen`, `auftrag5-selbsttest`
+  auf GitHub. `/Applications/Opening Trainer.app` = Bundle aus `1cfdc09` (Nummer weiterhin **v1.6.3**, keine
+  Veröffentlichung). Installationsprotokoll + Rückweg: `docs/Installationsprotokoll_2026-11-30.md`;
+  Sicherung alte App/Nutzerdaten/Einstellungen: `~/Documents/OpeningTrainer-Produktionssicherung_2026-11-30/`.
+- **Ab jetzt im Haupt-Checkout `~/Documents/OpeningTrainer` arbeiten** (direkt auf main). Der Worktree-Zweig
+  `claude/program-interface-overview-b4216c` ist vollständig in main enthalten (nur noch aufräumen).
+- Abnahmedokumente: `docs/Entwicklungsbericht_Auftrag_6.*`, `docs/Zusammenfassung_Auftrag_6.*`,
+  `docs/Korrekturbericht_Restabnahme_Auftrag_6.*`, Alapin-Prüfpaket `docs/pruefpaket_alapin_restabnahme/`
+  (inkl. Prüfnotiz 5.Sf3: zwei O-O-O = 11…O-O-O Schwarz + 15.O-O-O Weiß, kein Fehler). Prüfpakete mit Achims
+  ECHTEN Daten nur außerhalb des Repos: `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/` (+ `Nachtrag_Restabnahme/`),
+  `~/Documents/OpeningTrainer-Alapin-Pruefpaket_2026-11-30/` (5 Dateien für die externe Prüfung).
+- Tests: 883 + 6 skip; echte Integrationstests 39/39 (`OT_REAL_DB=1`). Selbsttest installierte App 14/14.
+- **Wichtig zu wissen:** Produktionsdaten (`~/Library/Application Support/Opening Trainer/`) haben noch KEINE
+  Theorieanalyse (kein `analysis_cache.json`, kein `opening_db_cache.json`). Die 624 Engine-Analysen (≈ 2 h) +
+  Meisterdaten liegen nur in Testdaten: `~/Documents/OpeningTrainer-Testdaten/ot-test-stand-20261130-abend`
+  (/tmp/ot-test verschwindet beim Neustart). `repertoire_trees.json` wird bei JEDEM Start aus den PGN neu gebaut
+  (neue interne IDs, Inhalt gleich) — normal.
+- Hilfsskripte der Sitzung (PDF aus Markdown, Export/Referenzanalyse/Alapin-Paket):
+  `~/Documents/OpeningTrainer-Testdaten/werkzeuge/` (LIESMICH beachten: Pfade auf Haupt-Checkout umstellen).
 
-**Davor — Finale Restabnahme A6 umgesetzt (Commit `2fef2f8`):**
-- Klasse D getrennt (relativ/absolut/Meisterpraxis/Gefährdung/Dringlichkeit, `revision.missing_move_assessment`,
-  Grenzen 50 %/20 % zur Bestätigung durch Achim offen); verändertes Zielkapitel nur nach ausdrücklicher
-  Neubestätigung (`rc.ReconfirmRequired`, `rc.reconfirm_chapter`, UI `_confirm_changed_chapter`).
-- C-Befunde T30 bestätigt (7/7), Sichtweise 17/17, Alapin-Prüfpaket `docs/pruefpaket_alapin_restabnahme/`.
-- Tests 881 + 6 skip, real 39/39; Test-Bundle aus `2fef2f8` (Selbsttest 14/14) läuft mit /tmp/ot-test.
-- Korrekturbericht `docs/Korrekturbericht_Restabnahme_Auftrag_6.md/.pdf`; Prüfpaket-Nachtrag in
-  `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/Nachtrag_Restabnahme/`. Testdaten-Sicherung vor dem Neubau:
-  `~/Documents/OpeningTrainer-Testdaten/ot-test-sicherung-20261130-1929`.
-- Offen: Achims Handabnahme + Freigabe (merge/push/install).
-
-**Stand 2026-11-29 (Sitzungsende):**
-- main + GitHub = `58a39bd` (Aufträge 1–4 abgenommen; `/Applications` = Bundle aus `027d6b3`, Nummer v1.6.3).
-- NUR im Worktree-Zweig `claude/program-interface-overview-b4216c` (ungepusht, sauber committet bis `1f8389a`):
-  Auftrag 5 (Meister-DB) + Auftrag 6 (Revision, Schema v3) + Abnahme-Änderungen (Fenstergröße, Seite neu geordnet:
-  Schritte ①②③ farbig grün/blau/grau, Menüs „Bericht“/„Einstellungen“, Menü „Gewählte Stellung …“, Klartexte)
-  + Handbuch Kap. 16 „Theorieanalyse“ (md+pdf) + `docs/Zusammenfassung_Auftrag_6.md`.
-- Lokale Tags (ungepusht): `auftrag4-abgenommen` (58a39bd), `auftrag5-selbsttest` (139dfec).
-- **2026-11-30:** Red-Team-Prüfpaket (Weiß-Repertoire, Dateien 1–4) in `docs/pruefpaket_2026-11-30/` (NICHT
-  committet, enthält Achims echte Daten) + Kopie `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30`. Ergänzende
-  Red-Team-Prüfung A6 → Korrekturen in `2b4b323` (Kapitelzuordnung eindeutig + Fingerabdrücke, Zusammenführung über
-  Zugübergänge/Kommentare/Gesamtabdeckung, Zugumstellung ohne 50-Züge-Zähler, Klasse A »gravierender
-  Bewertungsverlust« + Materialbeleg, vier Abschlussstufen `rv.final_status`); Tests 858 + 6 skip.
-  Offen (Freigabe nötig): Klasse-D-Text/Stufe; Test-Bundle NEU bauen (dist/ ist noch 246f744 = ohne Korrekturen).
-- Test-Bundle `dist/` aus `246f744` (Selbsttest 14/14, OHNE die Korrekturen von 2b4b323). Start:
-  `OPENING_TRAINER_DATA_DIR=/tmp/ot-test "dist/Opening Trainer.app/Contents/MacOS/Opening Trainer"`.
-  **Testdaten gesichert** (wegen /tmp-Löschung beim Neustart): `~/Documents/OpeningTrainer-Testdaten/ot-test`
-  (Weiß-Repertoire, 624 Engine-Analysen ≈ 2 h Rechenzeit, Meisterdaten-Cache). Falls /tmp/ot-test fehlt:
-  `cp -R ~/Documents/OpeningTrainer-Testdaten/ot-test /tmp/ot-test`.
-- **Nächste Schritte (Reihenfolge):**
-  1. Achims Handabnahme im Test-Bundle fortsetzen (Testanleitung: ① ② ③, „Gewählte Stellung …“ → Status,
-     Kommentar, Kandidaten vergleichen, Änderung vorschlagen; „Vorschläge & neue Fassung“; Referenzpartien;
-     Zeiträume; Export). Ganzes Weiß-Repertoire ist bereits durch ① ② (alles grün).
-  2. **Prüfpunkt offen:** viele „Dringende Revision“ der Klasse C (Stellung schlecht) bei Französisch-/Caro-Kann-
-     Vorstoß (Weiß) wirken unplausibel → Achim schickt Bildschirmfoto des Detailtexts einer BCI-Zeile; Ursache klären
-     (PGN-Fehler? Sichtweise? Schwelle?), bevor er dort Zeit investiert.
-  3. Optional angeboten: Kriterium-Feld in der Revisionsansicht ausblenden; Notation in Analysetexten auf S/L/T/D.
-  4. Nach Achims ausdrücklicher Freigabe: ff-merge nach main (Haupt-Checkout), `git push` inkl. beider Tags,
-     /Applications ersetzen (vorher prüfen, dass keine Produktions-App läuft). Release nur auf Wunsch.
+**Morgen zu tun (Reihenfolge, jeweils Achims OK abwarten):**
+1. Theorieanalyse in der ECHTEN App nutzbar machen — Achim entscheidet:
+   a) **Übernehmen** (Vorschlag): `analysis_cache.json` + `opening_db_cache.json` aus
+      `ot-test-stand-20261130-abend` in die Produktionsdaten kopieren — vorher Produktionsdaten sichern, App beenden,
+      prüfen, dass der Engine-Fingerabdruck (Stockfish-Binary-SHA im Cache) zur installierten App passt; danach in der
+      App ① ② starten → müssen aus dem Cache sofort grün werden (0 neue Rechnungen). ODER
+   b) **Neu rechnen** in der App (① ≈ 2 h, ② Meisterdaten).
+2. Achim arbeitet die Befunde durch (③): 33 dringend / 61 hoch. Schachliche Baustellen (verifiziert T30):
+   Alapin 4…Lg4 5.Sf3? (5.Dxg4 gewinnt Figur) · Französisch 6.a3 a5 7.Ld3 … 9.O-O? (9…c4!) und 10.Te1 ·
+   Caro-Kann Kurzsystem 9.Sxf5? / 10.Ld3 · Skandinavisch 10.g4 Lg6 11.Se5? · fehlende Hauptzug-Antworten
+   (Philidor 6…dxe5 96 %, Italienisch-/Seltene-Züge-Kapitel). Hilfe anbieten: Kapitel für Kapitel, Vorschlag →
+   neue Fassung → Fassungsvergleich.
+3. Offene Entscheidungen Achims (nichts davon ungefragt umsetzen):
+   - Klasse-D-Grenzen 50 % (dringend) / 20 % (hoch) bestätigen oder ändern (`revision.D_VERY_FREQUENT/D_FREQUENT`).
+   - Notation in Analysetexten auf S/L/T/D (aktuell englische SAN in Befund-Texten).
+   - Handbuch-Bilder Kap. 16 neu (zeigen noch keinen Klasse-D-Text).
+   - Neue Versionsnummer (z. B. 1.7.0) nur über `./tools/release.sh` (CHANGELOG, README DE+EN, Handbuch).
+4. Aufräumen: Worktree `loving-wilson-dec808` + Zweig `claude/program-interface-overview-b4216c` entfernen
+   (der unversionierte Ordner `docs/pruefpaket_2026-11-30/` darin ist nach `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/`
+   kopiert — vor dem Löschen Vollständigkeit vergleichen); `dist/` im Worktree ist nur Test-Bundle.
 - jsonschema per pip --user installiert (nur Tests). Echte DB-Tests nur mit `OT_REAL_DB=1` (Token aus QSettings).
-- Echter Fund aus Auftrag 3: Achims PGN Alapin `4...Bg4 5.Nf3` — 5.Qxg4 gewinnt eine Figur (Achim ändert selbst).
 
 Neue Bausteine (nicht neu erfinden):
 - `opening_trainer/pgn_errors.py` PGN-Fehlerprotokoll + eigener Leser (umgeht Fehler-Erholung von
