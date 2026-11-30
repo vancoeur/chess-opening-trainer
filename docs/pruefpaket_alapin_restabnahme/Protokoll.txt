@@ -1,0 +1,17 @@
+Analyse Testrepertoire_Weiss.pgn: 36 Stellungen, Zustand abgeschlossen, Datenbank complete {'ok': 33, 'empty': 2, 'failed': 0, 'not_queried': 0, 'from_cache': 0, 'stale': 0, 'limited': 0, 'planned': 35}
+Befund: dringend Klassen ABI
+  - A dringend Nf3: gravierender Bewertungsverlust 470 cp ≥ 300 cp gegenüber Qxg4 — taktisch belegt: verpasster Materialgewinn (3 Bauerneinheiten; Qxg4 Nc6 Qf3 Qe6+ Qe2 Qxe2+ …)
+  - B dringend Nf3: Zugqualität dringend (Verlust 470 cp, Grundlage root_moves)
+  - I keine keine Meisterpartien mit dieser Stellung — kein Praxisvergleich möglich
+Kandidatenvergleich (Tiefe 30, MultiPV 3 vollständig True ): Qxg4 +4.63 (T30), Ne2 +0.28 (T30), Nf3 +0.00 (T30)
+Vorschlag: nach 3…Qxd5 4.d4 4…Bg4: 5.Nf3 → 5.Qxg4 (alter Zug wird entfernt) | Status bestaetigt
+Neue Fassung: Testrepertoire_Weiss_revidiert_2026-11-30.pgn | Original byte-gleich: True
+Analyse Testrepertoire_Weiss_revidiert_2026-11-30.pgn: 36 Stellungen, Zustand abgeschlossen, Datenbank complete {'ok': 32, 'empty': 3, 'failed': 0, 'not_queried': 0, 'from_cache': 34, 'stale': 0, 'limited': 0, 'planned': 35}
+Fassungsvergleich: vollständig untersucht, aber 10 Befund(e) weiter offen | behoben 1 | offen 10 | neue kritische 0
+Export Ausgangsfassung: Prüfung ok | Schema 3
+  Stufe analysis_complete: erfuellt 
+  Stufe findings_processed: offen 10 von 11 Befund(en) ab »untersuchen« noch nicht entschieden
+  Stufe changes_validated: erfuellt 
+  Stufe finally_revised: offen Stufe »Schachtheoretische Befunde vollständig bearbeitet« nicht erfüllt; 10 Befund(e) in der neuen Fassung weiter offen (nicht bewusst beibehalten)
+  bestätigte Änderungen: 1 | Nachweise: ['new_version', 'version_comparison']
+Wiederherstellung: Bearbeitungsstand identisch True | Abschlussstufen identisch True | Neu-Export gültig True | Revision identisch True

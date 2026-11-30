@@ -1,0 +1,5 @@
+﻿finding_id,type,at,from,to,text
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-30T18:36:15+01:00,offen,in_untersuchung,Alapin 5.Sf3 prüfen
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-30T18:40:30+01:00,in_untersuchung,aenderung_vorgeschlagen,5.Sf3 -> 5.Dxg4
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,decision,2026-11-30T18:40:30+01:00,aenderung_vorgeschlagen,aenderung_bestaetigt,5.Dxg4 übernommen
+rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - hmc1,comment,2026-11-30T18:40:30+01:00,,,Referenzvergleich: 5.Dxg4 gewinnt den ungedeckten Läufer g4.

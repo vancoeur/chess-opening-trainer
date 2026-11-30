@@ -100,7 +100,18 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-29 (Sitzungsende) — Fortsetzung am nächsten Tag hier ansetzen:**
+**Stand 2026-11-30 abends — Finale Restabnahme A6 umgesetzt (Commit `2fef2f8`, lokal, ungepusht):**
+- Klasse D getrennt (relativ/absolut/Meisterpraxis/Gefährdung/Dringlichkeit, `revision.missing_move_assessment`,
+  Grenzen 50 %/20 % zur Bestätigung durch Achim offen); verändertes Zielkapitel nur nach ausdrücklicher
+  Neubestätigung (`rc.ReconfirmRequired`, `rc.reconfirm_chapter`, UI `_confirm_changed_chapter`).
+- C-Befunde T30 bestätigt (7/7), Sichtweise 17/17, Alapin-Prüfpaket `docs/pruefpaket_alapin_restabnahme/`.
+- Tests 881 + 6 skip, real 39/39; Test-Bundle aus `2fef2f8` (Selbsttest 14/14) läuft mit /tmp/ot-test.
+- Korrekturbericht `docs/Korrekturbericht_Restabnahme_Auftrag_6.md/.pdf`; Prüfpaket-Nachtrag in
+  `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/Nachtrag_Restabnahme/`. Testdaten-Sicherung vor dem Neubau:
+  `~/Documents/OpeningTrainer-Testdaten/ot-test-sicherung-20261130-1929`.
+- Offen: Achims Handabnahme + Freigabe (merge/push/install).
+
+**Stand 2026-11-29 (Sitzungsende):**
 - main + GitHub = `58a39bd` (Aufträge 1–4 abgenommen; `/Applications` = Bundle aus `027d6b3`, Nummer v1.6.3).
 - NUR im Worktree-Zweig `claude/program-interface-overview-b4216c` (ungepusht, sauber committet bis `1f8389a`):
   Auftrag 5 (Meister-DB) + Auftrag 6 (Revision, Schema v3) + Abnahme-Änderungen (Fenstergröße, Seite neu geordnet:
