@@ -338,7 +338,7 @@ Oben stehen drei Knöpfe in der Reihenfolge, in der du vorgehst. Die Farbe zeigt
 | **blau** | dieser Schritt ist als Nächstes dran |
 | **grau** | noch nicht dran |
 
-Ein Schritt wird nur grün, wenn er **vollständig** gelaufen ist — ein abgebrochener Lauf bleibt blau.
+Ein Schritt wird nur grün, wenn er **vollständig** gelaufen ist — ein abgebrochener Lauf bleibt blau. Schritt ③ wird erst grün, wenn **alle Befunde ab „Untersuchen" entschieden** sind — bloßes Ansehen der Liste zählt nicht.
 Unter den Knöpfen steht **„Stand:"** — dort liest du ab, was gerade läuft und ob alles vollständig ist (z. B. „Datenbank (Meister …): vollständig · … 0 fehlgeschlagen").
 
 ① **Engine-Analyse starten** — Stockfish rechnet alle Stellungen durch. Für ein großes Repertoire (rund 600 Stellungen) dauert das beim ersten Mal **ein bis zwei Stunden**. Du kannst jederzeit **Abbrechen**; ein neuer Start setzt fort, denn fertige Stellungen liegen im **Zwischenspeicher** — ein zweiter Lauf dauert nur Sekunden.
@@ -355,6 +355,15 @@ Unter den Knöpfen steht **„Stand:"** — dort liest du ab, was gerade läuft 
 und ob der Zwischenspeicher genutzt wird („Cache nutzen" · „veraltete neu laden" · „alles neu laden"). Der Knopf **„alle Datenbankzüge mit Stockfish nachrechnen"** lässt Stockfish zusätzlich die Meisterzüge bewerten, die in Schritt ① nicht dabei waren.
 
 ③ **Befunde durchgehen** — öffnet die **Revisionsansicht** (16.4).
+
+Die Zeile **„Abschluss:"** zeigt vier **getrennte** Stufen (✓ erfüllt · ✗ offen · – entfällt). Keine folgt automatisch aus einer anderen:
+
+| Stufe | erfüllt, wenn … |
+|---|---|
+| Analyse vollständig durchgeführt | ① und ② ganz durchgelaufen, keine Stellung unvollständig (keine Klasse J) |
+| Schachtheoretische Befunde vollständig bearbeitet | jeder Befund ab „Untersuchen" hat einen entschiedenen Status (Beibehalten, Änderung bestätigt, Bewusst zurückgestellt) und kein Vorschlag ist unentschieden |
+| Repertoireänderungen vollständig validiert | jede bestätigte Änderung steckt in einer neuen Fassung **und** diese wurde neu analysiert und vollständig verglichen (16.6) — „entfällt", wenn nichts bestätigt ist |
+| Repertoire abschließend revidiert | die drei Stufen davor erfüllt, nichts zurückgestellt, und im letzten Fassungsvergleich sind nur noch bewusst beibehaltene Befunde offen |
 
 ### 16.3 Die Ergebnislisten
 
@@ -398,7 +407,7 @@ Hier steht **ein Befund je Stellung**, sortiert nach Priorität (oben das Wichti
 | Priorität | Bedeutung |
 |---|---|
 | Taktischer Mattbefund | Matt verpasst oder ins Matt gelaufen |
-| Dringende Revision | dein Zug verliert sehr viel (ab 1 Bauer; ab 3 Bauern zählt er als taktischer Fehler) |
+| Dringende Revision | dein Zug verliert sehr viel (ab 1 Bauer; ab 3 Bauern als „gravierender Bewertungsverlust", Klasse A) |
 | Hohe Priorität | deutlicher Verlust oder wichtiger fehlender Gegnerzug |
 | Untersuchen | merklicher Verlust, häufiger fehlender Gegnerzug, widersprüchliche Ergebnisse |
 | Unzureichende Datenbasis | eine Analyse fehlt oder wurde abgebrochen — gilt **nie** als bestanden |
@@ -409,7 +418,7 @@ Hier steht **ein Befund je Stellung**, sortiert nach Priorität (oben das Wichti
 
 | Klasse | Bedeutung |
 |---|---|
-| A | Taktischer Fehler |
+| A | Gravierender Bewertungsverlust (ab 3 Bauern) oder Mattbefund. **„Taktisch belegt"** steht nur dabei, wenn die Hauptvarianten einen Materialunterschied von mindestens 2 Bauerneinheiten zeigen (Materialverlust oder verpasster Materialgewinn) — sonst „keine taktische Ursache nachgewiesen" |
 | B | Dein Zug verliert gegenüber dem besten Zug |
 | C | Die Stellung ist für deine Farbe schlecht |
 | D | Eine relevante gegnerische Fortsetzung fehlt |
@@ -429,7 +438,7 @@ Rechts unter **„— Revision:"** steht, **warum** der Befund diese Priorität 
 
 > **Tipp:** Arbeite **Kapitel für Kapitel**: Textfilter = Kapitelname, Status = „Offen".
 
-**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
+**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt (auch wenn sie dort über eine andere Zugfolge erreicht wird). „+110 cp für den Gegner" bei einem fehlenden Gegnerzug heißt: **110 cp besser für den Gegner als die Antwort, die du vorbereitet hast** — nicht, dass er danach besser steht. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
 
 ### 16.5 Das Menü „Gewählte Stellung …"
 
@@ -472,7 +481,9 @@ So sah der echte Ablauf mit dem Alapin-Fund aus:
 
 ![Vorschläge & neue Fassung](handbuch/27_theorie_vorschlaege.png)
 
-Vor dem Erzeugen prüft die App, ob alle Züge legal sind, ob ungewollt Varianten verloren gehen und ob Zugumstellungen in anderen Kapiteln betroffen sind. Ergebnis: eine **neue** Datei „…_revidiert_‹Datum›.pgn" plus eine Datei mit dem **Unterschied** zur alten Fassung. Dein Original bleibt **unverändert**.
+**Kapitel eindeutig:** Kommt die Stellung mehrfach vor oder passen mehrere Kapitel (z. B. zwei gleichnamige Kapitel, in der App „X" und „X (2)"), fragt die App **ausdrücklich**, wofür der Vorschlag gilt — sie nimmt nie einfach das erste. Hat sich die Quelldatei seit dem Vorschlag verändert, ordnet sie ihn nur zu, wenn das Kapitel noch **eindeutig** zu finden ist; sonst wird der Vorschlag blockiert (bitte neu anlegen).
+
+Vor dem Erzeugen prüft die App, ob alle Züge legal sind, ob ungewollt Varianten verloren gehen und ob Zugumstellungen in anderen Kapiteln betroffen sind. **Zusammenführen** einer redundanten Variante geht nur, wenn **jeder Zugübergang** (Stellung + Zug, auch der Zug in die Variante hinein) anderswo vorkommt und **keine Kommentare oder Bewertungszeichen** nur dort stehen — sonst lehnt die App ab, damit deine Repertoireabdeckung nie schrumpft. Ergebnis: eine **neue** Datei „…_revidiert_‹Datum›.pgn" plus eine Datei mit dem **Unterschied** zur alten Fassung. Dein Original bleibt **unverändert**.
 
 Mögliche Vorschlagsarten: Repertoirezug ersetzen (alter Zug wahlweise als Nebenvariante behalten) · gegnerische Fortsetzung ergänzen · Variantenende erweitern · redundante Variante zusammenführen · Zugreihenfolge ändern · theoretischen Kommentar ergänzen.
 

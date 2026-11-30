@@ -168,4 +168,18 @@ def test_work_steps_are_colour_coded_in_order(tmp_path, monkeypatch):
     _query(page, odb.ExplorerClient("lip_test", transport=FakeTransport(), min_interval_s=0, sleep=lambda s: None))
     assert page.step_states() == ["done", "done", "next"]
     page.go_to_findings()
+    # Ansehen allein ist keine Bearbeitung (Red-Team-Prüfung): ③ bleibt »nächster Schritt«
+    assert page.step_states() == ["done", "done", "next"] and not page.rev_go_btn.text().endswith("✓")
+    from opening_trainer import revision as rv
+    from qt_app.i18n import t as _t
+    lbl = {k: _t(de, en) for k, de, en in rv.FINAL_STAGES}
+    assert page.final_status()["findings_processed"]["state"] == rv.FS_OPEN
+    assert "✗\u00a0" + lbl["findings_processed"] in page.final_lbl.text()
+    for f in page.findings():
+        if rv.PRIORITY_RANK[f.priority] >= rv.PRIORITY_RANK[rv.P_CHECK]:
+            page.rev_state.set_status(f.id, "beibehalten", "geprüft")
+    page.save_rev_state()
     assert page.step_states() == ["done", "done", "done"] and page.rev_go_btn.text().endswith("✓")
+    assert "✓\u00a0" + lbl["findings_processed"] in page.final_lbl.text()
+    assert "–\u00a0" + lbl["changes_validated"] in page.final_lbl.text()                     # keine Änderung bestätigt
+    assert "✓\u00a0" + lbl["finally_revised"] in page.final_lbl.text()

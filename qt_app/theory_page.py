@@ -356,6 +356,16 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         strow.addWidget(st_lbl, 0, QtCore.Qt.AlignTop)
         strow.addWidget(self.status, 1)
         outer.addLayout(strow)
+        fsrow = QtWidgets.QHBoxLayout()                    # vier getrennte Abschlussstufen (Red-Team-Prüfung)
+        fs_lbl = QtWidgets.QLabel(t("Abschluss:", "Completion:"))
+        fs_lbl.setObjectName("rowname")
+        self.final_lbl = QtWidgets.QLabel("—")
+        self.final_lbl.setWordWrap(True)
+        self.final_lbl.setToolTip(t("✓ erfüllt · ✗ offen · – entfällt (keine bestätigten Änderungen)",
+                                    "✓ fulfilled · ✗ open · – not applicable (no confirmed changes)"))
+        fsrow.addWidget(fs_lbl, 0, QtCore.Qt.AlignTop)
+        fsrow.addWidget(self.final_lbl, 1)
+        outer.addLayout(fsrow)
         self.ref_btn = QtGui.QAction(t("Referenzanalyse (Stockfish, gründlich)", "Reference analysis (Stockfish, thorough)"), self)
         self.ref_btn.triggered.connect(lambda: self.start_reference())
         # EIN Menü für alles, was die gewählte Stellung betrifft (Knopf + Rechtsklick in der Tabelle)
@@ -561,8 +571,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         done1 = rep is not None and rep.state == th.STATE_DONE
         db = getattr(rep, "database", None) if rep is not None else None
         done2 = db is not None and db.state == "complete"
-        reviewed = self.view.currentData() == VIEW_REV if hasattr(self, "view") else False
-        done = [done1, done2, done1 and done2 and reviewed]
+        # ③ gilt erst als erledigt, wenn alle Befunde ab »untersuchen« ENTSCHIEDEN sind — bloßes
+        # Ansehen der Befundliste ist keine Bearbeitung (Red-Team-Prüfung, Abschlussstatus)
+        fs = self.final_status() if (done1 and done2 and hasattr(self, "final_status")) else None
+        processed = bool(fs and fs["findings_processed"]["state"] == "erfuellt")
+        done = [done1, done2, done1 and done2 and processed]
         states, nxt = [], False
         for d in done:
             if d:
@@ -581,6 +594,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         labels = ((self.start_btn, ("①  Engine-Analyse starten", "①  Start engine analysis")),
                   (self.db_btn, ("②  Meisterpraxis abfragen", "②  Query master practice")),
                   (self.rev_go_btn, ("③  Befunde durchgehen", "③  Review findings")))
+        if hasattr(self, "final_lbl"):
+            self.final_lbl.setText(self.final_status_text() if self.report is not None else "—")
         for (btn, (de, en)), state in zip(labels, self.step_states()):
             btn.setText(t(de, en) + ("  ✓" if state == "done" else ""))
             btn.setStyleSheet(f"QPushButton {{ {self.STEP_STYLE[state]} }} "

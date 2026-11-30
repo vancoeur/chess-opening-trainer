@@ -33,7 +33,7 @@ from opening_trainer import theory as th
 
 # --- Befundklassen -------------------------------------------------------------------------
 CLASSES = {
-    "A": ("Taktischer Fehler", "Tactical error"),
+    "A": ("Gravierender Bewertungsverlust / Mattbefund", "Severe evaluation loss / mate finding"),
     "B": ("Relativer Bewertungsverlust des Repertoirezugs", "Relative evaluation loss of the repertoire move"),
     "C": ("Absolut problematische Stellung", "Absolutely problematic position"),
     "D": ("Fehlende relevante gegnerische Fortsetzung", "Missing relevant opponent continuation"),
@@ -57,7 +57,72 @@ PRIORITY_LABELS = {
     P_MATE: ("Taktischer Mattbefund", "Tactical mate finding"),
 }
 _FROM_TH = {th.PRIO_CHECK: P_CHECK, th.PRIO_HIGH: P_HIGH, th.PRIO_URGENT: P_URGENT, th.PRIO_MATE: P_MATE}
-TACTICAL_LOSS_CP = 300            # ab hier gilt ein Repertoirezug als taktischer Fehler (Klasse A)
+TACTICAL_LOSS_CP = 300            # ab hier: gravierender Bewertungsverlust (Klasse A). »Taktisch« heißt er NUR,
+                                  # wenn die Hauptvarianten einen Materialunterschied belegen (tactical_evidence)
+TACTICAL_MATERIAL = 2             # Bauerneinheiten Unterschied am ruhigen Ende der Hauptvarianten
+_PIECE_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def _material(board: chess.Board, color: chess.Color) -> int:
+    return sum(v * (len(board.pieces(pt, color)) - len(board.pieces(pt, not color))) for pt, v in _PIECE_VALUE.items())
+
+
+TACTICAL_PLIES = 12               # nur die ersten Halbzüge einer Hauptvariante gelten als Beleg
+
+
+def _pv_quiet_material(board: chess.Board, pv_uci, color: chess.Color):
+    """Materialbilanz (Sicht ``color``) am letzten RUHIGEN Punkt der ersten ``TACTICAL_PLIES``
+    Halbzüge der Hauptvariante (Zug davor kein Schlagzug und kein Schach — kein halber Abtausch).
+    None, wenn es keinen solchen Punkt gibt oder die Variante nicht legal ist."""
+    b = board.copy(stack=False)
+    quiet = None
+    for u in list(pv_uci or ())[:TACTICAL_PLIES]:
+        try:
+            mv = chess.Move.from_uci(u)
+        except ValueError:
+            return None
+        if mv not in b.legal_moves:
+            return None
+        cap = b.is_capture(mv)
+        b.push(mv)
+        if not cap and not b.is_check():
+            quiet = _material(b, color)
+    return quiet
+
+
+def tactical_evidence(row) -> dict | None:
+    """Konkreter taktischer Beleg für einen gravierenden Bewertungsverlust (sonst None):
+    - mit gespeicherter Variante des Repertoirezugs: am ruhigen Punkt der Hauptvarianten steht die
+      ziehende Seite nach dem Repertoirezug um ≥ ``TACTICAL_MATERIAL`` Bauerneinheiten schlechter
+      als nach dem besten Zug (Materialverlust bzw. verpasster Materialgewinn);
+    - ohne sie (Einzelzugsuche): die Hauptvariante des besten Zugs gewinnt selbst ≥ ``TACTICAL_MATERIAL``
+      Bauerneinheiten (verpasster Materialgewinn).
+    Ohne solchen Beleg ist es »nur« ein gravierender Bewertungsverlust."""
+    try:
+        board = chess.Board(row.fen)
+    except ValueError:
+        return None
+    cands = {c.move_uci: c for c in (row.candidates or ())}
+    best, rep = cands.get(row.best_uci), cands.get(row.move_uci)
+    if best is None or best is rep:
+        return None
+    color = board.turn
+    m0 = _material(board, color)
+    mb = _pv_quiet_material(board, best.pv_uci, color)
+    if mb is None:
+        return None
+    if rep is not None:
+        mr = _pv_quiet_material(board, rep.pv_uci, color)
+        if mr is None or mb - mr < TACTICAL_MATERIAL:
+            return None
+        kind = "material_loss" if mr <= m0 - TACTICAL_MATERIAL else "missed_win"
+        return {"kind": kind, "material_diff": mb - mr, "basis": "both_lines",
+                "best_pv_san": list(best.pv_san[:10]), "move_pv_san": list(rep.pv_san[:10])}
+    if mb - m0 < TACTICAL_MATERIAL:
+        return None
+    return {"kind": "missed_win", "material_diff": mb - m0, "basis": "best_line_only",
+            "best_pv_san": list(best.pv_san[:10]), "move_pv_san": []}
+
 
 # --- Bearbeitungsstatus -------------------------------------------------------------------------
 STATUSES = {
@@ -68,6 +133,15 @@ STATUSES = {
     "zurueckgestellt": ("Bewusst zurückgestellt", "Deliberately deferred"),
 }
 END_DELIBERATE, END_NEEDS_WORK = "bewusst_abgeschlossen", "weiter_untersuchen"
+OPEN_STATUSES = ("offen", "in_untersuchung", "nachanalyse", "aenderung_vorgeschlagen")   # noch nicht entschieden
+VAL_NEW_VERSION, VAL_COMPARISON = "new_version", "version_comparison"
+FS_DONE, FS_OPEN, FS_NA = "erfuellt", "offen", "entfaellt"
+FINAL_STAGES = (
+    ("analysis_complete", "Analyse vollständig durchgeführt", "Analysis fully performed"),
+    ("findings_processed", "Schachtheoretische Befunde vollständig bearbeitet", "Chess findings fully processed"),
+    ("changes_validated", "Repertoireänderungen vollständig validiert", "Repertoire changes fully validated"),
+    ("finally_revised", "Repertoire abschließend revidiert", "Repertoire finally revised"),
+)
 
 
 @dataclass
@@ -113,6 +187,7 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
     end_by: dict = {}
     for e in report.endpoints:
         end_by.setdefault(e.position_key, []).append(e)
+    same_board = _same_board_index(report)
     gaps_by: dict = {}
     for g in repertoire_gaps(report, state):
         gaps_by.setdefault(g["position_key"], []).append(g)
@@ -131,8 +206,20 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
             if r.verdict in (ee.MISSED_MATE, ee.INTO_MATE):
                 rules.append(Rule("A", P_MATE, f"{r.move_san}: {'Matt verpasst' if r.verdict == ee.MISSED_MATE else 'läuft ins Matt'}", src))
             elif r.loss_cp is not None and r.loss_cp >= TACTICAL_LOSS_CP:
-                rules.append(Rule("A", P_URGENT, f"{r.move_san}: Verlust {r.loss_cp} cp ≥ {TACTICAL_LOSS_CP} cp "
-                                                 f"gegenüber {r.best_san}", src))
+                tac = tactical_evidence(r)
+                if tac is None:
+                    why = ("keine taktische Ursache nachgewiesen (Hauptvarianten zeigen keinen Materialunterschied "
+                           f"≥ {TACTICAL_MATERIAL} Bauerneinheiten)")
+                elif tac["kind"] == "missed_win":
+                    why = (f"taktisch belegt: verpasster Materialgewinn ({tac['material_diff']} Bauerneinheiten; "
+                           f"{' '.join(tac['best_pv_san'][:6])} …)")
+                else:
+                    why = (f"taktisch belegt: Materialverlust nach {r.move_san} ({tac['material_diff']} Bauerneinheiten; "
+                           f"{' '.join(tac['move_pv_san'][:6])} …)")
+                rules.append(Rule("A", P_URGENT, f"{r.move_san}: gravierender Bewertungsverlust {r.loss_cp} cp "
+                                                 f"≥ {TACTICAL_LOSS_CP} cp gegenüber {r.best_san} — {why}",
+                                  {**src, "tactical": tac is not None,
+                                   "tactical_kind": tac["kind"] if tac else None}))
             if r.priority in _FROM_TH and r.verdict not in (ee.MISSED_MATE, ee.INTO_MATE):
                 rules.append(Rule("B", _FROM_TH[r.priority], f"{r.move_san}: Zugqualität {r.priority} "
                                                               f"(Verlust {r.loss_cp} cp, Grundlage "
@@ -211,6 +298,13 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
             elif r.status == odb.ST_EMPTY:
                 rules.append(Rule("I", P_NONE, "keine Meisterpartien mit dieser Stellung — kein Praxisvergleich möglich",
                                   {"kind": "database", "games": 0}))
+        # K — Zugumstellung über anderen 50-Züge-Zähler (gleiches Brett, getrennt analysiert)
+        twins = [k for k in same_board.get(_board_id(key), []) if k != key]
+        if twins:
+            chs = sorted({o["chapter"] for k in twins for o in pos_index[k]["occurrences"]})
+            rules.append(Rule("K", P_NONE, "gleiche Stellung auch über eine andere Zugfolge erreicht (anderer "
+                                           f"50-Züge-Zähler, getrennt bewertet; Kapitel: {', '.join(chs)})",
+                              {"kind": "position", "same_board_keys": twins}))
         # K — Zugumstellung / Mehrfachvorkommen
         occ = p["occurrences"]
         if len({(o["chapter"], o["path"]) for o in occ}) > 1:
@@ -239,6 +333,22 @@ def _ev(ev) -> str:
 
 
 # --- Lückenarten (Abschnitt 6) --------------------------------------------------------------------
+def _board_id(key: str) -> str:
+    """Stellungskennung ohne 50-Züge-Zähler (nur für den Zugumstellungs-Abgleich, nicht für den Cache)."""
+    return key.rsplit(" hmc", 1)[0]
+
+
+def _same_board_index(report: th.TheoryReport) -> dict:
+    """Brettstellung (EPD) -> alle Stellungskennungen, die sich nur im 50-Züge-Zähler unterscheiden.
+    Im historienbezogenen Modus nicht anwendbar (dort zählt der Zugverlauf mit) -> leer."""
+    if report.history:
+        return {}
+    out: dict = {}
+    for p in report.positions:
+        out.setdefault(_board_id(p["position_key"]), []).append(p["position_key"])
+    return out
+
+
 def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = None) -> list:
     """Unterscheidet Lückenarten. Fehlende Gegnerzüge: Engine-Kandidaten (Priorität ≥ untersuchen)
     und — falls vorhanden — Datenbankkandidaten (häufig / Engine-kritisch / beides). Für jeden wird
@@ -248,6 +358,7 @@ def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = Non
     color = report.color
     pos_index = {p["position_key"]: p for p in report.positions}
     own_keys = {r.position_key for r in report.own}
+    same_board = _same_board_index(report)
     gaps = []
     db = report.database
     for opp in report.opponent:
@@ -281,6 +392,10 @@ def repertoire_gaps(report: th.TheoryReport, state: "RevisionState | None" = Non
             nb = board.copy(stack=report.history)
             nb.push(mv)
             k2 = analysis_key(nb, report.history)
+            if k2 not in pos_index and not report.history:
+                # gleiche Brettstellung, nur anderer 50-Züge-Zähler (Zugumstellung) — bevorzugt mit Fortsetzung
+                same = same_board.get(_board_id(k2), [])
+                k2 = next((k for k in same if k in own_keys), same[0] if same else k2)
             target = pos_index.get(k2)
             if target is not None and k2 in own_keys:
                 o = next(o for o in target["occurrences"] if o["kind"] == "own")
@@ -324,6 +439,14 @@ class RevisionState:
     end_marks: dict = field(default_factory=dict)     # "key|chapter|path" -> {mark, at, reason}
     comparisons: list = field(default_factory=list)   # CandidateComparison (als dict)
     proposals: list = field(default_factory=list)     # Vorschläge (als dict, siehe revision_changes)
+    validations: list = field(default_factory=list)   # Nachweise: neue Fassung erzeugt / Fassungsvergleich
+
+    def record_validation(self, kind: str, **data) -> dict:
+        if kind not in (VAL_NEW_VERSION, VAL_COMPARISON):
+            raise ValueError("unbekannte Validierungsart")
+        e = {"kind": kind, "at": now(), **data}
+        self.validations.append(e)
+        return e
 
     # Status / Entscheidungen
     def status(self, fid: str) -> str:
@@ -366,14 +489,14 @@ class RevisionState:
     # Speicherung
     def to_dict(self) -> dict:
         return {"format": 1, "findings": self.findings, "end_marks": self.end_marks,
-                "comparisons": self.comparisons, "proposals": self.proposals}
+                "comparisons": self.comparisons, "proposals": self.proposals, "validations": self.validations}
 
     @classmethod
     def from_dict(cls, d) -> "RevisionState":
         if not isinstance(d, dict):
             return cls()
         return cls(dict(d.get("findings", {})), dict(d.get("end_marks", {})),
-                   list(d.get("comparisons", [])), list(d.get("proposals", [])))
+                   list(d.get("comparisons", [])), list(d.get("proposals", [])), list(d.get("validations", [])))
 
     @classmethod
     def load(cls, path) -> "RevisionState":
@@ -519,6 +642,92 @@ def comparison_to_json(c: dict) -> dict:
     from opening_trainer.theory_export import eval_json
     return {**c, "results": [{**r, "eval": eval_json(r["eval"]) if isinstance(r["eval"], ee.Evaluation) else r["eval"]}
                              for r in c["results"]]}
+
+
+# --- Abschlussstatus (vier getrennte Stufen) -----------------------------------------------------
+def final_status(report: th.TheoryReport, state: "RevisionState | None", findings: list | None = None) -> dict:
+    """Vier ausdrücklich getrennte Stufen — keine folgt automatisch aus einer anderen:
+    1. Analyse vollständig durchgeführt (Engine + Datenbank, keine Klasse J),
+    2. Befunde ab »untersuchen« alle entschieden (kein offener Status, kein unentschiedener Vorschlag),
+    3. bestätigte Änderungen in einer neuen Fassung erzeugt UND diese Fassung vollständig nachgeprüft
+       (»entfällt«, wenn keine Änderung bestätigt ist),
+    4. abschließend revidiert: 1–3 erfüllt, nichts zurückgestellt, im letzten Fassungsvergleich nur
+       noch bewusst beibehaltene Befunde, keine neuen kritischen Stellungen."""
+    from opening_trainer import revision_changes as rc
+    state = state or RevisionState()
+    findings = findings if findings is not None else build_findings(report, state)
+    out: dict = {}
+    # 1
+    r1 = []
+    if report.state != th.STATE_DONE:
+        r1.append(f"Engine-Analyse nicht abgeschlossen ({report.state})")
+    inc = sum(1 for p in report.positions if p["status"] != "complete")
+    if inc:
+        r1.append(f"{inc} Stellung(en) nicht vollständig analysiert")
+    db = report.database
+    if db is None:
+        r1.append("keine Datenbankabfrage")
+    else:
+        c = db.counts()
+        if c.get(odb.ST_FAILED, 0) or c.get(odb.ST_NOT_QUERIED, 0):
+            r1.append(f"Datenbank: {c.get(odb.ST_FAILED, 0)} fehlgeschlagen, {c.get(odb.ST_NOT_QUERIED, 0)} nicht abgefragt")
+    j = sum(1 for f in findings if "J" in f.classes)
+    if j:
+        r1.append(f"{j} Befund(e) mit unvollständiger/fehlgeschlagener Grundlage (Klasse J)")
+    out["analysis_complete"] = {"state": FS_OPEN if r1 else FS_DONE, "reasons": r1}
+    # 2
+    rel = [f for f in findings if PRIORITY_RANK[f.priority] >= PRIORITY_RANK[P_CHECK]]
+    undecided = [f for f in rel if state.status(f.id) in OPEN_STATUSES]
+    pending = [p for p in state.proposals if p.get("status") == rc.PROPOSED]
+    r2 = []
+    if undecided:
+        r2.append(f"{len(undecided)} von {len(rel)} Befund(en) ab »untersuchen« noch nicht entschieden")
+    if pending:
+        r2.append(f"{len(pending)} Änderungsvorschlag/-vorschläge weder bestätigt noch abgelehnt")
+    out["findings_processed"] = {"state": FS_OPEN if r2 else FS_DONE, "reasons": r2,
+                                 "relevant": len(rel), "undecided": len(undecided)}
+    # 3
+    confirmed = [p for p in state.proposals if p.get("status") == rc.CONFIRMED]
+    versions = [v for v in state.validations if v.get("kind") == VAL_NEW_VERSION and v.get("ok")]
+    comps = [v for v in state.validations if v.get("kind") == VAL_COMPARISON]
+    r3 = []
+    last_v = None
+    if not confirmed:
+        s3 = FS_NA
+        r3.append("keine bestätigten Änderungen")
+    else:
+        covered = set().union(*(set(v.get("proposal_ids", [])) for v in versions)) if versions else set()
+        miss = [p for p in confirmed if p["id"] not in covered]
+        if miss:
+            r3.append(f"{len(miss)} bestätigte Änderung(en) noch in keiner geprüften neuen Fassung")
+        last_v = max((v["at"] for v in versions), default=None)
+        later = [c for c in comps if last_v is not None and c["at"] >= last_v]
+        if last_v is None or not later:
+            r3.append("neue Fassung noch nicht neu analysiert und mit der Ausgangsfassung verglichen")
+        elif not later[-1].get("fully_examined"):
+            r3.append("Fassungsvergleich NICHT vollständig untersucht: " + "; ".join(later[-1].get("reasons", [])))
+        s3 = FS_OPEN if r3 else FS_DONE
+    out["changes_validated"] = {"state": s3, "reasons": r3 if s3 != FS_DONE else [],
+                                "confirmed": len(confirmed)}
+    # 4
+    r4 = [f"Stufe »{lbl}« nicht erfüllt" for key, lbl, _en in FINAL_STAGES[:3]
+          if out[key]["state"] == FS_OPEN]
+    deferred = [f for f in rel if state.status(f.id) == "zurueckgestellt"]
+    if deferred:
+        r4.append(f"{len(deferred)} Befund(e) bewusst zurückgestellt")
+    if confirmed:
+        later = [c for c in comps if last_v is not None and c["at"] >= last_v]
+        if later:
+            lc = later[-1]
+            not_kept = [k for k in lc.get("open_keys", []) if state.status(k) != "beibehalten"]
+            if not_kept:
+                r4.append(f"{len(not_kept)} Befund(e) in der neuen Fassung weiter offen (nicht bewusst beibehalten)")
+            if lc.get("new_critical_keys"):
+                r4.append(f"{len(lc['new_critical_keys'])} neue kritische Stellung(en) in der neuen Fassung")
+    out["finally_revised"] = {"state": FS_OPEN if r4 else FS_DONE, "reasons": r4}
+    for key, de, en in FINAL_STAGES:
+        out[key]["label"] = de
+    return out
 
 
 # --- Serialisierung der Befunde ------------------------------------------------------------------

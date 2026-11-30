@@ -317,9 +317,26 @@ proposals[] / confirmed_changes[]  {id, kind, file, chapter_index, chapter, path
 db_period_comparisons[]  {position_key, fen, periods[], overlapping_periods[], mixed_sources, moves[{uci, san,
                           per_run[{run_id, games, frequency, score_mover, se, average_rating, listed}], changes[]}], note}
 completeness {engine_state, engine_complete, database_present, database_counts, database_complete}
+validations[{kind: new_version|version_comparison, at, …}]        (Nachweise für Stufe 3)
+final_status {analysis_complete, findings_processed, changes_validated, finally_revised}
+            je {state: erfuellt|offen|entfaellt, reasons[], label}
+proposals[…, source_sha256?, chapter_sha256?, chapter_base?]     (Fingerabdrücke zur Kapitelzuordnung)
 ```
 
-**Befundklassen:** A taktischer Fehler (Matt verpasst/ins Matt, oder Verlust ≥ 300 cp) · B relativer
+**Abschlussstatus (`final_status`)** — vier getrennte Stufen, keine folgt aus einer anderen: (1) Analyse vollständig
+(Engine + Datenbank, keine Klasse J) · (2) alle Befunde ab `untersuchen` entschieden, kein Vorschlag unentschieden ·
+(3) jede bestätigte Änderung in einer erzeugten neuen Fassung UND Fassungsvergleich vollständig untersucht (`entfaellt`
+ohne bestätigte Änderung) · (4) 1–3 erfüllt, nichts zurückgestellt, im letzten Fassungsvergleich nur bewusst
+beibehaltene Befunde offen, keine neuen kritischen Stellungen.
+
+**Kapitelzuordnung von Vorschlägen:** gespeichert werden App-Kapitelname (gleichnamige Kapitel »X«, »X (2)«),
+Index und SHA-256 von Quelldatei und Kapitel. Unveränderte Datei: Index + Name + Zugfolge müssen passen. Veränderte
+Datei: inhaltsgleiches Kapitel (Kapitel-Prüfsumme) oder eindeutiger Name — sonst blockiert. Nie »erstes passendes«.
+
+**Befundklassen:** A gravierender Bewertungsverlust (≥ 300 cp) oder Mattbefund — als »taktisch belegt« nur mit
+Materialbeleg in den Hauptvarianten (≥ 2 Bauerneinheiten am letzten ruhigen Punkt der ersten 12 Halbzüge;
+`source.tactical`, `source.tactical_kind` = material_loss|missed_win), sonst ausdrücklich »keine taktische Ursache
+nachgewiesen« · B relativer
 Bewertungsverlust · C absolut problematische Stellung · D fehlende relevante gegnerische Fortsetzung · E kritische
 Variantenendstellung · F widersprüchliche Engine-Bewertungen · G Abweichung Meisterpraxis ⇔ Engine · H veränderte
 Popularität · I unzureichende Datenbasis · J unvollständige/fehlgeschlagene Analyse · K Mehrfachstellung/Zugumstellung.

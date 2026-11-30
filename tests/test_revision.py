@@ -199,8 +199,11 @@ def test_candidate_sources_and_joint_search_under_reference_conditions():
 
 
 # --- Änderungsvorschläge -----------------------------------------------------------------------
-def _prop(kind, path, params, chapter=0):
-    p = rc.new_proposal(kind, "rep.pgn", chapter, "Alapin", path, params, "Test")
+CHAPTER_NAMES = {0: "Alapin", 1: "Ita", 2: "Zug", 3: "Doppelt"}
+
+
+def _prop(kind, path, params, chapter=0, name=None):
+    p = rc.new_proposal(kind, "rep.pgn", chapter, name or CHAPTER_NAMES[chapter], path, params, "Test")
     rc.decide(p, rc.CONFIRMED, "bestätigt")
     return p
 
@@ -256,10 +259,10 @@ def test_merge_redundant_only_when_all_positions_exist_elsewhere():
 def test_reorder_moves_continuations_to_new_move_order():
     text = '[Event "R"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 *\n'
     p = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3", "b8c6", "f1c4"],
-                                            "new_segment_uci": ["f1c4", "b8c6", "g1f3"]})
+                                            "new_segment_uci": ["f1c4", "b8c6", "g1f3"]}, name="R")
     r = rc.apply_confirmed(text, [p], chess.WHITE)
     assert r["ok"] and "2. Bc4 Nc6 3. Nf3 Bc5 4. c3" in r["text"] and not r["unintended_losses"]
-    wrong = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3"], "new_segment_uci": ["f1c4"]})
+    wrong = _prop("reorder", ["e2e4", "e7e5"], {"old_segment_uci": ["g1f3"], "new_segment_uci": ["f1c4"]}, name="R")
     assert "dieselbe Stellung" in rc.apply_confirmed(text, [wrong], chess.WHITE)["errors"][0]["error"]
 
 
@@ -270,7 +273,7 @@ def test_changes_report_effects_on_other_chapters():
                                        {"line_uci": ["f8c5"]}, 1)], chess.WHITE)
     assert r["ok"]
     text = '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 e5 2. Bc4 Nc6 3. Nf3 *\n'
-    r2 = rc.apply_confirmed(text, [_prop("extend_endpoint", ["e2e4", "e7e5", "g1f3"], {"line_uci": ["b8c6", "f1c4"]}, 0)],
+    r2 = rc.apply_confirmed(text, [_prop("extend_endpoint", ["e2e4", "e7e5", "g1f3"], {"line_uci": ["b8c6", "f1c4"]}, 0, name="A")],
                             chess.WHITE)
     assert r2["ok"] and r2["new_transpositions"] and r2["other_chapter_effects"]
 

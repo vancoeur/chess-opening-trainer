@@ -74,6 +74,21 @@ class RevisionPanelMixin:
     def go_to_findings(self) -> None:
         self.view.setCurrentIndex(self.view.findData(VIEW_REV))
 
+    def final_status(self) -> dict | None:
+        if self.report is None:
+            return None
+        return rv.final_status(self.report, self.rev_state, self.findings())
+
+    def final_status_text(self) -> str:
+        fs = self.final_status()
+        if fs is None:
+            return t("—", "—")
+        sym = {rv.FS_DONE: "✓", rv.FS_OPEN: "✗", rv.FS_NA: "–"}
+        parts = []
+        for key, de, en in rv.FINAL_STAGES:
+            parts.append(f"{sym[fs[key]['state']]}\u00a0{t(de, en)}")       # Zeichen bleibt am Text
+        return "   ·   ".join(parts)
+
     def _build_rev_filters(self, filt) -> None:
         self.rev_class = QtWidgets.QComboBox()
         self.rev_class.addItem(t("alle Klassen", "all classes"), "")
@@ -99,6 +114,8 @@ class RevisionPanelMixin:
             pass
         if self.report is not None:
             self.report.revision = self.rev_state
+        if hasattr(self, "_color_steps"):
+            self._color_steps()                     # Abschlussstufen + Schritt ③ aktuell halten
 
     def attach_rev_state(self) -> None:
         """Bericht bekommt den gespeicherten Bearbeitungsstand; Einträge aus einem geöffneten
@@ -410,28 +427,56 @@ class RevisionPanelMixin:
         return eval_text(e)
 
     # ---------- Änderungsvorschläge ----------
-    def _source_and_chapter(self, chapter: str, history: list):
-        """(Pfad, Dateiname, Kapitelindex) der Quelldatei, in der das Kapitel mit dieser Zugfolge
-        steht. Passen mehrere Kapitel, entscheidet der Kapitelname."""
-        from opening_trainer.comments import clean_chapter_name
+    def _chapter_candidates(self, chapter: str, history: list) -> list:
+        """Alle (Pfad, Kapitelindex, Fingerabdruck) der Quelldateien, deren Kapitel GENAU so heißt
+        (App-Name, gleichnamige Kapitel als »X (2)«) und die Zugfolge enthält."""
+        out = []
         for e in (self.report.sources or []):
             p = Path(e.get("path", ""))
             if not p.is_file():
                 continue
-            games = rc.read_games(p.read_text(encoding="utf-8", errors="replace"))
-            hits = []
-            for i, g in enumerate(games):
-                try:
-                    rc.find_node(g, history)
-                except rc.ChangeError:
-                    continue
-                names = {g.headers.get(h, "") for h in ("ChapterName", "Event")}
-                names |= {clean_chapter_name(n) for n in names if n}
-                hits.append((chapter in names, i))
-            if hits:
-                hits.sort(key=lambda x: (not x[0], x[1]))
-                return p, p.name, hits[0][1]
-        return None, None, None
+            raw = p.read_bytes()
+            games = rc.read_games(raw.decode("utf-8", "replace"))
+            for i in rc.locate_chapters(games, chapter, history):
+                out.append((p, i, rc.chapter_fingerprint(raw, games, i)))
+        return out
+
+    def _choose_occurrence(self, occs: list, obj=None):
+        """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
+        items = [f"{o['chapter']} · {o['path'] or t('(Start)', '(start)')}" for o in occs]
+        cur = next((k for k, o in enumerate(occs) if obj is not None and o["chapter"] == getattr(obj, "chapter", None)
+                    and o["path"] == getattr(obj, "path", None)), 0)
+        item, ok = QtWidgets.QInputDialog.getItem(
+            self, t("Fundstelle wählen", "Choose occurrence"),
+            t("Diese Stellung kommt mehrfach vor. Für welche Fundstelle gilt der Vorschlag?",
+              "This position occurs several times. Which occurrence is the proposal for?"), items, cur, False)
+        return occs[items.index(item)] if ok and item in items else None
+
+    def _choose_chapter(self, chapter: str, cands: list):
+        """Mehrdeutig: ausdrückliche Auswahl (Abbrechen = kein Vorschlag). Nie automatisch das erste."""
+        items = [t(f"{p.name} · Kapitel {i + 1}: {chapter}", f"{p.name} · chapter {i + 1}: {chapter}")
+                 for p, i, _f in cands]
+        item, ok = QtWidgets.QInputDialog.getItem(
+            self, t("Kapitel wählen", "Choose chapter"),
+            t("Die Stellung passt zu mehreren Kapiteln. Für welches gilt der Vorschlag?",
+              "The position matches several chapters. Which one is the proposal for?"), items, 0, False)
+        return cands[items.index(item)] if ok and item in items else None
+
+    def _source_and_chapter(self, chapter: str, history: list):
+        """(Pfad, Dateiname, Kapitelindex, Fingerabdruck). Genau ein Treffer -> dieser; mehrere ->
+        ausdrückliche Auswahl; keiner oder Auswahl abgebrochen -> ChangeError (kein Vorschlag)."""
+        cands = self._chapter_candidates(chapter, history)
+        if not cands:
+            raise rc.ChangeError(t(f"Kapitel »{chapter}« mit dieser Zugfolge in keiner Quelldatei eindeutig gefunden "
+                                   "(Quelldatei verändert oder Bericht ohne gespeicherte PGN-Quelle?)",
+                                   f"Chapter “{chapter}” with this move sequence not found in any source file "
+                                   "(source changed, or report without stored PGN source?)"))
+        pick = cands[0] if len(cands) == 1 else self._choose_chapter(chapter, cands)
+        if pick is None:
+            raise rc.ChangeError(t("Kapitel nicht eindeutig — keine Auswahl getroffen, kein Vorschlag angelegt.",
+                                   "Chapter ambiguous — nothing chosen, no proposal created."))
+        p, i, fp = pick
+        return p, p.name, i, fp
 
     def propose_change(self, kind: str, params: dict, reason: str = "") -> dict | None:
         """Vorschlag zur gewählten Stellung anlegen (ändert NICHTS am Repertoire)."""
@@ -439,13 +484,19 @@ class RevisionPanelMixin:
         if not key:
             return None
         pos = next(p for p in self.report.positions if p["position_key"] == key)
-        occ = next((o for o in pos["occurrences"] if o["chapter"] == obj.chapter and o["path"] == obj.path),
-                   pos["occurrences"][0])
-        path, fname, idx = self._source_and_chapter(occ["chapter"], occ["history_uci"])
-        if path is None:
-            raise rc.ChangeError(t("Quelldatei/Kapitel nicht gefunden (Bericht ohne gespeicherte PGN-Quelle?)",
-                                   "Source file/chapter not found (report without stored PGN source?)"))
-        p = rc.new_proposal(kind, fname, idx, occ["chapter"], occ["history_uci"], params, reason, key)
+        occs = []
+        for o in pos["occurrences"]:                      # verschiedene Fundstellen (Kapitel + Zugfolge)
+            if not any(o["chapter"] == x["chapter"] and o["path"] == x["path"] for x in occs):
+                occs.append(o)
+        if len(occs) == 1:
+            occ = occs[0]
+        else:                                             # Zugumstellung: ausdrücklich wählen lassen
+            occ = self._choose_occurrence(occs, obj)
+            if occ is None:
+                raise rc.ChangeError(t("Stellung kommt mehrfach vor — keine Fundstelle gewählt, kein Vorschlag angelegt.",
+                                       "Position occurs several times — no occurrence chosen, no proposal created."))
+        _path, fname, idx, fp = self._source_and_chapter(occ["chapter"], occ["history_uci"])
+        p = rc.new_proposal(kind, fname, idx, occ["chapter"], occ["history_uci"], params, reason, key, fp)
         self.rev_state.proposals.append(p)
         if self.rev_state.status(key) in ("offen", "in_untersuchung", "nachanalyse"):
             self.rev_state.set_status(key, "aenderung_vorgeschlagen", reason)
@@ -625,6 +676,11 @@ class RevisionPanelMixin:
             res = rc.write_revised_version(src, confirmed, out_dir, color)
             md = rc.diff_markdown(res)
             if res["ok"]:
+                self.rev_state.record_validation(rv.VAL_NEW_VERSION, ok=True, file=fname, output=res["output"],
+                                                 proposal_ids=list(res["applied"]),
+                                                 unintended_losses=len(res["unintended_losses"]),
+                                                 coverage_losses=len(res.get("coverage_losses", [])))
+                self.save_rev_state()
                 from opening_trainer.theory_export import unique_path
                 diff_path = unique_path(Path(res["output"]).with_suffix(".unterschied.md"))
                 diff_path.write_text(md, encoding="utf-8")
@@ -656,6 +712,12 @@ class RevisionPanelMixin:
             QtWidgets.QMessageBox.warning(self, t("Fassungen vergleichen", "Compare versions"), str(e))
             return None
         c = rcmp.compare_versions(old, new, self.rev_state)
+        self.rev_state.record_validation(
+            rv.VAL_COMPARISON, old_analysis=old.analysis_id, new_analysis=new.analysis_id,
+            fully_examined=c["fully_examined"], reasons=list(c["examination_reasons"]),
+            open_keys=[x["position_key"] for x in c["findings_open"]],
+            new_critical_keys=[x["position_key"] for x in c["new_critical_positions"]])
+        self.save_rev_state()
         lines = [c["verdict"], "",
                  t(f"Hinzugefügte Varianten: {len(c['added_variations'])}", f"Added variations: {len(c['added_variations'])}")]
         lines += [f"  + {x}" for x in c["added_variations"][:30]]

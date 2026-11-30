@@ -18,7 +18,7 @@ jemals selbst etwas zu entscheiden oder deine Dateien zu verändern.
 - ② **Meisterpraxis** – Lichess-Meisterdatenbank für jede Stellung (Partien, Häufigkeit, Erfolgsquote, Referenzpartien).
 - ③ **Befunde durchgehen** – die Revisionsansicht.
 
-**2. Ein Befund je Stellung** mit **Klassen A–K** (eine Stellung kann mehrere haben): taktischer Fehler, Zugverlust,
+**2. Ein Befund je Stellung** mit **Klassen A–K** (eine Stellung kann mehrere haben): gravierender Bewertungsverlust (taktisch nur mit Materialbeleg), Zugverlust,
 schlechte Stellung, fehlender Gegnerzug, kritisches Variantenende, widersprüchliche Engine-Ergebnisse, Abweichung
 Meisterpraxis ⇔ Engine, veränderte Popularität, dünne Datenbasis, unvollständige Analyse, Zugumstellung.
 

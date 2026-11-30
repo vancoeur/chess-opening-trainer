@@ -595,7 +595,7 @@ def revision_json(report) -> dict:
     db = report.database
     dbc = db.counts() if db is not None else None
     return {
-        "rules": {"tactical_loss_cp": rv.TACTICAL_LOSS_CP,
+        "rules": {"tactical_loss_cp": rv.TACTICAL_LOSS_CP, "tactical_material_pawns": rv.TACTICAL_MATERIAL,
                   "priorities": [{"key": k, "label": v[0]} for k, v in rv.PRIORITY_LABELS.items()],
                   "classes": [{"key": k, "label": v[0]} for k, v in rv.CLASSES.items()],
                   "note": "Priorität = höchste Stufe der ausgelösten Regeln (Begründungen in reasons); keine "
@@ -614,6 +614,8 @@ def revision_json(report) -> dict:
         "completeness": {"engine_state": report.state, "engine_complete": report.state == th.STATE_DONE,
                          "database_present": db is not None, "database_counts": dbc,
                          "database_complete": bool(db is not None and dbc["failed"] == 0 and dbc["not_queried"] == 0)},
+        "validations": state.validations,
+        "final_status": rv.final_status(report, state, findings),
     }
 
 
@@ -629,6 +631,7 @@ def revision_from_json(d):
     st.end_marks = dict(d.get("end_marks", {}))
     st.comparisons = list(d.get("candidate_comparisons", []))
     st.proposals = list(d.get("proposals", []))
+    st.validations = list(d.get("validations", []))
     return st
 
 
@@ -1041,6 +1044,15 @@ def revision_markdown(doc: dict) -> str:
           f"- Datenbank: " + ("keine Abfrage" if not comp.get("database_present") else
                               f"{doc['database']['state']} — " + ", ".join(f"{k} {v}" for k, v in comp["database_counts"].items())),
           ""]
+    fs = r.get("final_status")
+    if fs:
+        mark = {"erfuellt": "✓ erfüllt", "offen": "✗ offen", "entfaellt": "– entfällt"}
+        L += ["## Abschlussstatus (vier getrennte Stufen)", ""]
+        for i, key in enumerate(("analysis_complete", "findings_processed", "changes_validated", "finally_revised"), 1):
+            e = fs[key]
+            L.append(f"{i}. {e['label']}: **{mark.get(e['state'], e['state'])}**"
+                     + (f" — {'; '.join(e['reasons'])}" if e["reasons"] and e["state"] != "erfuellt" else ""))
+        L.append("")
     if st["state"] != "complete" or (comp.get("database_present") and not comp.get("database_complete")):
         L += ["> **Achtung:** Die Untersuchung ist NICHT vollständig. Fehlende Prüfungen gelten nicht als bestanden.", ""]
     f_rel = [f for f in r.get("findings", []) if f["priority"] not in ("keine",)]

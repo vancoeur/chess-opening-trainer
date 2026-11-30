@@ -9,14 +9,21 @@ Vorschlagsarten (``kind``):
   replace_move       eigenen Repertoirezug ersetzen (alter Zug wahlweise als Nebenvariante behalten)
   add_opponent_move  gegnerische Fortsetzung ergänzen (optional mit eigener Antwortlinie)
   extend_endpoint    Variantenende fortsetzen
-  merge_redundant    redundante Variante entfernen — NUR wenn jede ihrer Stellungen anderswo
-                     in der Datei vorkommt (sonst abgelehnt)
+  merge_redundant    redundante Variante entfernen — NUR wenn jeder ihrer Zugübergänge
+                     (Stellung + Zug, einschließlich des Zugs in die Variante hinein) anderswo
+                     in der Datei vorkommt und keine Kommentare/NAGs verloren gehen (sonst abgelehnt)
+
+Kapitelzuordnung (Red-Team-Prüfung): Ein Vorschlag merkt sich Kapitelnamen (wie die App ihn
+vergibt, gleichnamige Kapitel als »X«, »X (2)« …), Kapitelindex und Fingerabdrücke (SHA-256 der
+Quelldatei und des Kapitels). Beim Anwenden wird das Kapitel neu aufgelöst; ist es nicht mehr
+EINDEUTIG bestimmbar, wird der Vorschlag blockiert — nie »das erste passende Kapitel«.
   reorder            Zugreihenfolge ändern: Teilfolge ersetzen, die in DIESELBE Stellung führt;
                      die Fortsetzungen werden unverändert umgehängt
   add_comment        theoretischen Kommentar ergänzen
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import uuid
 from pathlib import Path
@@ -101,14 +108,20 @@ class ChangeError(ValueError):
 
 
 def new_proposal(kind: str, file: str, chapter_index: int, chapter: str, path_uci: list, params: dict,
-                 reason: str = "", finding_id: str | None = None) -> dict:
+                 reason: str = "", finding_id: str | None = None, fingerprint: dict | None = None) -> dict:
+    """``fingerprint`` (aus :func:`chapter_fingerprint`): Prüfsummen von Quelldatei und Kapitel,
+    damit der Vorschlag nach einer Änderung der Quelldatei sicher (oder gar nicht) zugeordnet wird."""
     from opening_trainer.revision import now
     if kind not in KINDS:
         raise ChangeError(f"unbekannte Vorschlagsart {kind}")
-    return {"id": uuid.uuid4().hex[:12], "kind": kind, "file": file, "chapter_index": int(chapter_index),
-            "chapter": chapter, "path_uci": list(path_uci), "params": dict(params), "reason": reason,
-            "finding_id": finding_id, "status": PROPOSED, "created_at": now(), "decided_at": None,
-            "decision_reason": ""}
+    p = {"id": uuid.uuid4().hex[:12], "kind": kind, "file": file, "chapter_index": int(chapter_index),
+         "chapter": chapter, "path_uci": list(path_uci), "params": dict(params), "reason": reason,
+         "finding_id": finding_id, "status": PROPOSED, "created_at": now(), "decided_at": None,
+         "decision_reason": ""}
+    for k in ("source_sha256", "chapter_sha256", "chapter_base"):
+        if fingerprint and fingerprint.get(k) is not None:
+            p[k] = fingerprint[k]
+    return p
 
 
 def decide(proposal: dict, status: str, reason: str = "") -> dict:
@@ -179,6 +192,121 @@ def find_node(game, path_uci: list):
     return node
 
 
+# --- Kapitelidentifikation --------------------------------------------------------------------
+def source_sha256(data) -> str:
+    """Prüfsumme der Quelldatei (Bytes) bzw. des PGN-Textes (UTF-8)."""
+    return hashlib.sha256(data if isinstance(data, bytes) else str(data).encode("utf-8")).hexdigest()
+
+
+def chapter_names(games) -> tuple[list, list]:
+    """(Grundnamen, App-Namen) je Spiel — genau wie der Import sie vergibt: Name aus
+    ChapterName/Event/…, gleichnamige Kapitel einer Datei als »X«, »X (2)«, …; Spiele mit
+    ungültiger Startstellung übernimmt der Import nicht (None)."""
+    from opening_trainer.pgn_loader import _build_name
+    base: list = []
+    for g in games:
+        try:
+            b = g.board()
+        except ValueError:
+            base.append(None)
+            continue
+        sans = []
+        for mv in g.mainline_moves():
+            sans.append(b.san(mv))
+            b.push(mv)
+        base.append(_build_name({str(k): str(v) for k, v in g.headers.items()}, sans, None))
+    seen: dict = {}
+    shown: list = []
+    for n in base:
+        if n is None:
+            shown.append(None)
+            continue
+        seen[n] = seen.get(n, 0) + 1
+        shown.append(n if seen[n] == 1 else (f"{n} ({seen[n]})" if n else f"({seen[n]})"))
+    return base, shown
+
+
+def chapter_sha256(game) -> str:
+    """Fingerabdruck eines Kapitels: Kopfzeilen + kompletter Variantenbaum mit Kommentaren/NAGs."""
+    text = game.accept(chess.pgn.StringExporter(headers=True, variations=True, comments=True))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def chapter_fingerprint(raw, games, index: int) -> dict:
+    base, _shown = chapter_names(games)
+    return {"source_sha256": source_sha256(raw), "chapter_sha256": chapter_sha256(games[index]),
+            "chapter_base": base[index]}
+
+
+def _has_path(game, path_uci) -> bool:
+    try:
+        find_node(game, path_uci)
+        return True
+    except ChangeError:
+        return False
+
+
+def locate_chapters(games, chapter: str, path_uci: list) -> list:
+    """Alle Kapitelindizes, deren App-Name ``chapter`` ist UND die die Zugfolge enthalten."""
+    _base, shown = chapter_names(games)
+    return [i for i, g in enumerate(games) if shown[i] == chapter and _has_path(g, path_uci)]
+
+
+def resolve_chapter(games, p: dict, current_sha: str) -> tuple[int, str]:
+    """Kapitelindex eines Vorschlags in der AKTUELLEN Quelldatei. Rückgabe (Index, Hinweis).
+    Unverändert (gleiche Datei-Prüfsumme): gespeicherter Index, aber Name + Zugfolge müssen passen.
+    Verändert: zuerst das inhaltsgleiche Kapitel (Kapitel-Prüfsumme), sonst Name — jeweils nur
+    bei GENAU einem Treffer; Mehrdeutigkeit oder kein Treffer -> ChangeError (blockiert)."""
+    idx, name, path = int(p.get("chapter_index", -1)), p.get("chapter", ""), p.get("path_uci", [])
+    base, shown = chapter_names(games)
+    if p.get("source_sha256") and p["source_sha256"] == current_sha:
+        if 0 <= idx < len(games) and shown[idx] == name and _has_path(games[idx], path):
+            return idx, ""
+        raise ChangeError(f"Kapitel »{name}« passt nicht zum gespeicherten Index {idx + 1}")
+    if p.get("chapter_sha256"):
+        same = [i for i, g in enumerate(games) if chapter_sha256(g) == p["chapter_sha256"] and _has_path(g, path)]
+        if len(same) == 1:
+            note = "" if same[0] == idx else f"Kapitel verschoben: jetzt Nr. {same[0] + 1} (vorher {idx + 1})"
+            return same[0], ("Quelldatei seit dem Vorschlag verändert; Kapitel unverändert gefunden. " + note).strip()
+        if len(same) > 1:
+            raise ChangeError(f"Kapitel »{name}« ist mehrdeutig (mehrere inhaltsgleiche Kapitel) — "
+                              "Vorschlag blockiert, bitte neu anlegen")
+    # Kapitelinhalt verändert oder alter Vorschlag ohne Fingerabdruck: nur bei eindeutigem Namen
+    grund = p.get("chapter_base")
+    if grund is None:                          # Altbestand: Grundname aus dem App-Namen unbekannt
+        grund = base[idx] if 0 <= idx < len(games) and shown[idx] == name else None
+    same_base = [i for i, b in enumerate(base) if b is not None and b == grund] if grund is not None else []
+    if len(same_base) > 1:
+        raise ChangeError(f"Quelldatei verändert und mehrere Kapitel heißen »{grund}« — Zuordnung nicht "
+                          "eindeutig, Vorschlag blockiert (bitte neu anlegen)")
+    hits = [i for i in locate_chapters(games, name, path)]
+    if len(hits) != 1:
+        raise ChangeError(f"Quelldatei verändert: Kapitel »{name}« mit dieser Zugfolge "
+                          + ("nicht mehr gefunden" if not hits else "mehrdeutig") + " — Vorschlag blockiert")
+    return hits[0], f"Quelldatei seit dem Vorschlag verändert; Kapitel »{name}« eindeutig neu zugeordnet (Nr. {hits[0] + 1})"
+
+
+def edges_of(games) -> dict:
+    """(EPD, Zug) -> Liste (Kapitelindex, Zugfolge bis einschließlich dieses Zugs, Knoten)."""
+    out: dict = {}
+    for i, g in enumerate(games):
+        stack = [(g, g.board(), ())]
+        while stack:
+            n, b, path = stack.pop()
+            epd = b.epd()
+            for v in n.variations:
+                p2 = path + (v.move.uci(),)
+                out.setdefault((epd, v.move.uci()), []).append((i, p2, v))
+                nb = b.copy()
+                nb.push(v.move)
+                stack.append((v, nb, p2))
+    return out
+
+
+def _annotation(node) -> tuple:
+    return ((node.comment or "").strip(), (node.starting_comment or "").strip(), tuple(sorted(node.nags)))
+
+
 def _push_line(node, line_uci: list) -> None:
     board = node.board()
     for u in line_uci:
@@ -204,7 +332,7 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
     node = find_node(g, p["path_uci"])
     board = node.board()
     k, prm = p["kind"], p["params"]
-    intended_removed = []
+    intended_removed, intended_edges = [], []
     if k == "replace_move":
         if color is not None and board.turn != color:
             raise ChangeError("Ersetzen nur für eigene Züge (Repertoirefarbe am Zug)")
@@ -220,7 +348,7 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
         node.variations.insert(idx, new_node)                 # Hauptlinie bleibt Hauptlinie
         _push_line(new_node, prm.get("line_uci", []))
         if not prm.get("keep_old", False):
-            intended_removed.append(tuple(p["path_uci"]) + (prm["old_uci"],))
+            intended_removed.append((p["chapter_index"], tuple(p["path_uci"]) + (prm["old_uci"],)))
             node.remove_variation(old)
     elif k == "add_opponent_move":
         if color is not None and board.turn == color:
@@ -239,17 +367,27 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
     elif k == "merge_redundant":
         if not p["path_uci"]:
             raise ChangeError("das ganze Kapitel kann nicht zusammengeführt werden")
-        others = positions_of(games)
-        sub = positions_of([_subgame(node)])
-        prefix = tuple(p["path_uci"])
-        uncovered = []
-        for epd in sub:
-            occ = [x for x in others.get(epd, []) if not (x[0] == p["chapter_index"] and x[1][:len(prefix)] == prefix)]
-            if not occ:
-                uncovered.append(epd)
-        if uncovered:
-            raise ChangeError(f"nicht redundant: {len(uncovered)} Stellung(en) kommen nur in dieser Variante vor")
-        intended_removed.append(prefix)
+        ci, prefix = p["chapter_index"], tuple(p["path_uci"])
+
+        def inside(occ):
+            return occ[0] == ci and occ[1][:len(prefix)] == prefix
+
+        edges = edges_of(games)
+        region = [(key, o) for key, occs in edges.items() for o in occs if inside(o)]
+        missing, lost_notes = [], []
+        for key, (_i, path, node) in region:
+            outside = [o for o in edges[key] if not inside(o)]
+            if not outside:
+                missing.append(path)
+            elif any(_annotation(node)) and not any(_annotation(o[2]) == _annotation(node) for o in outside):
+                lost_notes.append(path)
+        if missing:
+            raise ChangeError(f"nicht redundant: {len(missing)} Zugübergang/-übergänge (Stellung + Zug) kommen nur "
+                              "in dieser Variante vor — Zusammenführung würde Repertoireabdeckung verlieren")
+        if lost_notes:
+            raise ChangeError(f"nicht verlustfrei: {len(lost_notes)} Kommentar(e)/Bewertungszeichen (NAG) kommen "
+                              "nur in dieser Variante vor — bitte zuerst an der verbleibenden Stelle übernehmen")
+        intended_removed.append((ci, prefix))
         node.parent.remove_variation(node)
     elif k == "reorder":
         old_seg, new_seg = list(prm["old_segment_uci"]), list(prm["new_segment_uci"])
@@ -275,7 +413,9 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
             parent = n.parent
             parent.remove_variation(n)
             n = parent
-        intended_removed.append(tuple(p["path_uci"]) + tuple(old_seg))
+        intended_removed.append((p["chapter_index"], tuple(p["path_uci"]) + tuple(old_seg)))
+        base_path = tuple(p["path_uci"])                       # Übergänge der alten Teilfolge entfallen gewollt
+        intended_edges += [(p["chapter_index"], base_path + tuple(old_seg[:j])) for j in range(1, len(old_seg) + 1)]
     elif k == "add_comment":
         text = str(prm.get("text", "")).strip()
         if not text:
@@ -283,7 +423,7 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
         node.comment = (node.comment + "\n" + text) if node.comment else text
     else:
         raise ChangeError(f"unbekannte Vorschlagsart {k}")
-    return {"intended_removed": intended_removed}
+    return {"intended_removed": intended_removed, "intended_edges": intended_edges}
 
 
 def _subgame(node):
@@ -299,16 +439,25 @@ def _subgame(node):
 
 # --- Neue Fassung ---------------------------------------------------------------------------------
 def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = None,
-                    file: str | None = None) -> dict:
+                    file: str | None = None, source_sha: str | None = None) -> dict:
     """Wendet NUR bestätigte Vorschläge (dieser Datei) auf eine Kopie an. Alles-oder-nichts:
-    schlägt eine Prüfung fehl, entsteht keine neue Fassung."""
+    schlägt eine Prüfung fehl, entsteht keine neue Fassung. ``source_sha`` = Prüfsumme der
+    Quelldatei (Bytes); ohne Angabe die des Textes."""
     before_games = read_games(pgn_text)
     games = read_games(pgn_text)
+    sha = source_sha or source_sha256(pgn_text)
     todo = [p for p in proposals if p["status"] == CONFIRMED and (file is None or p["file"] == file)]
-    errors, intended = [], []
+    errors, intended, notes, resolved, intended_edges = [], [], [], [], set()
     for p in todo:
         try:
-            intended += _apply_one(games, p, color)["intended_removed"]
+            idx, note = resolve_chapter(games, p, sha)
+            if note:
+                notes.append({"id": p["id"], "note": note})
+            q = {**p, "chapter_index": idx}
+            res1 = _apply_one(games, q, color)
+            intended += [(x, q["kind"]) for x in res1["intended_removed"]]
+            intended_edges |= set(res1["intended_edges"])
+            resolved.append(q)
         except (ChangeError, IndexError, KeyError) as e:
             errors.append({"id": p["id"], "kind": p["kind"], "error": str(e)})
     before, after = lines_of(before_games), lines_of(games)
@@ -320,19 +469,25 @@ def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = 
     extended = sorted(x for x in before - after if _extended(x))
     removed, added = sorted(x for x in before - after if not _extended(x)), sorted(after - before)
 
-    def _intended(line):
+    def _intended(line, kinds=None):           # beabsichtigt = im SELBEN Kapitel unter einem entfernten Präfix
         i, path = line
-        return any(path[:len(x)] == x for x in intended)
+        return any(ci == i and path[:len(x)] == x and (kinds is None or kd in kinds) for (ci, x), kd in intended)
 
-    reordered_ends = set()
-    for p in todo:
-        if p["kind"] == "reorder":
-            reordered_ends.add(p["chapter_index"])
+    reordered_ends = {q["chapter_index"] for q in resolved if q["kind"] == "reorder"}
     unintended = [line for line in removed if not _intended(line)
                   and not (line[0] in reordered_ends and _end_preserved(before_games, games, line))]
+    # Abdeckung: jeder Zugübergang (Stellung + Zug), der ganz verschwindet, muss einer gewollten
+    # Ersetzung/Umstellung zuzuordnen sein — eine Zusammenführung darf nie Abdeckung kosten
+    e_before, e_after = edges_of(before_games), edges_of(games)
+    coverage_losses = []
+    for key in set(e_before) - set(e_after):
+        occs = e_before[key]
+        if not all(_intended((i, path), ("replace_move",)) or (i, path) in intended_edges for i, path, _n in occs):
+            i, path, _n = occs[0]
+            coverage_losses.append((i, path))
     pos_before, pos_after = positions_of(before_games), positions_of(games)
     new_positions = [e for e in pos_after if e not in pos_before]
-    touched = {p["chapter_index"] for p in todo}
+    touched = {q["chapter_index"] for q in resolved}
     other_chapter_effects = []
     for epd, occ in pos_after.items():
         chs = {i for i, _ in occ}
@@ -346,8 +501,8 @@ def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = 
     # Legalität der GANZEN neuen Fassung (Rückimport)
     reread = read_games(exporter_text)
     reimport_errors = [f"Kapitel {i + 1}: {g.errors[0]}" for i, g in enumerate(reread) if g.errors]
-    ok = not errors and not unintended and not reimport_errors and bool(todo)
-    names = [g.headers.get("Event", f"Kapitel {i + 1}") for i, g in enumerate(games)]
+    ok = not errors and not unintended and not coverage_losses and not reimport_errors and bool(todo)
+    names = [n or f"Kapitel {i + 1}" for i, n in enumerate(chapter_names(before_games)[1])]
 
     def fmt(line):
         i, path = line
@@ -374,6 +529,8 @@ def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = 
             "removed_lines": [fmt(x) for x in removed], "added_lines": [fmt_after(x) for x in added],
             "extended_lines": [fmt(x) for x in extended],
             "unintended_losses": [fmt(x) for x in unintended],
+            "coverage_losses": [fmt(x) for x in sorted(coverage_losses)],
+            "assignment_notes": notes,
             "new_positions": len(new_positions), "new_transpositions": transpositions,
             "other_chapter_effects": other_chapter_effects,
             "lines_before": len(before), "lines_after": len(after)}
@@ -395,7 +552,8 @@ def write_revised_version(src, proposals: list, out_dir=None, color: chess.Color
     from opening_trainer.theory_export import unique_path
     src = Path(src)
     raw = src.read_bytes()
-    res = apply_confirmed(raw.decode("utf-8", "replace"), proposals, color, file=src.name)
+    res = apply_confirmed(raw.decode("utf-8", "replace"), proposals, color, file=src.name,
+                          source_sha=source_sha256(raw))
     if res["ok"]:
         target = unique_path(Path(out_dir or src.parent) / f"{src.stem}_revidiert_{date.today().isoformat()}.pgn")
         target.write_text(res["text"], encoding="utf-8")
@@ -409,14 +567,17 @@ def diff_markdown(res: dict) -> str:
              f"Varianten vorher: {res['lines_before']} · nachher: {res['lines_after']}", ""]
     for title, key in (("Hinzugefügte Varianten", "added_lines"), ("Verlängerte Varianten", "extended_lines"),
                        ("Entfernte Varianten (beabsichtigt)", "removed_lines"),
-                       ("UNBEABSICHTIGTE Variantenverluste", "unintended_losses")):
+                       ("UNBEABSICHTIGTE Variantenverluste", "unintended_losses"),
+                       ("VERLUST an Repertoireabdeckung (Zugübergänge)", "coverage_losses")):
         lines.append(f"## {title}")
-        lines += [f"- {x['chapter']}: {x['san']}" for x in res[key]] or ["- keine"]
+        lines += [f"- {x['chapter']}: {x['san']}" for x in res.get(key, [])] or ["- keine"]
         lines.append("")
     lines.append("## Zugumstellungen / Auswirkungen auf andere Kapitel")
     lines += [f"- Stellung {x['epd']} kommt {x['occurrences']}× vor" for x in res["new_transpositions"]] or ["- keine neuen"]
     lines += [f"- Stellung {x['epd']} betrifft Kapitel {', '.join(str(c + 1) for c in x['chapters'])}"
               for x in res["other_chapter_effects"]]
+    if res.get("assignment_notes"):
+        lines += ["", "## Kapitelzuordnung"] + [f"- {x['note']}" for x in res["assignment_notes"]]
     if res["errors"] or res["reimport_errors"]:
         lines += ["", "## Fehler (keine neue Fassung erzeugt)"]
         lines += [f"- {e['kind']}: {e['error']}" for e in res["errors"]] + [f"- {e}" for e in res["reimport_errors"]]

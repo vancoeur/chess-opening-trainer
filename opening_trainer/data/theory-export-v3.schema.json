@@ -382,6 +382,142 @@
       "database_present",
       "database_complete"
      ]
+    },
+    "validations": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "kind",
+       "at"
+      ],
+      "properties": {
+       "kind": {
+        "enum": [
+         "new_version",
+         "version_comparison"
+        ]
+       },
+       "at": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "final_status": {
+     "type": "object",
+     "required": [
+      "analysis_complete",
+      "findings_processed",
+      "changes_validated",
+      "finally_revised"
+     ],
+     "properties": {
+      "analysis_complete": {
+       "type": "object",
+       "required": [
+        "state",
+        "reasons",
+        "label"
+       ],
+       "properties": {
+        "state": {
+         "enum": [
+          "erfuellt",
+          "offen",
+          "entfaellt"
+         ]
+        },
+        "reasons": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "label": {
+         "type": "string"
+        }
+       }
+      },
+      "findings_processed": {
+       "type": "object",
+       "required": [
+        "state",
+        "reasons",
+        "label"
+       ],
+       "properties": {
+        "state": {
+         "enum": [
+          "erfuellt",
+          "offen",
+          "entfaellt"
+         ]
+        },
+        "reasons": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "label": {
+         "type": "string"
+        }
+       }
+      },
+      "changes_validated": {
+       "type": "object",
+       "required": [
+        "state",
+        "reasons",
+        "label"
+       ],
+       "properties": {
+        "state": {
+         "enum": [
+          "erfuellt",
+          "offen",
+          "entfaellt"
+         ]
+        },
+        "reasons": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "label": {
+         "type": "string"
+        }
+       }
+      },
+      "finally_revised": {
+       "type": "object",
+       "required": [
+        "state",
+        "reasons",
+        "label"
+       ],
+       "properties": {
+        "state": {
+         "enum": [
+          "erfuellt",
+          "offen",
+          "entfaellt"
+         ]
+        },
+        "reasons": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "label": {
+         "type": "string"
+        }
+       }
+      }
+     }
     }
    },
    "required": [
@@ -2709,6 +2845,18 @@
     },
     "decision_reason": {
      "type": "string"
+    },
+    "source_sha256": {
+     "type": "string"
+    },
+    "chapter_sha256": {
+     "type": "string"
+    },
+    "chapter_base": {
+     "type": [
+      "string",
+      "null"
+     ]
     }
    },
    "required": [
