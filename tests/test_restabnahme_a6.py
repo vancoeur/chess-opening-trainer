@@ -203,3 +203,55 @@ def test_revision_state_with_validation_survives_program_restart(tmp_path, monke
     assert [v["kind"] for v in page2.rev_state.validations] == [rv.VAL_NEW_VERSION, rv.VAL_COMPARISON]
     assert page2.rev_state.proposals[0]["chapter_sha256"] == fp["chapter_sha256"]
     win2.close()
+
+
+# --- Externe Abschlussprüfung: Hauptvariante 5.Sf3 im Alapin-Prüfpaket (zwei Rochaden) --------------
+ALAPIN_FEN = "rn2kbnr/pp2pppp/8/2pq4/3P2b1/2P5/PP3PPP/RNBQKBNR w KQkq - 1 5"
+NF3_PV_UCI = ("g1f3 g4f3 d1f3 d5f3 g2f3 c5d4 c3d4 b8c6 b1c3 e7e6 d4d5 e6d5 c3d5 e8c8 f1h3 c8b8 "
+              "c1f4 f8d6 f4e3 d6h2 e1c1 h2d6 d5c3 d6c7 c3d5").split()
+
+
+def test_castling_in_pv_is_converted_for_the_side_to_move():
+    """Engine-Rohdaten (UCI e8c8 / e1c1) -> SAN: 11…O-O-O ist SCHWARZ, 15.O-O-O ist WEISS."""
+    from opening_trainer.engine_analysis import _pv_san
+    board = chess.Board(ALAPIN_FEN)
+    san = _pv_san(board, [chess.Move.from_uci(u) for u in NF3_PV_UCI])
+    assert len(san) == len(NF3_PV_UCI)                      # nichts abgeschnitten
+    castles = [(i, s) for i, s in enumerate(san) if s.startswith("O-O")]
+    assert castles == [(13, "O-O-O"), (20, "O-O-O")]
+    b = board.copy()
+    sides = []
+    for i, u in enumerate(NF3_PV_UCI):
+        if i in (13, 20):
+            sides.append(b.turn)
+        b.push_uci(u)
+    assert sides == [chess.BLACK, chess.WHITE]
+    assert chess.Board(ALAPIN_FEN).variation_san([chess.Move.from_uci(u) for u in NF3_PV_UCI]).count("O-O-O") == 2
+    assert "11. Nxd5 O-O-O" in chess.Board(ALAPIN_FEN).variation_san([chess.Move.from_uci(u) for u in NF3_PV_UCI])
+    assert "15. O-O-O" in chess.Board(ALAPIN_FEN).variation_san([chess.Move.from_uci(u) for u in NF3_PV_UCI])
+
+
+def test_exported_candidate_pvs_of_the_alapin_package_replay_legally():
+    """Jede exportierte Hauptvariante im Alapin-Prüfpaket ist ab der Ausgangs-FEN vollständig legal
+    nachspielbar; Bearbeitungsstand und Export enthalten dieselben Zugfolgen."""
+    root = Path(__file__).resolve().parents[1] / "docs/pruefpaket_alapin_restabnahme"
+    doc = json.loads((root / "Theorieanalyse_Ausgangsfassung_mit_Revision/bericht.json").read_text(encoding="utf-8"))
+    state = json.loads((root / "revision_state.json").read_text(encoding="utf-8"))
+    cmp_ = doc["revision"]["candidate_comparisons"][0]
+    assert cmp_["fen"] == ALAPIN_FEN
+    for res, stored in zip(cmp_["results"], state["comparisons"][0]["results"]):
+        assert res["pv_san"] == stored["pv_san"]
+        b = chess.Board(cmp_["fen"])
+        for s in res["pv_san"]:
+            mv = b.parse_san(s)                              # ValueError bei illegalem Zug
+            assert b.san(mv) == s
+            b.push(mv)
+        assert res["pv_san"][0] == res["san"]
+    nf3 = next(r for r in cmp_["results"] if r["uci"] == "g1f3")
+    replay = chess.Board(ALAPIN_FEN)
+    ucis = []
+    for s in nf3["pv_san"]:
+        mv = replay.parse_san(s)
+        ucis.append(mv.uci())
+        replay.push(mv)
+    assert ucis == NF3_PV_UCI
