@@ -101,7 +101,20 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-12-01 spät:** `/Applications` = Bundle aus `5b8c261` — Design Schritt 3: Farben »Modern macOS«
+**Stand 2026-12-01 Sitzungsende:** main = GitHub = `300ddfc` (gepusht, GitHub-Tests GRÜN 875/0). `/Applications` =
+weiterhin Bundle aus `5b8c261` — NOCH NICHT installiert: `d5e401d` (Seitenleiste markiert laufende Übung: Heute fällig /
+Blitz statt »Frei durchspielen«) + CI-Fix Seitenspalten (`SideColumn` in `main_window.py`, misst Knopfbreite nach dem
+Stylesheet — Linux-Schriften sind breiter). Alle 27 Doku-Bilder (README `docs/screen-*.png` + Handbuch) + Handbuch-PDF neu
+(Kap. 6 Text »wie im Buch«). Render-Werkzeuge `tools/render_manual_shots.py`/`render_theory_shots.py` sind jetzt SICHER
+(`QSettings.setValue` stillgelegt, warten aufs Layout, melden Überläufe, erfundene Beispielpartien statt Achims Partien-Datei);
+`ui_audit` prüft jetzt auch die Höhe umbrechender Beschriftungen.
+**Nächste Schritte (je Achims OK):** 1) Theorie-Ergebnistabelle ohne seitliches Scrollen — 11 Spalten brauchen ~1740 px,
+Platz ~760 px; bloßes Kürzen macht alles unlesbar (verworfen) → weniger Spalten/Details rechts, Teil von »Theorieseite
+geführt«. 2) Editor-Zugliste »wie im Buch« (steht noch Zeile für Zeile). 3) Danach bauen + installieren (bringt auch die
+Seitenleisten-Korrektur). Weitere: Systemschrift, Startseite, Brett-Seiten-Raster, Editor-Hinweis »eigene Fassung«.
+Echte Einstellungen gesichert: `~/Documents/OpeningTrainer-Einstellungen-Sicherung_2026-12-01_vor_Bildern/` (unverändert).
+
+**Davor — Stand 2026-12-01 spät:** `/Applications` = Bundle aus `5b8c261` — Design Schritt 3: Farben »Modern macOS«
 (EINE Akzentfarbe Blau für Hell/Dunkel; `UI_THEMES` in `main_window.py`; Kontrast ≥ 4,5:1 und »keine festen Farben«
 per Test), Notation IMMER englisch (Test). Nächste Design-Schritte: Editor-Zugliste »wie im Buch«, Schrift
 (Systemschrift), Startseite, Brett-Seiten, Theorieseite geführt, Editor-Hinweis »eigene Fassung«.
