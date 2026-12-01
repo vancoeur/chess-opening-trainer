@@ -421,3 +421,16 @@ def test_moves_are_english_even_with_german_interface(tmp_path, monkeypatch):
     txt = win.reptree_tree.plain_text_all()
     assert "2.Nf3" in txt and "Nc3" in txt and "Bg4" in txt
     assert "Sf3" not in txt and "Lg4" not in txt
+
+
+def test_selected_variation_name_stays_readable(tmp_path, monkeypatch):
+    """Achims Fund 2026-12-01: blaue Markierung überdeckte den Namen der gewählten Variante
+    (blaue Schrift auf blauem Grund). Jetzt: helle Hinterlegung, Schrift in Textfarbe."""
+    win = _win(tmp_path, monkeypatch)
+    _load_two_caro(win)
+    win._open_repertoire_tree()
+    win.reptree_tree.activate_group(0)
+    c = win._reptree_colors()
+    html = win.reptree_tree.toHtml()
+    assert f"background-color:{c['sel']}" in html
+    assert f"background-color:{c['accent']}" not in html            # Kopf NICHT in Akzent hinterlegt

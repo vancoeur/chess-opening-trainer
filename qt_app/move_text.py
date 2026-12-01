@@ -115,7 +115,7 @@ class MoveTextView(QtWidgets.QTextBrowser):
         pos = bar.value()
         c = self._colors
         parts = [f"<style>a{{text-decoration:none;color:{c['text']};}} a.own{{font-weight:bold;}} "
-                 f"a.sel{{background:{c['accent']};color:{c.get('on_accent', '#ffffff')};}} a.head{{color:{c['accent']};font-weight:bold;}} "
+                 f"a.head{{color:{c['accent']};font-weight:bold;}} "
                  f"a.go{{color:{c['accent']};font-weight:bold;}} .meta{{color:{c['muted']};}} "
                  f".fork{{color:{c['muted']};}} .gap{{color:{c['bad']};font-weight:bold;}} "
                  f".cmt{{color:{c['muted']};font-style:italic;}}</style>"]
@@ -125,10 +125,15 @@ class MoveTextView(QtWidgets.QTextBrowser):
             n = g.get("lines", 0)
             lw = t("Linie", "line") if n == 1 else t("Linien", "lines")
             meta = f"{n} {lw}" + (f" · ⚠ {g['gaps']}" if g.get("gaps") else "")
-            sel = " sel" if self._selected == (gi, None) else ""
+            label = f'{"▾" if open_ else "▸"}&nbsp;{name}'
+            if self._selected == (gi, None):
+                # Markierung direkt am Element (Klassen-Kombinationen setzt Qt nicht zuverlässig um):
+                # helle Hinterlegung, Schrift bleibt in Textfarbe -> Name immer lesbar
+                label = (f'<span style="background-color:{c["sel"]}; color:{c["text"]}; font-weight:bold;">'
+                         f'&nbsp;{label}&nbsp;</span>')
             parts.append(
-                f'<p style="margin:{8 if gi else 2}px 0 2px 0;"><a class="head{sel}" href="grp:{gi}">'
-                f'{"▾" if open_ else "▸"}&nbsp;{name}</a>&nbsp;&nbsp;<span class="meta">{meta}</span>'
+                f'<p style="margin:{8 if gi else 2}px 0 2px 0;"><a class="head" href="grp:{gi}">'
+                f'{label}</a>&nbsp;&nbsp;<span class="meta">{meta}</span>'
                 f'&nbsp;&nbsp;&nbsp;<a class="go" href="train:{gi}">▶&nbsp;{t("üben", "train")}</a></p>')
             if open_:
                 for seg in outline_segments(g["nodes"]):
@@ -137,6 +142,7 @@ class MoveTextView(QtWidgets.QTextBrowser):
         bar.setValue(pos)
 
     def _render_segment(self, parts: list, gi: int, seg: dict, depth: int, is_branch: bool) -> None:
+        c = self._colors
         indent = INDENT_PX * min(depth, MAX_INDENT)
         pieces = []
         if is_branch:
@@ -144,10 +150,13 @@ class MoveTextView(QtWidgets.QTextBrowser):
         comments = []
         for i, m in enumerate(seg["moves"]):
             txt = html.escape(self._germ(book_move_text(m, i == 0)))
-            cls = ["own"] if m.get("is_user_move") else []
+            cls = "own" if m.get("is_user_move") else ""
+            shown = txt
             if self._selected == (gi, m["node_id"]):
-                cls.append("sel")
-            pieces.append(f'<a class="{" ".join(cls)}" href="mv:{gi}:{m["node_id"]}">{txt}</a>')
+                weight = "bold" if m.get("is_user_move") else "normal"
+                shown = (f'<span style="background-color:{c["accent"]}; color:{c.get("on_accent", "#ffffff")}; '
+                         f'font-weight:{weight};">&nbsp;{txt}&nbsp;</span>')
+            pieces.append(f'<a class="{cls}" href="mv:{gi}:{m["node_id"]}">{shown}</a>')
             if m.get("is_gap"):
                 pieces.append(f'&nbsp;<span class="gap">⚠&nbsp;{t("Lücke", "gap")}</span>')
             if len(m["children"]) > 1 and i == len(seg["moves"]) - 1:
