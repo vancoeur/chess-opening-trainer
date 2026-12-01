@@ -47,3 +47,20 @@ Testdaten genutzt); die Testdaten mit 624 Analysen liegen weiter in `~/Documents
 
 * Hochladen zu GitHub (`git push` inkl. Tags `auftrag4-abgenommen`, `auftrag5-selbsttest`) — wartet auf Achims Wort.
 * Veröffentlichung einer neuen Versionsnummer — nur über `tools/release.sh`, nur auf Wunsch.
+
+---
+
+# Nachtrag 01.12.2026 — Korrektur Sprachwechsel installiert
+
+Abnahme durch Achim im Test-Bundle `b03a445`, danach Installation.
+
+| Schritt | Ergebnis |
+|---|---|
+| Sicherung | `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-01_vor_b03a445/` (App `1cfdc09`, Signatur gültig; Nutzerdaten inkl. Analyse- und Meister-Zwischenspeicher; Einstellungen) |
+| Übernahme | `main` Fast-Forward `b2274aa` → **`b03a445`** |
+| Tests auf main | 893 bestanden, 6 übersprungen, 0 fehlgeschlagen; Testlauf verändert keine echten Einstellungen mehr |
+| Bundle | Bauvermerk `b03a445…` (sauber), Signatur gültig, Selbsttest 14/14 |
+| Installation | App vorher regulär beendet; ersetzt; Signatur gültig; Selbsttest der installierten App 14/14 |
+| Start/Daten | Startseite mit 46 Repertoires / 6155 Stellungen; Theorieseite mit neuem Hinweis am Datei-Feld; Lernplan, Statistik, Einstellungen, Zwischenspeicher byte-gleich; Repertoire-Bäume wie bei jedem Start neu aufgebaut, inhaltlich identisch (312) |
+
+**Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_b03a445`.

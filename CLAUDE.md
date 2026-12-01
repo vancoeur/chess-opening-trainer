@@ -100,7 +100,13 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-11-30 Sitzungsende — Aufträge 5 + 6 PRODUKTIV, alles auf GitHub. Morgen hier ansetzen.**
+**Stand 2026-12-01:** `/Applications` = Bundle aus `b03a445` (Korrektur Sprachwechsel: Rückfrage bei laufender Arbeit,
+Zustand aller Seiten bleibt, Hinweis am gesperrten Datei-Feld; Tests schreiben keine echten QSettings mehr). Produktionsdaten
+haben jetzt den Analyse- (624) + Meister-Zwischenspeicher (übernommen aus Testdaten, Engine-Kennung passt) → Theorieanalyse
+mit Umfang »Eine PGN-Datei« = »Weiss - Repertoire 1.e4.pgn« sofort fertig. Sicherungen: `~/Documents/OpeningTrainer-
+Produktionssicherung_2026-12-01_vor_Cache` und `…_2026-12-01_vor_b03a445`. Nächster Schritt: Achim geht die Befunde ③ durch.
+
+**Davor — Stand 2026-11-30 Sitzungsende — Aufträge 5 + 6 PRODUKTIV, alles auf GitHub.**
 - main = GitHub = Stand dieses Commits (Programmcode `1cfdc09`); Tags `auftrag4-abgenommen`, `auftrag5-selbsttest`
   auf GitHub. `/Applications/Opening Trainer.app` = Bundle aus `1cfdc09` (Nummer weiterhin **v1.6.3**, keine
   Veröffentlichung). Installationsprotokoll + Rückweg: `docs/Installationsprotokoll_2026-11-30.md`;
@@ -113,8 +119,7 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
   ECHTEN Daten nur außerhalb des Repos: `~/Documents/OpeningTrainer-Pruefpaket_2026-11-30/` (+ `Nachtrag_Restabnahme/`),
   `~/Documents/OpeningTrainer-Alapin-Pruefpaket_2026-11-30/` (5 Dateien für die externe Prüfung).
 - Tests: 883 + 6 skip; echte Integrationstests 39/39 (`OT_REAL_DB=1`). Selbsttest installierte App 14/14.
-- **Wichtig zu wissen:** Produktionsdaten (`~/Library/Application Support/Opening Trainer/`) haben noch KEINE
-  Theorieanalyse (kein `analysis_cache.json`, kein `opening_db_cache.json`). Die 624 Engine-Analysen (≈ 2 h) +
+- (Überholt am 01.12.: Produktionsdaten haben jetzt beide Zwischenspeicher.) Die 624 Engine-Analysen (≈ 2 h) +
   Meisterdaten liegen nur in Testdaten: `~/Documents/OpeningTrainer-Testdaten/ot-test-stand-20261130-abend`
   (/tmp/ot-test verschwindet beim Neustart). `repertoire_trees.json` wird bei JEDEM Start aus den PGN neu gebaut
   (neue interne IDs, Inhalt gleich) — normal.
