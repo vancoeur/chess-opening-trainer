@@ -376,7 +376,7 @@ Mit dem ersten Auswahlfeld über der Tabelle wählst du die Liste:
 - **Datenbank (Meisterpraxis)** — die Meisterdaten je Stellung.
 - **Revision (alle Befunde)** — alles zusammengeführt (16.4).
 
-Ein Klick auf eine Zeile stellt die Stellung **aufs Brett**; rechts darunter stehen alle Einzelheiten. Beispiel aus einem echten Lauf (Alapin, 4…Lg4 5.Sf3):
+Ein Klick auf eine Zeile stellt die Stellung **aufs Brett**; rechts darunter stehen alle Einzelheiten. Beispiel aus einem echten Lauf (Alapin, 4…Bg4 5.Nf3):
 
 ![Eigene Züge — der Alapin-Fund ganz oben](handbuch/21_theorie_eigene_zuege.png)
 
@@ -384,7 +384,7 @@ Ein Klick auf eine Zeile stellt die Stellung **aufs Brett**; rechts darunter ste
 
 So liest du ihn: Dein Zug **Nf3** (= Sf3) verliert **472 cp** (= 4,72 Bauern) gegenüber **Qxg4** (= Dxg4), weil der Läufer auf g4 ungedeckt ist. Die **Gegenprobe unter gleichen Suchbedingungen** bestätigt es (451 cp), die gründliche **Referenzanalyse** ebenso (454 cp).
 
-> **Notation:** Die Analysetexte verwenden die **englischen Figurenbuchstaben**: N = Springer (S), B = Läufer (L), R = Turm (T), Q = Dame (D), K = König. Bewertungen stehen immer aus **Sicht von Weiß** (+ = Weiß steht besser).
+> **Notation:** Das ganze Programm zeigt Züge in **englischer Notation**, auch wenn die Oberfläche deutsch ist: N = Springer (S), B = Läufer (L), R = Turm (T), Q = Dame (D), K = König — so wie Stockfish, PGN-Dateien und Lichess. Bewertungen stehen immer aus **Sicht von Weiß** (+ = Weiß steht besser).
 
 **Meisterpraxis einer Stellung** (Liste „Datenbank", Stellung nach 1.e4 c5 2.c3):
 
@@ -438,7 +438,7 @@ Rechts unter **„— Revision:"** steht, **warum** der Befund diese Priorität 
 
 > **Tipp:** Arbeite **Kapitel für Kapitel**: Textfilter = Kapitelname, Status = „Offen".
 
-**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt (auch wenn sie dort über eine andere Zugfolge erreicht wird). Ein **fehlender Gegnerzug (Klasse D)** zeigt fünf Angaben **getrennt**: ① **relativ** — um wie viel der fehlende Zug besser für den Gegner ist als die stärkste Antwort, die du vorbereitet hast (z. B. „+110 cp für Schwarz gegenüber Sxe5" — das heißt **nicht**, dass Schwarz danach besser steht); ② **absolut** — die Stellung nach dem fehlenden Zug aus Sicht deiner Repertoirefarbe (z. B. „+0.96 aus Sicht von Weiß"); ③ **Meisterpraxis** — Partien und Anteil (z. B. „142 von 148 Partien, 95.9 %"); ④ **theoretische Gefährdung** — „dringend" nur, wenn die Stellung danach auch **absolut** schlecht für dich ist; ein reiner Relativverlust zählt höchstens „hoch"; ⑤ **praktische Dringlichkeit** — sehr häufig (ab 50 %) = dringend, häufig (ab 20 %) = hoch, gelegentlich (ab 5 %) = untersuchen; bei weniger als 20 Partien in der Stellung höchstens „untersuchen". Die Priorität ist die höhere von ④ und ⑤: Ein sehr häufiger Zug ohne Vorbereitung ist auch bei guter eigener Stellung eine **dringende Vorbereitungslücke**. Fehlt eine Grundlage (keine Engine-Bewertung, keine bewertete vorbereitete Antwort, keine Meisterdaten), steht das ausdrücklich als **Hinweis** dabei. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
+**Lücken richtig lesen:** Ein fehlender Gegnerzug gilt als **„durch Zugumstellung abgedeckt"** nur, wenn die Folgestellung an anderer Stelle **mit deiner eigenen Antwort** vorkommt (auch wenn sie dort über eine andere Zugfolge erreicht wird). Ein **fehlender Gegnerzug (Klasse D)** zeigt fünf Angaben **getrennt**: ① **relativ** — um wie viel der fehlende Zug besser für den Gegner ist als die stärkste Antwort, die du vorbereitet hast (z. B. „+110 cp für Schwarz gegenüber Nxe5" — das heißt **nicht**, dass Schwarz danach besser steht); ② **absolut** — die Stellung nach dem fehlenden Zug aus Sicht deiner Repertoirefarbe (z. B. „+0.96 aus Sicht von Weiß"); ③ **Meisterpraxis** — Partien und Anteil (z. B. „142 von 148 Partien, 95.9 %"); ④ **theoretische Gefährdung** — „dringend" nur, wenn die Stellung danach auch **absolut** schlecht für dich ist; ein reiner Relativverlust zählt höchstens „hoch"; ⑤ **praktische Dringlichkeit** — sehr häufig (ab 50 %) = dringend, häufig (ab 20 %) = hoch, gelegentlich (ab 5 %) = untersuchen; bei weniger als 20 Partien in der Stellung höchstens „untersuchen". Die Priorität ist die höhere von ④ und ⑤: Ein sehr häufiger Zug ohne Vorbereitung ist auch bei guter eigener Stellung eine **dringende Vorbereitungslücke**. Fehlt eine Grundlage (keine Engine-Bewertung, keine bewertete vorbereitete Antwort, keine Meisterdaten), steht das ausdrücklich als **Hinweis** dabei. Ein Variantenende ohne Kennzeichnung ist **keine automatische Lücke** — du kannst es als *bewusst abgeschlossen* oder *weiter untersuchen* kennzeichnen.
 
 ### 16.5 Das Menü „Gewählte Stellung …"
 
@@ -461,7 +461,7 @@ Alles, was die markierte Zeile betrifft, steckt in **einem** Menü — über den
 
 **Status** (7 Stufen): Offen · In Untersuchung · Nachanalyse erforderlich · Beibehalten · Änderung vorgeschlagen · Änderung bestätigt · Bewusst zurückgestellt.
 
-**Kandidaten vergleichen:** Repertoirezug und bester Engine-Zug sind vorgewählt; weitere Kandidaten (Engine, Meisterpraxis) anhaken oder eigene Züge eintippen (deutsche Schreibweise geht, z. B. „Sf3"). Alle Züge werden in **einer** Suche unter gleichen Bedingungen bewertet (Tiefe 30, 1 Thread, 512 MB, Hash geleert) — das dauert pro Stellung etwa **2–3 Minuten**.
+**Kandidaten vergleichen:** Repertoirezug und bester Engine-Zug sind vorgewählt; weitere Kandidaten (Engine, Meisterpraxis) anhaken oder eigene Züge eintippen (z. B. „Nf3"; die deutsche Schreibweise „Sf3" wird ebenfalls verstanden). Alle Züge werden in **einer** Suche unter gleichen Bedingungen bewertet (Tiefe 30, 1 Thread, 512 MB, Hash geleert) — das dauert pro Stellung etwa **2–3 Minuten**.
 
 ![Kandidaten vergleichen](handbuch/25_theorie_kandidaten.png)
 
@@ -472,8 +472,8 @@ Alles, was die markierte Zeile betrifft, steckt in **einem** Menü — über den
 So sah der echte Ablauf mit dem Alapin-Fund aus:
 
 1. **Befund** anklicken (Dringende Revision, Klassen A und B) → **Status setzen … → In Untersuchung**.
-2. **Kandidaten vergleichen …** → Ergebnis: Dxg4 +4,63 · Se2 +0,28 · Sf3 ±0,00.
-3. **Änderung vorschlagen …** → Art „Repertoirezug ersetzen", neuer Zug **Dxg4**, Begründung eintragen.
+2. **Kandidaten vergleichen …** → Ergebnis: Qxg4 +4,63 · Ne2 +0,28 · Nf3 ±0,00.
+3. **Änderung vorschlagen …** → Art „Repertoirezug ersetzen", neuer Zug **Qxg4**, Begründung eintragen.
 4. **Vorschläge & neue Fassung …** → Vorschlag anklicken → **Bestätigen** → **Neue Repertoirefassung erzeugen …** → Ordner wählen.
 5. Die neue Datei laden, ① und ② erneut laufen lassen, dann **Bericht → Fassungen vergleichen …** (alter und neuer Bericht): Was ist behoben, was ist offen, ist alles **vollständig untersucht**?
 

@@ -1,5 +1,5 @@
 """Design/Sprache (M3): Hell/Dunkel behält die Brettfarbe; Übe-Hinweise sind im
-DE-Modus germanisiert; Sprachwechsel behält die Repertoire-Baum-Auswahl.
+Züge immer englisch (auch im DE-Modus); Sprachwechsel behält die Repertoire-Baum-Auswahl.
 Offscreen; echte QSettings werden nicht beschrieben."""
 import os
 
@@ -41,7 +41,9 @@ def test_appearance_switch_keeps_board_colour(tmp_path, monkeypatch):
     win._set_board_theme("green")              # globalen Brett-Zustand zurücksetzen
 
 
-def test_solution_hint_is_germanised(tmp_path, monkeypatch):
+def test_solution_hint_uses_english_notation_also_in_german(tmp_path, monkeypatch):
+    """Achims Entscheidung 2026-12-01: Züge immer in englischer Notation (N, B, R, Q),
+    auch wenn die Oberfläche deutsch ist."""
     monkeypatch.setattr(mw.i18n, "language", lambda: "de")
     win = _win(tmp_path, monkeypatch)
     tree = _tree("Italienisch", WHITE, ["g1f3"])   # einziger Zug: Nf3 -> Sf3
@@ -50,7 +52,7 @@ def test_solution_hint_is_germanised(tmp_path, monkeypatch):
     win._start_tree_drill(tree)
     win._tree_drill_solution()
     txt = win.tree_drill_status.text()
-    assert "Sf3" in txt and "Nf3" not in txt
+    assert "Nf3" in txt and "Sf3" not in txt
 
 
 def test_language_switch_preserves_reptree_family(tmp_path, monkeypatch):

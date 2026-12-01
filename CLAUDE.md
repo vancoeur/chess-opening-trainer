@@ -68,8 +68,9 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 ## Konventionen
 - **Bauweise:** reine Logik (testbar, kein Qt) → Tests → UI verdrahten → Offscreen-Render
   als Beleg → volle Suite grün → committen. Pro Feature ein Commit.
-- **Zweisprachig:** jeder UI-Text via `t("deutsch", "english")`. Im DE-Modus Schach-Notation
-  germanisieren (N→S, B→L, R→T, Q→D).
+- **Zweisprachig:** jeder UI-Text via `t("deutsch", "english")`. **Schach-Notation IMMER englisch**
+  (N, B, R, Q) — auch im DE-Modus (Achims Entscheidung 2026-12-01; vorher wurde teilweise germanisiert).
+  Eingaben in deutscher Schreibweise dürfen weiter verstanden werden.
 - **Commits auf Englisch**, am Ende `Co-Authored-By: Claude <noreply@anthropic.com>`.
   Direkt auf `main`, dann `git push` (Achims Workflow; nicht branchen, außer er sagt es).
 - **Release — NUR über `./tools/release.sh`** (eigener Schritt, nur auf Achims Wunsch).

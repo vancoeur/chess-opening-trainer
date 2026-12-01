@@ -1795,9 +1795,8 @@ class MainWindow(QtWidgets.QMainWindow):
         return trees, color
 
     def _reptree_germ(self, text: str) -> str:
-        """Schach-Notation germanisieren, wenn Deutsch aktiv ist (N→S, B→L …)."""
-        if i18n.language() == "de":
-            return text.translate(str.maketrans({"N": "S", "B": "L", "R": "T", "Q": "D"}))
+        """Zugschreibweise für die Anzeige: IMMER englisch (N, B, R, Q) — Achims Entscheidung
+        2026-12-01, unabhängig von der Oberflächensprache (einheitlich mit Engine, PGN, Lichess)."""
         return text
 
     def _refresh_repertoire_tree(self) -> None:
@@ -2684,16 +2683,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tree_drill_line.setText("")
             self.tree_drill_note.setVisible(False)
             return
-        de = (i18n.language() == "de")
         start = chess.Board(tr.tree.start_fen) if tr.tree.start_fen else chess.Board()
         parts = []
         b = start
         for mv in tr.board.move_stack:
             num = b.fullmove_number
             dots = "." if b.turn == chess.WHITE else "…"
-            san = b.san(mv)
-            if de:
-                san = san.translate(str.maketrans({"N": "S", "B": "L", "R": "T", "Q": "D"}))
+            san = b.san(mv)                  # immer englische Notation (Entscheidung 2026-12-01)
             parts.append(f"{num}{dots}{san}")
             b.push(mv)
         line = "  ".join(parts)
@@ -5801,9 +5797,7 @@ class MainWindow(QtWidgets.QMainWindow):
             san = board.san(chess.Move.from_uci(line.moves_uci[0]))
         except Exception:  # noqa: BLE001
             return "?"
-        if i18n.language() == "de":
-            san = san.translate(str.maketrans({"N": "S", "B": "L", "R": "T", "Q": "D"}))
-        return f"1.{san}"
+        return f"1.{san}"                    # immer englische Notation (Entscheidung 2026-12-01)
 
     def _system_label(self, line) -> str | None:
         """Nur für Weiß ▸ 1.d4: das gewählte System (Damengambit / London /

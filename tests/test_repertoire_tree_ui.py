@@ -408,3 +408,16 @@ def test_selected_move_is_highlighted_and_board_follows(tmp_path, monkeypatch):
     b.push_uci("c7c6")
     assert win.reptree_board.board.fen() == b.fen()
     assert f'background-color:{win._reptree_colors()["accent"]}' in win.reptree_tree.toHtml()  # markierter Zug in Akzentfarbe
+
+
+def test_moves_are_english_even_with_german_interface(tmp_path, monkeypatch):
+    """Achims Entscheidung 2026-12-01: Notation immer englisch (N, B, R, Q)."""
+    from qt_app import i18n
+    win = _win(tmp_path, monkeypatch)
+    monkeypatch.setattr(win._eval_settings, "setValue", lambda *a, **k: None)
+    monkeypatch.setattr(i18n, "_LANG", "de")
+    win.tree_store.add(_black("Caro", ["e2e4", "c7c6", "g1f3", "d7d5", "b1c3", "c8g4"]))
+    win._open_repertoire_tree()
+    txt = win.reptree_tree.plain_text_all()
+    assert "2.Nf3" in txt and "Nc3" in txt and "Bg4" in txt
+    assert "Sf3" not in txt and "Lg4" not in txt
