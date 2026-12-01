@@ -81,3 +81,19 @@ Abnahme durch Achim im Test-Bundle `14af742` (inkl. Korrektur der Explorer-Zeile
 | Daten | Lernplan, Statistik, Einstellungen, Zwischenspeicher byte-gleich; Repertoire-Bäume wie bei jedem Start neu aufgebaut, inhaltlich identisch (312) |
 
 **Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_14af742`.
+
+---
+
+# Nachtrag 01.12.2026 spät — Farben »Modern macOS«, Notation englisch, Variantenname lesbar
+
+Abnahme durch Achim im Test-Bundle `5b8c261`.
+
+| Schritt | Ergebnis |
+|---|---|
+| Sicherung | `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-01_vor_5b8c261/` (App `14af742`, Signatur gültig; Nutzerdaten; Einstellungen) |
+| Stand | `main` = **`5b8c261`**: eine Akzentfarbe (Blau) für Hell/Dunkel, alle Schrift/Grund-Paare ≥ 4,5 : 1 (Test), keine festen Farben in der Oberfläche (Test), Notation überall englisch (Test), Variantenname bei Auswahl lesbar, Editor-Markierung im Dunkel-Modus lesbar |
+| Tests auf main | 916 bestanden, 6 übersprungen, 0 fehlgeschlagen |
+| Bundle / Installation | Bauvermerk `5b8c261…` (sauber), Signatur gültig; installiert, Signatur gültig; Selbsttest der installierten App 14/14 |
+| Daten | alle Dateien byte-gleich außer den bei jedem Start neu erzeugten (Repertoire-Bäume inhaltlich identisch, 312; PGN-Fehlerprotokoll nur Zeitstempel) |
+
+**Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_5b8c261`.

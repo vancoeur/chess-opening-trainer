@@ -101,7 +101,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-12-01 abends:** `/Applications` = Bundle aus `14af742` (Design Schritt 1 runde Form überall +
+**Stand 2026-12-01 spät:** `/Applications` = Bundle aus `5b8c261` — Design Schritt 3: Farben »Modern macOS«
+(EINE Akzentfarbe Blau für Hell/Dunkel; `UI_THEMES` in `main_window.py`; Kontrast ≥ 4,5:1 und »keine festen Farben«
+per Test), Notation IMMER englisch (Test). Nächste Design-Schritte: Editor-Zugliste »wie im Buch«, Schrift
+(Systemschrift), Startseite, Brett-Seiten, Theorieseite geführt, Editor-Hinweis »eigene Fassung«.
+
+**Davor — Stand 2026-12-01 abends:** `/Applications` = Bundle aus `14af742` (Design Schritt 1 runde Form überall +
 Prüfwerkzeug `qt_app/ui_audit.py`, Schritt 2 Repertoire-Baum »wie im Buch« `qt_app/move_text.py`, Listenzeilen-Fix).
 Nächste Design-Schritte: Editor-Zugliste »wie im Buch«, Farbrichtung (Team: »Modern macOS«), deutsche Notation überall,
 Editor-Hinweis »eigene Fassung«, Theorieseite geführt. Unterlagen: `~/Documents/OpeningTrainer-Design-Review_2026-12-01/`.
