@@ -70,6 +70,13 @@ def text_overflows(root: QtWidgets.QWidget) -> list[str]:
                 break
             p = p.parentWidget()
         vis = 0 if in_scroll else lab.visibleRegion().boundingRect().height()
+        if lab.wordWrap() and not in_scroll:
+            # umbrechender Text: braucht er bei dieser Breite mehr Höhe, als er bekommt?
+            need_h = lab.heightForWidth(lab.width())
+            if need_h > 0 and lab.height() + 2 < need_h:
+                out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {lab.height()} px < benötigt {need_h} px "
+                           f"(Zeilen abgeschnitten)")
+                continue
         if lab.height() + 1 < fm.height() * lines or (vis and vis + 1 < min(lab.height(), fm.height())):
             out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {min(lab.height(), vis or lab.height())} px < "
                        f"Schrift {fm.height()} px (unten abgeschnitten)")

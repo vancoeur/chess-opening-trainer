@@ -475,6 +475,10 @@ class _GameAnalysisWorker(QtCore.QObject):
 
 
 
+NAV_BLITZ = -1          # Seitenleisten-Eintrag »Blitz« (eigene Übung, keine eigene Seite)
+NAV_NONE = -2           # keinen Eintrag hervorheben
+
+
 class SideColumn(QtWidgets.QWidget):
     """Seitenspalte mit gewohnter Breite, die aber nie schmaler wird als ihre Knopftexte
     (nach dem Stylesheet gemessen) — mit breiteren Schriften (z. B. Linux) sonst zu eng."""
@@ -1474,6 +1478,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_stop()                         # falls vorher ein Blitz lief
         self._hide_session_summary()               # falls das Abschluss-Kärtchen noch stand
         self._due_session = False
+        self._update_nav_active(self.stack.currentIndex())   # Leiste: richtige Übung markieren
         self._drill_learn_active = False           # Lern-Modus einer Tagessitzung nicht mitschleppen (sonst Brett taub)
         self._drill_manual = self.drill_manual_check.isChecked()  # Häkchen ist maßgeblich (Tagessitzung setzte es intern auf False)
         self.tree_drill_feedback.setText("")
@@ -2336,6 +2341,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._hide_session_summary()
         self._due_session = True
         self._drill_manual = False
+        self._update_nav_active(self.stack.currentIndex())   # Leiste: richtige Übung markieren
         self.tree_drill_feedback.setText("")
         self.drill_eyebrow.setText(eyebrow)
         self.tree_drill_combo.setVisible(False)
@@ -2420,6 +2426,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz = True
         self._due_session = False
         self._blitz_over = False
+        self._update_nav_active(self.stack.currentIndex())   # Leiste: richtige Übung markieren
         self._blitz_score = 0
         self._blitz_remaining = BLITZ_SECONDS
         self._drill_manual = False
@@ -3757,7 +3764,7 @@ class MainWindow(QtWidgets.QMainWindow):
         groups = [
             (t("ÜBEN", "PRACTICE"), [
                 (t("▶  Heute fällig", "▶  Due today"), self._open_due_overview, 11),
-                (t("⏱  Blitz", "⏱  Blitz"), self._start_blitz_session, None),
+                (t("⏱  Blitz", "⏱  Blitz"), self._start_blitz_session, NAV_BLITZ),
                 (t("Frei durchspielen", "Free-play"), self._open_tree_drill, 10),
             ]),
             (t("REPERTOIRE", "REPERTOIRE"), [
@@ -3787,7 +3794,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def _nav_active_for(self, page: int) -> int:
         """Welcher Navigations-Eintrag wird für diese Seite hervorgehoben?
         Seiten ohne eigenen Eintrag spiegeln auf den passenden zurück."""
-        return {8: 7, 10: 10, 0: 12}.get(page, page)
+        if page == 10:                       # Drill-Seite: je nach laufender Übung
+            if getattr(self, "_blitz", False):
+                return NAV_BLITZ
+            if getattr(self, "_due_session", False):
+                kind = getattr(self, "_due_kind", "due")
+                return {"due": 11, "weak": 12}.get(kind, NAV_NONE)   # gezielt: kein Eintrag
+            return 10                        # Frei durchspielen
+        return {8: 7, 0: 12}.get(page, page)
 
     def _update_nav_active(self, page: int) -> None:
         target = self._nav_active_for(page)
