@@ -1,13 +1,14 @@
-"""Repertoire-Baum-Seite (Stack 13): namens-orientierte, aufklappbare Übersicht
-(QTreeWidget). Oben benannte Varianten, darunter der verschachtelte Zug-Baum;
-Klick zeigt die Stellung, eigene Züge drillbar, Doppelklick übt die Variante.
+"""Repertoire-Baum-Seite (Stack 13): namens-orientierte, aufklappbare Übersicht.
+Oben benannte Varianten, darunter die Züge »wie im Buch« (MoveTextView, seit 2026-12-01
+statt einer Treppe aus Halbzügen); Klick zeigt die Stellung, eigene Züge drillbar,
+»▶ üben« übt die Variante.
 Offscreen gegen die echte ``MainWindow``.
 """
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtWidgets, QtCore  # noqa: E402
+from PySide6 import QtWidgets  # noqa: E402
 
 from opening_trainer.repertoire_tree import RepertoireTree, BLACK  # noqa: E402
 
@@ -93,27 +94,21 @@ def test_reptree_family_filter_preserved_on_refresh(tmp_path, monkeypatch):
     assert win.reptree_family_combo.currentData() == fam   # Auswahl bleibt
 
 
-def _all_items(tree):
-    out = []
-
-    def walk(it):
-        out.append(it)
-        for i in range(it.childCount()):
-            walk(it.child(i))
-
-    for i in range(tree.topLevelItemCount()):
-        walk(tree.topLevelItem(i))
-    return out
+def _moves(view):
+    """(Gruppe, Knoten) aller Züge der Ansicht."""
+    return view.move_entries()
 
 
-def _move_items(tree):
-    """Nur Zug-Knoten (nicht die Gruppen-Köpfe)."""
-    out = []
-    for it in _all_items(tree):
-        d = it.data(0, QtCore.Qt.UserRole)
-        if isinstance(d, dict) and "is_user_move" in d:
-            out.append(it)
-    return out
+def _click_move(win, pred):
+    view = win.reptree_tree
+    group, node = next((g, n) for g, n in _moves(view) if pred(n))
+    gi = view.groups().index(group)
+    view.activate_move(gi, node["node_id"])
+    return node
+
+
+def _move_text(view) -> str:
+    return " ".join(n["label"] for _g, n in _moves(view))
 
 
 def test_page_groups_named_variations(tmp_path, monkeypatch):
@@ -123,8 +118,8 @@ def test_page_groups_named_variations(tmp_path, monkeypatch):
     assert win.stack.currentIndex() == 13
     assert win.reptree_side_combo.currentData() == "black"      # Seite mit Repertoire
     # Zwei Varianten = zwei oberste Einträge, benannt über die ECO-Datenbank.
-    assert win.reptree_tree.topLevelItemCount() == 2
-    tops = [win.reptree_tree.topLevelItem(i).text(0) for i in range(2)]
+    assert win.reptree_tree.group_count() == 2
+    tops = [g["name"] for g in win.reptree_tree.groups()]
     assert any("Advance Variation" in x for x in tops)          # ECO-Name, nicht »Advance«-Kapitel
     assert any("Caro-Kann Defense" in x for x in tops)
 
@@ -136,18 +131,15 @@ def test_branch_marker_within_a_named_variation(tmp_path, monkeypatch):
     win.tree_store.add(_black("Klassisch", base + ["c8f5"]))
     win.tree_store.add(_black("Klassisch", base + ["g8f6"]))
     win._open_repertoire_tree()
-    assert win.reptree_tree.topLevelItemCount() == 1            # ein Name
-    texts = [it.text(0) for it in _all_items(win.reptree_tree)]
-    assert any("⎇" in tx for tx in texts)                      # interne Verzweigung markiert
+    assert win.reptree_tree.group_count() == 1                  # ein Name
+    assert "⎇" in win.reptree_tree.plain_text_all()             # interne Verzweigung markiert
 
 
 def test_click_user_move_makes_button_drill_position(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _load_two_caro(win)
     win._open_repertoire_tree()
-    item = next(it for it in _move_items(win.reptree_tree)
-                if it.data(0, QtCore.Qt.UserRole)["is_user_move"])
-    win._reptree_clicked(item)
+    _click_move(win, lambda n: n["is_user_move"])
     assert win._reptree_target[0] == "position"                 # Haupt-Button = »Diese Stellung«
     assert "Stellung" in win.reptree_train_btn.text() or "position" in win.reptree_train_btn.text()
     win._reptree_primary_action()
@@ -158,9 +150,7 @@ def test_click_opponent_move_targets_the_variation(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _load_two_caro(win)
     win._open_repertoire_tree()
-    item = next(it for it in _move_items(win.reptree_tree)
-                if not it.data(0, QtCore.Qt.UserRole)["is_user_move"])
-    win._reptree_clicked(item)
+    _click_move(win, lambda n: not n["is_user_move"])
     # kein »kaputter« grauer Knopf mehr: der Gegnerzug zielt auf seine Variante
     assert win._reptree_target[0] in ("variation", "repertoire")
     assert "üben" in win.reptree_train_btn.text() or "Train" in win.reptree_train_btn.text()
@@ -170,20 +160,20 @@ def test_click_variation_name_trains_that_variation(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _load_two_caro(win)
     win._open_repertoire_tree()
-    top = win.reptree_tree.topLevelItem(0)
-    win._reptree_clicked(top)
+    win.reptree_tree.activate_group(0)
     assert win._reptree_target[0] == "variation"
+    assert win.reptree_tree.is_expanded(0)                      # Klick klappt auf
     assert "Variante" in win.reptree_train_btn.text() or "variation" in win.reptree_train_btn.text()
     win._reptree_primary_action()
     assert win.stack.currentIndex() == 10                       # Variante wird geübt
 
 
-def test_double_click_name_trains_variation(tmp_path, monkeypatch):
+def test_train_link_on_name_trains_variation(tmp_path, monkeypatch):
+    from PySide6 import QtCore as _QC
     win = _win(tmp_path, monkeypatch)
     _load_two_caro(win)
     win._open_repertoire_tree()
-    top = win.reptree_tree.topLevelItem(0)                      # ein Varianten-Kopf
-    win._reptree_item_double_clicked(top)
+    win.reptree_tree.anchorClicked.emit(_QC.QUrl("train:0"))   # »▶ üben« am Varianten-Kopf
     assert win.stack.currentIndex() == 10                       # Variante wird geübt
 
 
@@ -220,7 +210,7 @@ def test_family_selection_filters_tree_and_trains(tmp_path, monkeypatch):
     idx = next(i for i in range(win.reptree_family_combo.count())
                if win.reptree_family_combo.itemData(i) == "Caro-Kann")
     win.reptree_family_combo.setCurrentIndex(idx)
-    texts = " ".join(it.text(0) for it in _move_items(win.reptree_tree))
+    texts = _move_text(win.reptree_tree)
     assert "c6" in texts and "e5" not in texts
     # dieses Repertoire üben -> Stellungs-Sitzung
     win._reptree_train()
@@ -304,10 +294,9 @@ def test_gap_shown_and_jumps_to_editor(tmp_path, monkeypatch):
     win.tree_store.add(_black("Caro", ["e2e4", "c7c6", "d2d4"]))
     win._open_repertoire_tree()
     assert "⚠" in win.reptree_hint.text()
-    gap_items = [it for it in _move_items(win.reptree_tree)
-                 if it.data(0, QtCore.Qt.UserRole).get("is_gap")]
-    assert gap_items, "es sollte eine Lücken-Zeile geben"
-    win._reptree_clicked(gap_items[0])
+    assert any(n.get("is_gap") for _g, n in _moves(win.reptree_tree)), "es sollte eine Lücke geben"
+    assert "⚠" in win.reptree_tree.plain_text_all()
+    _click_move(win, lambda n: n.get("is_gap"))
     assert win.reptree_gap_btn.isEnabled()
     win._reptree_fill_gap()
     assert win.stack.currentIndex() == 9        # Editor an der Lücke
@@ -360,5 +349,62 @@ def test_empty_side_shows_hint(tmp_path, monkeypatch):
     _load_two_caro(win)
     win._open_repertoire_tree()
     win.reptree_side_combo.setCurrentIndex(0)                   # Weiß: kein Repertoire
-    assert win.reptree_tree.topLevelItemCount() == 0
+    assert win.reptree_tree.group_count() == 0
     assert "kein Repertoire" in win.reptree_hint.text() or "No repertoire" in win.reptree_hint.text()
+
+
+# --- Schritt 2 Design (2026-12-01): Listenform statt Treppe, kein Querscrollen ----------------------
+def test_long_line_is_one_wrapped_paragraph_not_a_staircase(tmp_path, monkeypatch):
+    """Achims Einwand: 1.d4 d5 2.c4 e6 … stand als Treppe (ein Halbzug pro Zeile, jede weiter
+    eingerückt). Jetzt: EIN Absatz pro gerader Strecke, Einrückung nur an der Verzweigung."""
+    from opening_trainer.repertoire_tree import RepertoireTree
+    win = _win(tmp_path, monkeypatch)
+    t = RepertoireTree.new("Katalanisch", "white")
+    p = t.root_id
+    for u in ["d2d4", "d7d5", "c2c4", "e7e6", "g2g3", "g8f6", "f1g2", "f8e7", "g1f3", "e8g8", "e1g1"]:
+        p = t.add_child(p, u).id
+    for line in (["d5c4", "d1c2", "a7a6", "f1d1", "b7b5"], ["c7c6", "d1c2"]):
+        q = p
+        for u in line:
+            q = t.add_child(q, u).id
+    win.tree_store.add(t)
+    win._open_repertoire_tree()
+    win.reptree_side_combo.setCurrentIndex(0)
+    view = win.reptree_tree
+    view.expand_all()
+    lines = [ln for ln in view.toPlainText().splitlines() if ln.strip()]
+    main = next(ln for ln in lines if "1.d4" in ln)
+    assert "1.d4 d5 2.c4 e6 3.g3" in main and "6.O-O" in main     # ganze Strecke in EINER Zeile
+    assert sum(1 for ln in lines if "⎇" in ln) >= 2                 # zwei Abzweigungen
+    assert len(lines) == 4                                          # Kopf + Hauptstrecke + 2 Äste
+    assert not any(ln.startswith("b5:") or "Katalanisch" in ln and ":" in ln for ln in lines)  # Kapitelname ist kein Kommentar
+    win.resize(1280, 800)
+    win.show()
+    for _ in range(3):
+        _app.processEvents()
+    assert view.horizontalScrollBar().maximum() == 0                # nie seitlich scrollen
+
+
+def test_comments_from_the_pgn_are_shown(tmp_path, monkeypatch):
+    from opening_trainer.repertoire_tree import RepertoireTree
+    win = _win(tmp_path, monkeypatch)
+    t = RepertoireTree.new("Caro", BLACK)
+    p = t.root_id
+    for u in ["e2e4", "c7c6", "d2d4", "d7d5"]:
+        p = t.add_child(p, u).id
+    t.nodes[p].comment = "Idee: Läufer vor die Bauernkette"
+    win.tree_store.add(t)
+    win._open_repertoire_tree()
+    assert "Idee: Läufer vor die Bauernkette" in win.reptree_tree.plain_text_all()
+
+
+def test_selected_move_is_highlighted_and_board_follows(tmp_path, monkeypatch):
+    import chess
+    win = _win(tmp_path, monkeypatch)
+    _load_two_caro(win)
+    win._open_repertoire_tree()
+    node = _click_move(win, lambda n: n["move_uci"] == "c7c6")
+    b = chess.Board(node["fen_before"])
+    b.push_uci("c7c6")
+    assert win.reptree_board.board.fen() == b.fen()
+    assert f'background-color:{win._reptree_colors()["accent"]}' in win.reptree_tree.toHtml()  # markierter Zug in Akzentfarbe

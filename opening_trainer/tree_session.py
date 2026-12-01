@@ -124,7 +124,7 @@ def _format_line_sans(sans) -> str:
     return " ".join(parts)
 
 
-def _outline_nodes(tree, side):
+def _outline_nodes(tree, side, name_comments=()):
     """Verschachtelte Zugknoten EINES Baums (für die Varianten-Übersicht) plus
     Zähler (Blätter, Lücken). Jeder Knoten: ``label`` (»3.Nc3«/»3…Bf5«),
     ``move_uci``, ``fen_before``, ``is_user_move``, ``is_gap``, ``node_id``,
@@ -152,11 +152,42 @@ def _outline_nodes(tree, side):
             out.append({
                 "label": label, "move_uci": child.move_uci, "fen_before": fen_before,
                 "is_user_move": is_user, "is_gap": is_gap, "node_id": child.id,
+                "san": san,
+                # Kommentar aus der PGN; der beim Verschmelzen an Blätter gehängte Kapitelname
+                # (merge_side_trees) ist KEIN Kommentar und wird nicht angezeigt.
+                "white": white, "comment": "" if (getattr(child, "comment", "") or "").strip() in name_comments
+                else (getattr(child, "comment", "") or "").strip(),
                 "children": kids,
             })
         return out, leaves, gaps
 
     return build(tree.root)
+
+
+def outline_segments(nodes) -> list[dict]:
+    """Zugknoten (``_outline_nodes``) als **Strecken** wie in einem Eröffnungsbuch:
+    Eine Strecke läuft, solange jeder Zug genau EINE Fortsetzung hat; an einer Verzweigung
+    beginnt je Antwort eine eingerückte Unter-Strecke (``branches``). So wird aus einer
+    Linie mit 22 Halbzügen EIN umbrechender Absatz statt 22 immer weiter eingerückter Zeilen.
+    Mehrere Wurzelzüge (z. B. 1.e4 / 1.d4) ergeben mehrere Strecken auf oberster Ebene.
+    Jede Strecke: ``moves`` (Knoten in Reihenfolge), ``branches`` (Unter-Strecken)."""
+    out = []
+    for first in nodes:
+        moves = [first]
+        cur = first
+        while len(cur["children"]) == 1:
+            cur = cur["children"][0]
+            moves.append(cur)
+        out.append({"moves": moves, "branches": outline_segments(cur["children"])})
+    return out
+
+
+def book_move_text(node, first_in_segment: bool) -> str:
+    """Buch-Schreibweise eines Zugs: Weiß immer mit Zugnummer (»7.Dc2«); Schwarz nur am
+    Anfang einer Strecke mit »7…a6«, sonst ohne Nummer (»a6«)."""
+    if node.get("white", True) or first_in_segment:
+        return node["label"]
+    return node.get("san") or node["label"].split("…", 1)[-1]
 
 
 def _leaf_sanlists(tree):
@@ -256,7 +287,7 @@ def variation_outline(trees, side, misc_label: str = "Study material",
     for nm in order:
         sub = merge_side_trees(bucket[nm], side)      # gleichnamige Kapitel vereinen
         sub.name = nm                                 # Übe-Überschrift = Variantenname
-        nodes, leaves, gaps = _outline_nodes(sub, side)
+        nodes, leaves, gaps = _outline_nodes(sub, side, {(tr.name or "").strip() for tr in bucket[nm]} | {nm})
         if not nodes:
             continue
         sanlists = _leaf_sanlists(sub)

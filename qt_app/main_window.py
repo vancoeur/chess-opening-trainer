@@ -1657,13 +1657,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_hint.setObjectName("hint")
         self.reptree_hint.setWordWrap(True)
         col.addWidget(self.reptree_hint)
-        self.reptree_tree = QtWidgets.QTreeWidget()
-        self.reptree_tree.setObjectName("reptree")
-        self.reptree_tree.setHeaderHidden(True)
-        self.reptree_tree.setUniformRowHeights(True)
-        self.reptree_tree.itemClicked.connect(self._reptree_clicked)
-        self.reptree_tree.itemDoubleClicked.connect(self._reptree_item_double_clicked)
-        self.reptree_tree.itemExpanded.connect(self._reptree_on_expanded)
+        # Zugfolgen »wie im Buch« (eine Zeile pro gerader Strecke, eingerückt nur an
+        # Verzweigungen) statt einer Treppe aus Halbzügen — kein seitliches Scrollen.
+        from qt_app.move_text import MoveTextView
+        self.reptree_tree = MoveTextView()
+        self.reptree_tree.groupActivated.connect(self._reptree_group_selected)
+        self.reptree_tree.moveActivated.connect(self._reptree_move_selected)
+        self.reptree_tree.trainRequested.connect(self._reptree_train_group)
         col.addWidget(self.reptree_tree, 1)
         btn_row = QtWidgets.QHBoxLayout()
         # EIN anpassbarer Haupt-Button: übt genau das, was markiert ist (ganzes
@@ -1801,7 +1801,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _refresh_repertoire_tree(self) -> None:
         from opening_trainer.tree_session import repertoire_gaps, variation_outline
-        self.reptree_tree.clear()
+        self.reptree_tree.set_colors(self._reptree_colors())
+        self.reptree_tree.set_groups([])
         self.reptree_gap_btn.setEnabled(False)
         self._reptree_fen = None
         self._reptree_gap = None
@@ -1837,11 +1838,11 @@ class MainWindow(QtWidgets.QMainWindow):
         gaps_en = f" · ⚠ {gaps_n} {gap_en}" if gaps_n else ""
         self.reptree_hint.setText(t(
             f"{scope}: {nvar} {nv_de} · {variations} {var_de}{gaps_de}. "
-            "Markier eine Variante oder eine Zug-Zeile — der Knopf unten übt genau das. "
-            "⚠ = Lücke (»Im Editor ergänzen«).",
+            "Klick einen Variantennamen (auf-/zuklappen) oder einen Zug — der Knopf unten übt genau das; "
+            "»▶ üben« übt die Variante sofort. Fett = deine Züge, ⎇ = Verzweigung, ⚠ = Lücke (»Im Editor ergänzen«).",
             f"{scope}: {nvar} {nv_en} · {variations} {var_en}{gaps_en}. "
-            "Select a variation or a move row — the button below trains exactly that. "
-            "⚠ = gap (»Add in editor«)."))
+            "Click a variation name (expand/collapse) or a move — the button below trains exactly that; "
+            "»▶ train« trains the variation right away. Bold = your moves, ⎇ = branch, ⚠ = gap (»Add in editor«)."))
         # Nicht stillschweigend verschwinden lassen: Bäume ohne zugeordnete Seite
         # tauchen in keiner Seitenauswahl auf -> sichtbar machen.
         unassigned = sum(1 for tr in self.tree_store.all()
@@ -1852,41 +1853,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Eröffnungen« Weiß/Schwarz zuordnen, damit sie hier erscheinen.",
                 f"  ⚠ {unassigned} opening(s) with no side assigned — set White/Black in "
                 "»All openings« so they show up here."))
-        for g in groups:
-            name = g["name"] or t("ohne Namen", "unnamed")
-            n = g["lines"]
-            lw = (t("Linie", "line") if n == 1 else t("Linien", "lines"))
-            counts = f"{n} {lw}"
-            if g["gaps"]:
-                counts += f"  ·  ⚠ {g['gaps']}"
-            top = QtWidgets.QTreeWidgetItem([f"{name}      {counts}"])
-            top.setData(0, QtCore.Qt.UserRole, {"_group": g})
-            f = top.font(0)
-            f.setBold(True)
-            top.setFont(0, f)
-            top.setForeground(0, QtGui.QBrush(QtGui.QColor(UI_THEMES[self._ui_theme]["accent"])))
-            if g["preview"]:
-                top.setToolTip(0, self._reptree_germ(g["preview"]))
-            self._reptree_add_nodes(top, g["nodes"])
-            self.reptree_tree.addTopLevelItem(top)
-        self.reptree_tree.collapseAll()           # erst nur die Namen zeigen
+        self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
 
-    def _reptree_on_expanded(self, item: QtWidgets.QTreeWidgetItem) -> None:
-        """Beim Aufklappen den geraden Strang automatisch bis zur ersten echten
-        Verzweigung mit öffnen — so sieht man die Linie auf einen Klick, statt
-        jeden Halbzug einzeln aufzuklappen."""
-        if item.childCount() == 1:
-            item.child(0).setExpanded(True)        # löst per Signal die nächste Stufe aus
-
-    def _reptree_add_nodes(self, parent_item, nodes) -> None:
-        for n in nodes:
-            label = self._reptree_germ(n["label"])
-            mark = "  ⎇" if len(n["children"]) > 1 else ""
-            warn = "  ⚠" if n["is_gap"] else ""
-            it = QtWidgets.QTreeWidgetItem([label + mark + warn])
-            it.setData(0, QtCore.Qt.UserRole, n)
-            parent_item.addChild(it)
-            self._reptree_add_nodes(it, n["children"])
+    def _reptree_colors(self) -> dict:
+        th = UI_THEMES[self._ui_theme]
+        return {"accent": th["accent"], "muted": th["muted"], "text": th["text"], "sel": th["sel"],
+                "on_accent": th["on_accent"],
+                "bad": "#c0392b" if self._ui_theme == "light" else "#ef8a7d"}
 
     def _reptree_group_user_fens(self, group) -> list:
         """Alle eigenen Stellungen (FEN vor dem Zug) einer Varianten-Gruppe — für
@@ -1950,22 +1923,13 @@ class MainWindow(QtWidgets.QMainWindow):
             return (hit[0], hit[1], color)
         return self._locate_in_trees(fen)
 
-    def _reptree_item_double_clicked(self, item: QtWidgets.QTreeWidgetItem, _col: int = 0) -> None:
-        data = item.data(0, QtCore.Qt.UserRole) or {}
-        group = data.get("_group")
+    def _reptree_train_group(self, group) -> None:
+        """»▶ üben« am Variantenkopf: diese Variante sofort üben."""
         if group is None:
             return
         items = self._reptree_group_user_items(group)
         if items:
             self._run_position_session(items, t("VARIANTE ÜBEN", "TRAIN VARIATION"), kind="targeted")
-
-    def _reptree_group_of(self, item):
-        """Die Varianten-Gruppe, zu der eine (Zug-)Zeile gehört — Aufstieg zum
-        obersten Eintrag im Baum."""
-        node = item
-        while node.parent() is not None:
-            node = node.parent()
-        return (node.data(0, QtCore.Qt.UserRole) or {}).get("_group")
 
     def _reptree_set_target(self, kind, group=None, fen=None) -> None:
         """Legt fest, WAS der Haupt-Button übt, und passt seine Beschriftung an —
@@ -1995,41 +1959,36 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._reptree_train()
 
-    def _reptree_clicked(self, item: QtWidgets.QTreeWidgetItem, _col: int = 0) -> None:
-        r = item.data(0, QtCore.Qt.UserRole)
-        if not r or "_group" in r:                # Variante (Gruppen-Kopf)
-            item.setExpanded(not item.isExpanded())
-            group = (r or {}).get("_group")
-            if group is not None:
-                self._reptree_set_target("variation", group=group)
-                fens = self._reptree_group_user_fens(group)   # Brett: erste Stellung der Variante
-                if fens:
-                    try:
-                        self.reptree_board.set_board(chess.Board(fens[0]))
-                    except ValueError:
-                        pass
-            self._reptree_gap = None
-            self.reptree_gap_btn.setEnabled(False)
-            return
+    def _reptree_group_selected(self, group) -> None:
+        """Variantenkopf angeklickt: Knopf übt diese Variante, Brett zeigt ihre erste eigene Stellung."""
+        if group is not None:
+            self._reptree_set_target("variation", group=group)
+            fens = self._reptree_group_user_fens(group)
+            if fens:
+                try:
+                    self.reptree_board.set_board(chess.Board(fens[0]))
+                except ValueError:
+                    pass
+        self._reptree_gap = None
+        self.reptree_gap_btn.setEnabled(False)
+
+    def _reptree_move_selected(self, group, r) -> None:
+        """Zug angeklickt: Brett nach dem Zug; eigener Zug -> »Diese Stellung üben«,
+        Gegnerzug -> die Variante; Lücke -> »Im Editor ergänzen«."""
         try:
             board = chess.Board(r["fen_before"])
             move = chess.Move.from_uci(r["move_uci"])
         except (ValueError, KeyError):
             return
         last = (move.from_square, move.to_square)
-        board.push(move)                       # Brett zeigt den Zug gespielt …
+        board.push(move)
         self.reptree_board.set_board(board, last_move=last)
-        # Haupt-Button an die Auswahl anpassen: eigener Zug -> »Diese Stellung«,
-        # Gegnerzug -> die enthaltende Variante.
         if r["is_user_move"]:
-            self._reptree_set_target("position", group=self._reptree_group_of(item), fen=r["fen_before"])
+            self._reptree_set_target("position", group=group, fen=r["fen_before"])
+        elif group:
+            self._reptree_set_target("variation", group=group)
         else:
-            group = self._reptree_group_of(item)
-            if group:
-                self._reptree_set_target("variation", group=group)
-            else:
-                self._reptree_set_target("repertoire")
-        # Lücke? -> aus der Lücken-Karte holen und »Im Editor ergänzen« freischalten.
+            self._reptree_set_target("repertoire")
         self._reptree_gap = self._reptree_gap_map.get(board.epd()) if r.get("is_gap") else None
         self.reptree_gap_btn.setEnabled(self._reptree_gap is not None)
 
@@ -3820,6 +3779,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 w.update()
         for c, act in getattr(self, "_theme_actions", {}).items():
             act.setChecked(c == code)
+        if getattr(self, "reptree_tree", None) is not None:
+            self.reptree_tree.set_colors(self._reptree_colors())
 
     def _page_name(self, index: int) -> str:
         """Klartext-Name der Seite (für Kopfzeile + Fenstertitel)."""
