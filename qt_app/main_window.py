@@ -3713,6 +3713,14 @@ class MainWindow(QtWidgets.QMainWindow):
         Tastatur-Kürzel (»Trefferquote & Fehler« → »Trefferquote _Fehler«)."""
         return label.replace("&", "&&")
 
+    @staticmethod
+    def _fixed_width_at_least(widget: QtWidgets.QWidget, width: int) -> None:
+        """Feste Spaltenbreite, aber nie schmaler als die Knopftexte verlangen — mit breiteren
+        Schriften (z. B. Linux, GitHub-Testmaschine) wäre »Restart from opening« sonst zu eng."""
+        widget.ensurePolished()
+        need = widget.layout().minimumSize().width() if widget.layout() else 0
+        widget.setFixedWidth(max(width, need))
+
     def _build_sidebar(self) -> QtWidgets.QWidget:
         side = QtWidgets.QWidget()
         side.setObjectName("sidebar")
@@ -4360,7 +4368,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         side_widget = QtWidgets.QWidget()
         side_widget.setLayout(side)
-        side_widget.setFixedWidth(340)
+        self._fixed_width_at_least(side_widget, 340)
         layout.addWidget(side_widget, 1)
         return page
 
@@ -5396,7 +5404,7 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addWidget(back, 0, QtCore.Qt.AlignLeft)
         side_widget = QtWidgets.QWidget()
         side_widget.setLayout(side)
-        side_widget.setFixedWidth(360)
+        self._fixed_width_at_least(side_widget, 360)
         layout.addWidget(side_widget, 1)
         return page
 
