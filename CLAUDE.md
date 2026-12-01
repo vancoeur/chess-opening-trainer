@@ -100,7 +100,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-12-01:** `/Applications` = Bundle aus `b03a445` (Korrektur Sprachwechsel: Rückfrage bei laufender Arbeit,
+**Stand 2026-12-01 abends:** `/Applications` = Bundle aus `14af742` (Design Schritt 1 runde Form überall +
+Prüfwerkzeug `qt_app/ui_audit.py`, Schritt 2 Repertoire-Baum »wie im Buch« `qt_app/move_text.py`, Listenzeilen-Fix).
+Nächste Design-Schritte: Editor-Zugliste »wie im Buch«, Farbrichtung (Team: »Modern macOS«), deutsche Notation überall,
+Editor-Hinweis »eigene Fassung«, Theorieseite geführt. Unterlagen: `~/Documents/OpeningTrainer-Design-Review_2026-12-01/`.
+
+**Davor — Stand 2026-12-01:** `/Applications` = Bundle aus `b03a445` (Korrektur Sprachwechsel: Rückfrage bei laufender Arbeit,
 Zustand aller Seiten bleibt, Hinweis am gesperrten Datei-Feld; Tests schreiben keine echten QSettings mehr). Produktionsdaten
 haben jetzt den Analyse- (624) + Meister-Zwischenspeicher (übernommen aus Testdaten, Engine-Kennung passt) → Theorieanalyse
 mit Umfang »Eine PGN-Datei« = »Weiss - Repertoire 1.e4.pgn« sofort fertig. Sicherungen: `~/Documents/OpeningTrainer-

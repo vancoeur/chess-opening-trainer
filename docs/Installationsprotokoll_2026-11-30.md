@@ -64,3 +64,20 @@ Abnahme durch Achim im Test-Bundle `b03a445`, danach Installation.
 | Start/Daten | Startseite mit 46 Repertoires / 6155 Stellungen; Theorieseite mit neuem Hinweis am Datei-Feld; Lernplan, Statistik, Einstellungen, Zwischenspeicher byte-gleich; Repertoire-Bäume wie bei jedem Start neu aufgebaut, inhaltlich identisch (312) |
 
 **Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_b03a445`.
+
+---
+
+# Nachtrag 01.12.2026 abends — Design Schritt 1 + 2 installiert
+
+Abnahme durch Achim im Test-Bundle `14af742` (inkl. Korrektur der Explorer-Zeilen).
+
+| Schritt | Ergebnis |
+|---|---|
+| Sicherung | `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-01_vor_14af742/` (App `b03a445`, Signatur gültig; Nutzerdaten inkl. Zwischenspeicher; Einstellungen) |
+| Stand | `main` = **`14af742`**: runde Form für alle Bedienelemente, Zugfolgen »wie im Buch« im Repertoire-Baum, Explorer-/Listenzeilen nicht mehr abgeschnitten |
+| Tests auf main | 910 bestanden, 6 übersprungen, 0 fehlgeschlagen |
+| Bundle | Bauvermerk `14af742…` (sauber), Signatur gültig, Selbsttest 14/14 |
+| Installation | App vorher regulär beendet; ersetzt; Signatur gültig; Selbsttest der installierten App 14/14 |
+| Daten | Lernplan, Statistik, Einstellungen, Zwischenspeicher byte-gleich; Repertoire-Bäume wie bei jedem Start neu aufgebaut, inhaltlich identisch (312) |
+
+**Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_14af742`.
