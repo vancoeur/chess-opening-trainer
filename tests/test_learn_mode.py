@@ -22,6 +22,9 @@ def _win(tmp_path, monkeypatch):
     data.mkdir()
     monkeypatch.setattr(mw, "data_dir", lambda: data)
     win = mw.MainWindow()
+    # Sprache des Tests festlegen statt Achims echter Einstellung zu folgen
+    from qt_app import i18n
+    monkeypatch.setattr(i18n, "_LANG", "en")
     f = tmp_path / "Schwarz Skandi.pgn"
     f.write_text(PGN_BLACK, encoding="utf-8")
     win._add_pgn_source(str(f))

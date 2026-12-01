@@ -605,6 +605,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._viewer_anal_thread = None
         self._viewer_anal_worker = None
         self._viewer_anal_owner = None   # die Zugliste, für die die laufende Analyse gestartet wurde
+        self._viewer_payload = None      # zuletzt geöffnete Partie (Wiederanzeige nach Sprachwechsel)
+        self._viewer_analysed = False
+        self._game_review_results = None # zuletzt gezeigte Partien-Auswertung (dito)
+        self._tuv_last = None            # letztes Ergebnis der Repertoire-Prüfung (dito)
 
         self._threads_stopped = False
         # Navigations-Historie: »Zurück« führt zur zuletzt besuchten Seite.
@@ -723,16 +727,63 @@ class MainWindow(QtWidgets.QMainWindow):
     def _set_language(self, code: str) -> None:
         if code == i18n.language():
             return
+        busy = self._running_work()
+        if busy and not self._confirm_language_switch(busy):
+            act = getattr(self, "_lang_actions", {}).get(i18n.language())
+            if act is not None:                 # Häkchen im Menü zurück auf die alte Sprache
+                act.setChecked(True)
+            return
         self._eval_settings.setValue("language", code)
         i18n.set_language(code)
-        self._apply_language_live()
+        self._apply_language_live(cancelled=busy)
 
-    def _apply_language_live(self) -> None:
+    def _running_work(self) -> list:
+        """Laufende Hintergrundarbeiten, die ein Sprachwechsel (kompletter Neuaufbau der
+        Oberfläche) abbrechen würde — als Klartext für die Rückfrage."""
+        out = []
+        page = getattr(self, "theory_page", None)
+        if page is not None and getattr(page, "_thread", None) is not None:
+            out.append(t("Theorieanalyse", "Theory analysis"))
+        if getattr(self, "_tuv_thread", None) is not None:
+            out.append(t("Repertoire-Prüfung", "Repertoire check"))
+        if getattr(self, "_viewer_anal_thread", None) is not None:
+            out.append(t("Partie-Analyse", "Game analysis"))
+        if getattr(self, "_blitz", False):
+            out.append(t("Blitz-Sprint", "Blitz sprint"))
+        return out
+
+    def _confirm_language_switch(self, busy: list) -> bool:
+        """Rückfrage vor dem Sprachwechsel bei laufender Arbeit; Standard = Nein."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+        box.setWindowTitle(t("Sprache wechseln", "Change language"))
+        box.setText(t("Gerade läuft: " + ", ".join(busy) + ".\n\nDer Sprachwechsel baut die Oberfläche neu auf "
+                      "und bricht das ab. Bereits fertig Berechnetes bleibt gespeichert; ein neuer Start setzt "
+                      "dort fort.\n\nTrotzdem jetzt wechseln?",
+                      "Currently running: " + ", ".join(busy) + ".\n\nChanging the language rebuilds the "
+                      "interface and cancels this. Results already completed stay saved; starting again "
+                      "resumes from there.\n\nChange now anyway?"))
+        yes = box.addButton(t("Ja, abbrechen und wechseln", "Yes, cancel and change"),
+                            QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton(t("Nein, weiterlaufen lassen", "No, keep running"),
+                           QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _apply_language_live(self, cancelled: list | None = None) -> None:
         """Oberfläche sofort in der neuen Sprache neu aufbauen — ohne Neustart.
         Fenstergröße und aktuelle Seite bleiben erhalten; die Daten (Repertoire,
-        Lernplan, Statistik) liegen auf self und überleben den Neuaufbau."""
+        Lernplan, Statistik) liegen auf self und überleben den Neuaufbau. Was nur in
+        Widgets stand (Theorieseite, Ergebnislisten, Bretter), wird danach aus dem
+        gemerkten Zustand wieder angezeigt (``_restore_pages_after_rebuild``)."""
         geo = self.saveGeometry()
         idx = self.stack.currentIndex() if getattr(self, "stack", None) is not None else 0
+        page = getattr(self, "theory_page", None)
+        theory_snap = page.snapshot_state() if page is not None else None
+        tuv_was_running = getattr(self, "_tuv_thread", None) is not None
+        tuv_shown_sig = getattr(self, "_tuv_shown_sig", None)   # der Neuaufbau setzt ihn zurück
+        viewer_was_analysing = getattr(self, "_viewer_anal_thread", None) is not None
         # Transiente Auswahl merken, die der komplette Neuaufbau sonst verliert.
         fam_combo = getattr(self, "reptree_family_combo", None)
         keep_family = fam_combo.currentData() if fam_combo is not None else None
@@ -767,7 +818,78 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stack.setCurrentIndex(self._home_index())
         else:
             self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
+        self._restore_pages_after_rebuild(theory_snap, tuv_was_running, viewer_was_analysing, tuv_shown_sig)
 
+    def _restore_pages_after_rebuild(self, theory_snap, tuv_was_running: bool, viewer_was_analysing: bool,
+                                     tuv_shown_sig=None) -> None:
+        """Nach dem Neuaufbau jede Seite wieder mit ihrem Zustand anzeigen (die Modelle
+        liegen auf self, die Widgets sind neu). Jede Seite einzeln abgesichert."""
+        def safe(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 — eine Seite darf die anderen nicht verhindern
+                pass
+        if theory_snap is not None:
+            safe(lambda: self.theory_page.restore_state(theory_snap))
+        # Gegen Stockfish: laufende Partie wieder aufs Brett
+        if self._spar_board is not None:
+            def spar():
+                self.spar_board.train_color = self._spar_color
+                self.spar_board.set_flipped(self._spar_color == chess.BLACK)
+                self.spar_eval.set_flipped(self._spar_color == chess.BLACK)
+                st = self._spar_board.move_stack
+                last = (st[-1].from_square, st[-1].to_square) if st else None
+                self.spar_board.set_board(self._spar_board, last_move=last)
+                was_thinking = self._spar_thinking
+                self._spar_thinking = False          # die alte Engine-Anfrage ist mit dem Neuaufbau weg
+                self._update_spar_level_buttons()
+                self._spar_update_status()
+                self._update_spar_buttons()
+                if was_thinking and not self._spar_board.is_game_over() \
+                        and self._spar_board.turn != self._spar_color:
+                    self._spar_engine_move()         # Engine-Zug neu anfordern
+                else:
+                    self._spar_evaluate()
+            safe(spar)
+        # Eröffnungs-Explorer
+        if self._explorer_board is not None:
+            def explorer():
+                color = self._train_color_for(self.current_line) if self.current_line else chess.WHITE
+                self.explorer_board.set_flipped(color == chess.BLACK)
+                st = self._explorer_board.move_stack
+                last = (st[-1].from_square, st[-1].to_square) if st else None
+                self.explorer_board.set_board(self._explorer_board, last_move=last)
+                self._explorer_update_nav()
+                self._explorer_fetch(self._explorer_board.fen())
+            safe(explorer)
+        # Partien auswerten: zuletzt gezeigte Auswertung
+        if getattr(self, "_game_review_results", None) is not None:
+            safe(self._update_games_name_btn)
+            safe(lambda: self._render_game_reviews(self._game_review_results))
+        # Partie-Ansicht
+        if getattr(self, "_viewer_payload", None) is not None:
+            safe(lambda: self._viewer_present_again(viewer_was_analysing))
+        # Repertoire-Editor: gleicher Baum, gleicher Knoten
+        if self.editor_tree is not None and self.editor_tree.id in self.tree_store.trees:
+            def editor():
+                self._editor_refresh_combo()
+                node = self.editor_node if self.editor_node in self.editor_tree.nodes else self.editor_tree.root_id
+                self._editor_goto_node(node)
+            safe(editor)
+        # Repertoire-Prüfung: letztes Ergebnis wieder zeigen bzw. Abbruch ehrlich melden
+        if tuv_was_running:
+            self._tuv_shown_sig = None
+            safe(lambda: self.tuv_status.setText(t(
+                "⏹ Prüfung durch den Sprachwechsel abgebrochen — bitte neu starten (schon geprüfte "
+                "Stellungen werden wiederverwendet).",
+                "⏹ Check cancelled by the language change — please start again (already checked "
+                "positions are reused).")))
+        elif getattr(self, "_tuv_last", None) is not None and tuv_shown_sig is not None:
+            self._tuv_run_sig = tuv_shown_sig        # Ergebnis gehört zu diesem Stand; ist das Repertoire
+            safe(lambda: self._on_tuv_finished(*self._tuv_last))   # inzwischen anders, meldet es das ehrlich
+        # Fortschritt (wird sonst nur beim Öffnen gefüllt)
+        safe(self._refresh_progress)
+        safe(self._refresh_stats)
     def _set_board_theme(self, code: str) -> None:
         """Brettfarbe live umschalten — alle vorhandenen Bretter neu zeichnen."""
         self._board_theme = code
@@ -4058,6 +4180,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_tuv_finished(self, results: list, checked: int | None = None,
                          total: int | None = None, reused: int = 0) -> None:
+        self._tuv_last = (results, checked, total, reused)   # Wiederanzeige nach Sprachwechsel
         self._teardown_tuv_thread()
         self.tuv_list.clear()
         if self._repertoire_signature() != self._tuv_run_sig:
@@ -5127,6 +5250,7 @@ class MainWindow(QtWidgets.QMainWindow):
         }
 
     def _render_game_reviews(self, results: list) -> None:
+        self._game_review_results = results      # für die Wiederanzeige nach einem Sprachwechsel
         self.games_list.clear()
         recognized = [r for r in results if r["status"] != "unknown"]
         unknown = len(results) - len(recognized)
@@ -5285,6 +5409,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_game_viewer(self, payload: dict) -> None:
         self._teardown_viewer_analysis()     # eine noch laufende Analyse der VORIGEN Partie stoppen
+        self._viewer_payload = payload           # für die Wiederanzeige nach einem Sprachwechsel
+        self._viewer_analysed = False
         self._viewer_moves = payload.get("moves", [])
         self._viewer_color = payload.get("color", chess.WHITE)
         self._viewer_start_fen = payload.get("start_fen")   # Chess960/Vorgabe: richtige Wurzel
@@ -5310,6 +5436,28 @@ class MainWindow(QtWidgets.QMainWindow):
         self._viewer_pos = self._viewer_dev.ply if self._viewer_dev else 0
         self.stack.setCurrentIndex(8)
         self._viewer_render()
+
+    def _viewer_present_again(self, analysis_was_running: bool = False) -> None:
+        """Gleiche Partie, gleiche Stelle, gleiche Analyse-Markierungen wieder anzeigen
+        (nach dem Neuaufbau der Oberfläche) — ohne Position oder Ergebnisse zurückzusetzen."""
+        payload = self._viewer_payload
+        self.viewer_board.set_flipped(self._viewer_color == chess.BLACK)
+        color_word = self._tcolor(self._viewer_color)
+        me = self._player_name.strip() or t("Du", "You")
+        self.viewer_title.setText(t(
+            f"{me} ({color_word})  gegen  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
+            f"{me} ({color_word})  against  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
+        ))
+        self.viewer_train_btn.setVisible(
+            self._viewer_drill_fen is not None and self._locate_in_trees(self._viewer_drill_fen) is not None)
+        has_issues = bool(getattr(self, "_viewer_issues", {}))
+        self.viewer_blunder_btn.setVisible(has_issues)
+        self.viewer_analyze_btn.setEnabled(True)
+        self.viewer_analyze_btn.setVisible(not getattr(self, "_viewer_analysed", False))
+        self._viewer_render()
+        if analysis_was_running:
+            self.viewer_status.setText(t("⏹ Analyse durch den Sprachwechsel abgebrochen — »Analysieren« startet sie neu.",
+                                         "⏹ Analysis cancelled by the language change — »Analyse« starts it again."))
 
     def _viewer_render(self) -> None:
         board = chess.Board(self._viewer_start_fen) if self._viewer_start_fen else chess.Board()
@@ -5419,6 +5567,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if stale:
             return                       # der Nutzer hat inzwischen zu einer anderen Partie gewechselt
         self._viewer_issues = {it.ply: it for it in issues}
+        self._viewer_analysed = True
         self.viewer_analyze_btn.setVisible(False)
         patzer = sum(1 for it in issues if it.severity == "patzer")
         ungenau = len(issues) - patzer

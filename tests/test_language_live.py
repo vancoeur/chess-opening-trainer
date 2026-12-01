@@ -13,7 +13,11 @@ def _win(tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()
     monkeypatch.setattr(mw, "data_dir", lambda: data)
-    return mw.MainWindow()
+    win = mw.MainWindow()
+    # Echte QSettings schonen: sonst steht Achims App nach jedem Testlauf auf der zuletzt
+    # getesteten Sprache (Red-Team-Fund 2026-12-01).
+    monkeypatch.setattr(win._eval_settings, "setValue", lambda *a, **k: None)
+    return win
 
 
 def test_language_switch_is_live(tmp_path, monkeypatch):

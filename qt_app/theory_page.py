@@ -290,11 +290,15 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         sel.addWidget(self.color, 0, 3)
         sel.addWidget(QtWidgets.QLabel(t("Datei:", "File:")), 1, 0)
         sel.addWidget(self.file, 1, 1, 1, 3)
-        sel.addWidget(QtWidgets.QLabel(t("Profil:", "Profile:")), 2, 0)
-        sel.addWidget(self.profile, 2, 1)
-        sel.addWidget(edit_prof, 2, 2)
-        sel.addWidget(self.history, 3, 1, 1, 3)
-        sel.addWidget(self.compare, 4, 1, 1, 3)
+        self.file_hint = QtWidgets.QLabel(t("(Datei wählbar bei Umfang »Eine PGN-Datei« oder »Einzelne Kapitel«)",
+                                            "(file selectable with scope »One PGN file« or »Single chapters«)"))
+        self.file_hint.setObjectName("hint")
+        sel.addWidget(self.file_hint, 2, 1, 1, 3)
+        sel.addWidget(QtWidgets.QLabel(t("Profil:", "Profile:")), 3, 0)
+        sel.addWidget(self.profile, 3, 1)
+        sel.addWidget(edit_prof, 3, 2)
+        sel.addWidget(self.history, 4, 1, 1, 3)
+        sel.addWidget(self.compare, 5, 1, 1, 3)
         outer.addLayout(sel)
         self.chapters = QtWidgets.QListWidget()
         self.chapters.setMaximumHeight(110)
@@ -474,6 +478,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.file.blockSignals(False)
         scope = self.scope.currentData()
         self.file.setEnabled(scope != SCOPE_ALL)
+        self.file.setToolTip("" if scope != SCOPE_ALL else t(
+            "Die Datei ist nur wählbar, wenn oben beim Umfang »Eine PGN-Datei« oder »Einzelne Kapitel« steht.",
+            "The file can only be chosen when the scope above is »One PGN file« or »Single chapters«."))
+        self.file_hint.setVisible(scope == SCOPE_ALL)
         self.chapters.setVisible(scope == SCOPE_CHAPTERS)
         self.chapters.blockSignals(True)
         self.chapters.clear()
@@ -499,6 +507,66 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             other = "black" if want == "white" else "white"
             if not any(tr.side == want for tr in trees) and any(tr.side == other for tr in trees):
                 self.color.setCurrentIndex(0 if other == "white" else 1)
+        self._update_release()
+
+    # ---------- Zustand über einen Neuaufbau der Oberfläche (Sprachwechsel) ----------
+    _SNAP_COMBOS = ("scope", "color", "profile", "db_profile", "db_refresh", "view", "criterion",
+                    "min_prio", "rev_class", "rev_status")
+
+    def snapshot_state(self) -> dict:
+        """Alles, was nur in Widgets steht: Auswahl, Filter, geladener Bericht, Statusanzeige."""
+        snap = {k: getattr(self, k).currentData() for k in self._SNAP_COMBOS if hasattr(self, k)}
+        snap["file"] = self.file.currentData()
+        snap["chapters"] = [self.chapters.item(i).data(QtCore.Qt.UserRole) for i in range(self.chapters.count())
+                            if self.chapters.item(i).checkState() == QtCore.Qt.Checked]
+        snap["history"] = self.history.isChecked()
+        snap["compare"] = self.compare.isChecked()
+        snap["text_filter"] = self.text_filter.text()
+        snap["report"] = self.report
+        snap["progress"] = self._running_progress
+        snap["was_running"] = self._thread is not None
+        return snap
+
+    def restore_state(self, snap: dict) -> None:
+        """Gegenstück zu ``snapshot_state`` auf der neu aufgebauten Seite."""
+        def pick(combo, data):
+            j = combo.findData(data)
+            if j >= 0:
+                combo.setCurrentIndex(j)
+        pick(self.scope, snap.get("scope"))             # füllt Dateiliste neu (refresh_selection)
+        pick(self.file, snap.get("file"))
+        pick(self.color, snap.get("color"))             # Farbe NACH der Datei: die Datei schlägt eine vor
+        if snap.get("chapters"):
+            ids = set(snap["chapters"])
+            for i in range(self.chapters.count()):
+                it = self.chapters.item(i)
+                if it.data(QtCore.Qt.UserRole) in ids:
+                    it.setCheckState(QtCore.Qt.Checked)
+        for k in ("profile", "db_profile", "db_refresh", "view", "criterion", "min_prio", "rev_class", "rev_status"):
+            if hasattr(self, k) and k in snap:
+                pick(getattr(self, k), snap[k])
+        self.history.setChecked(bool(snap.get("history")))
+        self.compare.setChecked(bool(snap.get("compare", True)))
+        self.text_filter.setText(snap.get("text_filter", ""))
+        rep = snap.get("report")
+        if rep is not None:
+            self.report = rep
+            self.attach_rev_state()
+            self._running_progress = rep.progress
+            text = self.progress_text(rep.progress)
+            if rep.database is not None:
+                text += "\n" + self.db_summary()
+            self.status.setText(text)
+        elif snap.get("progress") is not None:
+            self._running_progress = snap["progress"]
+            self.status.setText(self.progress_text(snap["progress"]))
+        if snap.get("was_running"):
+            self.status.setText(self.status.text() + "\n" + t(
+                "⏹ Analyse durch den Sprachwechsel abgebrochen. Ein neuer Start setzt fort: schon vollständig "
+                "analysierte Stellungen kommen aus dem Cache.",
+                "⏹ Analysis cancelled by the language change. Starting again resumes: positions already "
+                "analysed completely come from the cache."))
+        self.fill_table()
         self._update_release()
 
     def selected_trees(self) -> list:
