@@ -14,6 +14,8 @@ import tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
+QtCore.QSettings.setValue = lambda *a, **k: None    # nie echte Einstellungen überschreiben
+
 from qt_app import i18n  # noqa: E402
 
 _orig = i18n.set_language
@@ -32,13 +34,19 @@ from qt_app import theory_rev_ui as rui  # noqa: E402
 tmp = pathlib.Path(tempfile.mkdtemp())
 data = tmp / "data"
 data.mkdir()
-shutil.copy(EX / "revision_state.json", data / "revision_state.json")   # echter Bearbeitungsstand
+# echter Bearbeitungsstand; die damals frei eingetippten Begründungen auf englische Notation
+# (Achims Entscheidung 2026-12-01: N, B, R, Q überall) — nur in der Wegwerf-Kopie
+_st = (EX / "revision_state.json").read_text(encoding="utf-8")
+for _de, _en in (("5.Dxg4", "5.Qxg4"), ("5.Sf3", "5.Nf3"), ("Lg4", "Bg4")):
+    _st = _st.replace(_de, _en)
+(data / "revision_state.json").write_text(_st, encoding="utf-8")
 mw.data_dir = lambda: data
 qe._custom_stockfish = None
 for n in ("information", "warning"):
     setattr(QtWidgets.QMessageBox, n, staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Ok))
 
 win = mw.MainWindow()
+win._set_ui_theme("light")                              # Handbuch zeigt den hellen Standard-Look
 src = tmp / "Testrepertoire_Weiss.pgn"
 shutil.copy(EX / "Testrepertoire_Weiss.pgn", src)
 win._add_pgn_source(str(src))
@@ -54,12 +62,15 @@ side_scroll = next(s for s in page.findChildren(QtWidgets.QScrollArea) if s is n
 
 
 def settle():
-    for _ in range(3):
+    for _ in range(5):
         app.processEvents()
 
 
 def shot(name, widget=None):
     settle()
+    from qt_app.ui_audit import text_overflows
+    for prob in text_overflows(widget or win):
+        print("  ÜBERLAUF:", prob)
     (widget or win).grab().save(str(OUT / f"{name}.png"))
     print("shot:", name)
 
@@ -151,8 +162,8 @@ dlg.reject()
 # 7. Änderung vorschlagen (Dialog)
 page.propose_change_dialog()
 d = page._prop_dialog
-d[2].setText("Dxg4")
-d[7].setText("5.Dxg4 gewinnt den ungedeckten Läufer")
+d[2].setText("Qxg4")
+d[7].setText("5.Qxg4 gewinnt den ungedeckten Läufer")
 d[0].resize(620, 380)
 shot("26_theorie_vorschlag", d[0])
 d[0].reject()
