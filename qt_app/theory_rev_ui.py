@@ -358,7 +358,7 @@ class RevisionPanelMixin:
                 lst.addItem(it)
             lay.addWidget(lst)
             extra = QtWidgets.QLineEdit()
-            extra.setPlaceholderText(t("weitere Züge (SAN, durch Leerzeichen getrennt), z. B. Sf3 d4",
+            extra.setPlaceholderText(t("weitere Züge (SAN, durch Leerzeichen getrennt), z. B. Nf3 d4",
                                        "more moves (SAN, space separated), e.g. Nf3 d4"))
             lay.addWidget(extra)
             bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -527,7 +527,7 @@ class RevisionPanelMixin:
         for k in options:
             kind.addItem(_lbl(rc.KIND_LABELS, k), k)
         move = QtWidgets.QLineEdit()
-        move.setPlaceholderText(t("Zug (SAN), z. B. Dxg4", "move (SAN), e.g. Qxg4"))
+        move.setPlaceholderText(t("Zug, z. B. Qxg4", "move, e.g. Qxg4"))
         line = QtWidgets.QLineEdit()
         line.setPlaceholderText(t("Fortsetzung / Zugfolge (SAN), optional", "continuation / sequence (SAN), optional"))
         old_seg = QtWidgets.QLineEdit()

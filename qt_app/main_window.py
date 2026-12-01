@@ -44,23 +44,24 @@ from opening_trainer.position_book import build_san_book
 from opening_trainer.opening_names_en import to_english
 from qt_app.paths import data_dir, sample_pgn_path
 
-# Zwei Oberflächen-Themes: HELL = ruhiges Blau mit dezent hellblauem Hintergrund,
-# DUNKEL = warmes Anthrazit mit kräftigem Grün (chess.com-Stil). Das Aussehen hängt
+# Zwei Oberflächen-Themes (Hell/Dunkel) mit derselben Akzentfarbe. Das Aussehen hängt
 # komplett an EINEM Stylesheet aus diesen Paletten — Umschalten ändert nur die Palette.
 UI_THEMES = {
+    # Richtung »Modern macOS« (Design-Team 2026-12-01): EINE Akzentfarbe (Blau) für Hell und Dunkel,
+    # ruhige Grautöne, alle Schrift/Grund-Paare ≥ 4,5 : 1 (tests/test_ui_style.py prüft das).
     "light": dict(
-        bg="#eff6fd", card="#ffffff", side="#dfeaf8", header="#dfeaf8",
-        text="#1b232c", muted="#5f6a76", border="#d2def0", neutral="#ccd9e8",
-        accent="#3a86c8", accent_h="#2f72ad", accent_dis="#bcd9ee", on_accent_dis="#ffffff",
-        hover="#d0e3f5", press="#c3dbf2", sel="#cee2f6", scroll="#b6c8db", herotint="#d9e8f8",
-        on_accent="#ffffff", ok="#2e7d4f", okbg="#e3f2e8", name="light",
+        bg="#f4f6f9", card="#ffffff", side="#eef1f5", header="#eef1f5",
+        text="#1d1f23", muted="#5b6470", border="#dfe3e9", neutral="#d5dae1",
+        accent="#2c69ad", accent_h="#255b97", accent_dis="#c9d6e6", on_accent_dis="#ffffff",
+        hover="#e8edf3", press="#dde4ec", sel="#e4edf8", scroll="#c3cbd5", herotint="#e8f0fa",
+        on_accent="#ffffff", ok="#276b43", okbg="#e3f2e8", name="light",
     ),
     "dark": dict(
-        bg="#302e2a", card="#3a3834", side="#24221f", header="#24221f",
-        text="#ededeb", muted="#a8a7a1", border="#46433d", neutral="#46433d",
-        accent="#81b64c", accent_h="#8fc257", accent_dis="#4a5a36", on_accent_dis="#9a9a92",
-        hover="#2f2d29", press="#403d37", sel="#38402d", scroll="#514d47", herotint="#33402a",
-        on_accent="#ffffff", ok="#8fc257", okbg="#33402a", name="dark",
+        bg="#1f2226", card="#2a2e33", side="#24282d", header="#24282d",
+        text="#eceef1", muted="#9aa0a8", border="#3a3f46", neutral="#3a3f46",
+        accent="#5b9be0", accent_h="#74abe6", accent_dis="#34495f", on_accent_dis="#9aa0a8",
+        hover="#30353b", press="#363c43", sel="#212d3b", scroll="#4a5059", herotint="#26354a",
+        on_accent="#0f1720", ok="#7cc79a", okbg="#22352b", name="dark",
     ),
 }
 # Passende Brettfarbe je Oberflächen-Theme (klassisches Grün passt zu beiden).
@@ -1287,7 +1288,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 item = QtWidgets.QListWidgetItem(text)
                 item.setData(QtCore.Qt.UserRole, cid)
                 if cid == self.editor_node:
-                    item.setBackground(QtGui.QColor("#dbe7c8"))
+                    th = UI_THEMES[self._ui_theme]            # Farben aus dem Theme (auch Dunkel-Modus lesbar)
+                    item.setBackground(QtGui.QColor(th["sel"]))
+                    item.setForeground(QtGui.QColor(th["text"]))
                     selected_item = item
                 self.editor_list.addItem(item)
                 board.push(move)
@@ -5789,7 +5792,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return line.moves_uci[0] if line.moves_uci else ""
 
     def _first_move_label(self, line) -> str:
-        """Erster (Weiß-)Zug der Linie als Etikett, z. B. „1.e4", „1.Sf3"."""
+        """Erster (Weiß-)Zug der Linie als Etikett, z. B. „1.e4", „1.Nf3" (immer englische Notation)."""
         if not line.moves_uci:
             return "—"
         board = chess.Board()

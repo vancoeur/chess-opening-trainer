@@ -633,15 +633,6 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.pos_btn.setEnabled(idle and getattr(self, "shown_obj", None) is not None and self.report is not None)
         self._color_steps()
 
-    STEP_STYLE = {
-        "done": ("background:#e3f4e5; color:#1b5e20; border:2px solid #43a047; border-radius:8px; "
-                 "padding:6px 14px; font-weight:bold;"),
-        "next": ("background:#1565c0; color:white; border:2px solid #0d47a1; border-radius:8px; "
-                 "padding:6px 14px; font-weight:bold;"),
-        "later": ("background:#f2f2f2; color:#9e9e9e; border:2px solid #d0d0d0; border-radius:8px; "
-                  "padding:6px 14px;"),
-    }
-
     def step_states(self) -> list[str]:
         """Zustand der Arbeitsschritte ①–③: erledigt / nächster Schritt / noch nicht dran."""
         rep = self.report

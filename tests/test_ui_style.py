@@ -153,3 +153,52 @@ def test_explorer_rows_are_not_clipped_and_never_scroll_sideways(tmp_path, monke
         _app.processEvents()
     assert text_overflows(win) == []
     assert not win.explorer_list.horizontalScrollBar().isVisible()
+
+
+# --- Kontrast überall (Achims Frage 2026-12-01: »ist das ÜBERALL sichergestellt?«) -----------------
+_PAIRS = [("text", "bg"), ("text", "card"), ("text", "sel"), ("text", "hover"), ("text", "press"),
+          ("text", "herotint"), ("text", "side"), ("text", "header"), ("muted", "bg"), ("muted", "card"),
+          ("muted", "header"), ("on_accent", "accent"), ("on_accent", "accent_h"), ("accent", "bg"),
+          ("accent", "card"), ("accent", "side"), ("accent", "sel"), ("ok", "okbg")]
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_every_text_background_pair_is_readable(theme):
+    t = UI_THEMES[theme]
+    weak = [(f, b, round(_contrast(t[f], t[b]), 2)) for f, b in _PAIRS if _contrast(t[f], t[b]) < 4.5]
+    assert weak == []
+
+
+def test_no_hard_coded_colours_in_the_interface():
+    """Farben kommen nur aus dem Theme — sonst ignorieren sie den Dunkel-Modus (Editor-Fund 1,1 : 1)."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1] / "qt_app"
+    found = []
+    for f in root.glob("*.py"):
+        if f.name in ("board_view.py", "ui_style.py"):            # Brettfarben / Theme-Bausteine
+            continue
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r'QColor\("#|color:\s*white|background:\s*#[0-9a-fA-F]{3,6}', line) \
+                    and "UI_THEMES" not in line and "t['" not in line:
+                found.append(f"{f.name}:{i}: {line.strip()[:70]}")
+    assert found == [], found
+
+
+def test_interface_code_never_writes_german_piece_letters():
+    """Achims Entscheidung 2026-12-01: Notation überall englisch. Weder Umwandlungen N→S … noch
+    deutsche Zug-Beispiele in Oberflächentexten (Eingaben wie »Sf3« dürfen verstanden werden)."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1] / "qt_app"
+    bad = []
+    for f in root.glob("*.py"):
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r'maketrans\(\{\s*"N"\s*:\s*"S"', line):
+                bad.append(f"{f.name}:{i}: Umwandlung")
+            for s in re.findall(r'"([^"]*)"', line):
+                if re.search(r"\b[SLTD]x?[a-h][1-8]\b", s):
+                    bad.append(f"{f.name}:{i}: {s[:50]}")
+    assert bad == [], bad
