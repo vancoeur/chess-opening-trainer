@@ -35,6 +35,7 @@ from qt_app.board_view import (
     set_ui_palette,
 )
 from qt_app import i18n
+from qt_app import ui_style
 from qt_app.i18n import t
 from opening_trainer.mastery import mastery_bucket, summarize_mastery
 from opening_trainer.explorer import parse_explorer_response, percent
@@ -52,12 +53,14 @@ UI_THEMES = {
         text="#1b232c", muted="#5f6a76", border="#d2def0", neutral="#ccd9e8",
         accent="#3a86c8", accent_h="#2f72ad", accent_dis="#bcd9ee", on_accent_dis="#ffffff",
         hover="#d0e3f5", press="#c3dbf2", sel="#cee2f6", scroll="#b6c8db", herotint="#d9e8f8",
+        on_accent="#ffffff", ok="#2e7d4f", okbg="#e3f2e8", name="light",
     ),
     "dark": dict(
         bg="#302e2a", card="#3a3834", side="#24221f", header="#24221f",
         text="#ededeb", muted="#a8a7a1", border="#46433d", neutral="#46433d",
         accent="#81b64c", accent_h="#8fc257", accent_dis="#4a5a36", on_accent_dis="#9a9a92",
         hover="#2f2d29", press="#403d37", sel="#38402d", scroll="#514d47", herotint="#33402a",
+        on_accent="#ffffff", ok="#8fc257", okbg="#33402a", name="dark",
     ),
 }
 # Passende Brettfarbe je Oberflächen-Theme (klassisches Grün passt zu beiden).
@@ -72,6 +75,13 @@ FONT_SERIF = FONT_SANS
 
 
 def build_style(t: dict) -> str:
+    from qt_app import ui_style
+    icons = ui_style.icon_dir(t.get("name", "theme"), t)
+    R = ui_style.RADIUS
+    return _base_style(t, R) + ui_style.control_rules(t, icons)
+
+
+def _base_style(t: dict, R: int) -> str:
     return f"""
 QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: {FONT_SANS}; font-size: 14px; }}
 QLabel#name, QLabel#brand, QLabel#heroT, QLabel#cardN, QLabel#cathead, QLabel#navgroup {{ font-family: {FONT_SERIF}; }}
@@ -91,30 +101,30 @@ QLabel#duename {{ font-size: 13px; font-weight: 600; color: {t['text']}; }}
 QLabel#cathead {{ color: {t['text']}; font-size: 18px; font-weight: 800; padding: 14px 4px 6px 4px; }}
 QLabel#subhead {{ color: {t['accent']}; font-size: 14px; font-weight: 700; padding: 8px 4px 3px 22px; }}
 
-QPushButton {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 11px; padding: 9px 15px; color: {t['text']}; font-weight: 600; }}
+QPushButton {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; font-weight: 600; }}
 QPushButton:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton:pressed {{ background: {t['press']}; }}
-QPushButton:disabled {{ background: {t['card']}; color: {t['muted']}; border-color: {t['border']}; }}
-QPushButton#primary {{ background: {t['accent']}; border: none; color: white; font-weight: 700; padding: 11px 18px; }}
-QPushButton#primary:hover {{ background: {t['accent_h']}; }}
-QPushButton#primary:disabled {{ background: {t['accent_dis']}; color: {t['on_accent_dis']}; }}
-QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 11px; padding: 9px 15px; color: {t['text']}; font-weight: 600; }}
+QPushButton:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
+QPushButton#primary {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; font-weight: 700; padding: 7px 18px; }}
+QPushButton#primary:hover {{ background: {t['accent_h']}; border-color: {t['accent_h']}; }}
+QPushButton#primary:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
+QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; font-weight: 600; }}
 QPushButton#more:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#more:pressed {{ background: {t['press']}; }}
-QPushButton#more:disabled {{ background: {t['card']}; color: {t['muted']}; border-color: {t['border']}; }}
+QPushButton#more:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
 QPushButton#link {{ background: transparent; border: none; padding: 2px 0; color: {t['accent']}; font-size: 12px; text-align: left; }}
 QPushButton#link:hover {{ color: {t['accent_h']}; text-decoration: underline; }}
-QPushButton#seg {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 9px; padding: 7px 14px; color: {t['text']}; }}
+QPushButton#seg {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 14px; color: {t['text']}; }}
 QPushButton#seg:hover {{ background: {t['hover']}; }}
-QPushButton#seg:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: white; font-weight: 700; }}
+QPushButton#seg:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; font-weight: 700; }}
 
 /* Seitenleiste (feste Navigation links) */
 QWidget#sidebar {{ background: {t['side']}; border-right: 1px solid {t['border']}; }}
 QLabel#brand {{ font-size: 17px; font-weight: 800; color: {t['text']}; padding: 2px 6px 2px 6px; }}
 QLabel#navgroup {{ color: {t['accent']}; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 16px 8px 5px 8px; }}
-QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: 9px; padding: 9px 12px; color: {t['text']}; font-size: 14px; font-weight: 500; }}
+QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: {R}px; padding: 9px 12px; color: {t['text']}; font-size: 14px; font-weight: 500; }}
 QPushButton#nav:hover {{ background: {t['sel']}; }}
-QPushButton#navon {{ text-align: left; background: {t['accent']}; border: none; border-radius: 9px; padding: 9px 12px; color: white; font-size: 14px; font-weight: 700; }}
+QPushButton#navon {{ text-align: left; background: {t['accent']}; border: none; border-radius: {R}px; padding: 9px 12px; color: {t['on_accent']}; font-size: 14px; font-weight: 700; }}
 
 /* Dashboard-Karten der Startseite */
 QFrame#hero {{ background: {t['herotint']}; border: 1px solid {t['accent']}; border-radius: 16px; }}
@@ -126,26 +136,21 @@ QLabel#cardL {{ font-size: 13px; color: {t['muted']}; }}
 QWidget#libraryrow {{ background: transparent; }}
 QListWidget#library {{ background: transparent; border: none; }}
 QListWidget#library::item {{ background: transparent; border: none; margin: 3px 0; }}
-QListWidget#library::item:enabled {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 10px; color: {t['text']}; }}
+QListWidget#library::item:enabled {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; color: {t['text']}; }}
 QListWidget#library::item:hover:enabled {{ background: {t['hover']}; }}
 QListWidget#library::item:selected {{ background: {t['sel']}; border: 1px solid {t['accent']}; color: {t['text']}; }}
-QTreeWidget#reptree {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 10px; padding: 4px; }}
+QTreeWidget#reptree {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 4px; }}
 QTreeWidget#reptree::item {{ padding: 5px 2px; color: {t['text']}; border-radius: 6px; }}
 QTreeWidget#reptree::item:hover {{ background: {t['hover']}; }}
 QTreeWidget#reptree::item:selected {{ background: {t['sel']}; color: {t['text']}; }}
 QTreeWidget#reptree QTreeView {{ background: transparent; }}
 
-QLineEdit#search {{ font-size: 15px; padding: 10px 14px; margin: 2px 0 6px 0; border: 1px solid {t['border']}; border-radius: 11px; background: {t['card']}; color: {t['text']}; }}
+QLineEdit#search {{ font-size: 15px; padding: 10px 14px; margin: 2px 0 6px 0; border: 1px solid {t['border']}; border-radius: {R}px; background: {t['card']}; color: {t['text']}; }}
 QLineEdit#search:focus {{ border-color: {t['accent']}; }}
 
-QComboBox {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 9px; padding: 7px 12px; color: {t['text']}; }}
-QComboBox:hover {{ border-color: {t['accent']}; }}
-QComboBox QAbstractItemView {{ background: {t['card']}; color: {t['text']}; selection-background-color: {t['accent']}; selection-color: white; }}
 
 QMenuBar {{ background: {t['header']}; color: {t['text']}; }}
 QMenuBar::item:selected {{ background: {t['sel']}; }}
-QMenu {{ background: {t['card']}; color: {t['text']}; border: 1px solid {t['border']}; }}
-QMenu::item:selected {{ background: {t['accent']}; color: white; }}
 
 QScrollBar:vertical   {{ background: transparent; width: 12px; margin: 0; border-radius: 6px; }}
 QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 0; border-radius: 6px; }}
@@ -972,7 +977,7 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addWidget(eyebrow)
 
         row = QtWidgets.QHBoxLayout()
-        self.editor_tree_combo = QtWidgets.QComboBox()
+        self.editor_tree_combo = ui_style.Combo()
         self.editor_tree_combo.currentIndexChanged.connect(self._editor_combo_changed)
         new_btn = QtWidgets.QPushButton(t("＋ Neuer Baum", "＋ New tree"))
         new_btn.setObjectName("more")
@@ -980,18 +985,21 @@ class MainWindow(QtWidgets.QMainWindow):
         del_tree_btn = QtWidgets.QPushButton(t("🗑 Baum löschen", "🗑 Delete tree"))
         del_tree_btn.setObjectName("more")
         del_tree_btn.clicked.connect(self._editor_delete_tree)
-        row.addWidget(self.editor_tree_combo, 1)
+        # Baumname bekommt die volle Breite (kein abgeschnittener Name); Knöpfe darunter
+        side.addWidget(self.editor_tree_combo)
         row.addWidget(new_btn, 0)
         row.addWidget(del_tree_btn, 0)
+        row.addStretch(1)
         side.addLayout(row)
 
         side_row = QtWidgets.QHBoxLayout()
         side_row.addWidget(QtWidgets.QLabel(t("Seite:", "Side:")))
-        self.editor_side_combo = QtWidgets.QComboBox()
+        self.editor_side_combo = ui_style.Combo()
         for code, label in [("white", t("Weiß", "White")), ("black", t("Schwarz", "Black")), ("none", "—")]:
             self.editor_side_combo.addItem(label, code)
         self.editor_side_combo.currentIndexChanged.connect(self._editor_side_changed)
-        side_row.addWidget(self.editor_side_combo, 1)
+        side_row.addWidget(self.editor_side_combo, 0)
+        side_row.addStretch(1)
         side.addLayout(side_row)
 
         self.editor_train_btn = QtWidgets.QPushButton(t("▶  Diesen Baum üben", "▶  Train this tree"))
@@ -1325,7 +1333,7 @@ class MainWindow(QtWidgets.QMainWindow):
         bb.addStretch(1)
         self.blitz_bar.setVisible(False)
         side.addWidget(self.blitz_bar)
-        self.tree_drill_combo = QtWidgets.QComboBox()
+        self.tree_drill_combo = ui_style.Combo()
         self.tree_drill_combo.currentIndexChanged.connect(self._drill_combo_changed)
         side.addWidget(self.tree_drill_combo)
         self.drill_manual_check = QtWidgets.QCheckBox(
@@ -1635,12 +1643,12 @@ class MainWindow(QtWidgets.QMainWindow):
         eyebrow.setObjectName("eyebrow")
         col.addWidget(eyebrow)
         side_row = QtWidgets.QHBoxLayout()
-        self.reptree_side_combo = QtWidgets.QComboBox()
+        self.reptree_side_combo = ui_style.Combo()
         self.reptree_side_combo.addItem(t("Weiß", "White"), "white")
         self.reptree_side_combo.addItem(t("Schwarz", "Black"), "black")
         self.reptree_side_combo.currentIndexChanged.connect(self._reptree_side_changed)
         # Zweite Auswahl: konkretes Repertoire (»Alles« oder eine Eröffnung).
-        self.reptree_family_combo = QtWidgets.QComboBox()
+        self.reptree_family_combo = ui_style.Combo()
         self.reptree_family_combo.currentIndexChanged.connect(lambda _i: self._refresh_repertoire_tree())
         side_row.addWidget(self.reptree_side_combo, 0)
         side_row.addWidget(self.reptree_family_combo, 1)
@@ -3670,6 +3678,8 @@ class MainWindow(QtWidgets.QMainWindow):
         from qt_app.theory_page import TheoryPage
         self.theory_page = TheoryPage(self)
         self.stack.addWidget(self.theory_page)                    # 14  (Theorieanalyse)
+        ui_style.apply_app_rules(UI_THEMES[self._ui_theme])
+        ui_style.mark_menu_buttons(self)
         self.setStyleSheet(build_style(UI_THEMES[self._ui_theme]))
         self.resize(1040, 720)
         # Seitenwechsel mitschreiben (für »Zurück« zur vorigen Seite).
@@ -3797,6 +3807,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._ui_theme = code
         self._eval_settings.setValue("ui_theme", code)
         self.setStyleSheet(build_style(UI_THEMES[code]))
+        ui_style.apply_app_rules(UI_THEMES[code])
         pal = UI_THEMES[code]
         set_ui_palette(pal["muted"], pal["border"], pal["neutral"])
         # Die vom Nutzer gewählte Brettfarbe BLEIBT (Hell/Dunkel wechselt nur die

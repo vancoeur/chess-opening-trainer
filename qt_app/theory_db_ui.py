@@ -13,6 +13,7 @@ from opening_trainer import opening_db as odb
 from opening_trainer import theory as th
 from opening_trainer import theory_db as tdb
 from qt_app.i18n import t
+from qt_app import ui_style
 
 VIEW_DB = "db"
 _STATUS = {odb.ST_OK: ("ok", "ok"), odb.ST_EMPTY: ("keine Partien", "no games"),
@@ -72,10 +73,8 @@ class DbPanelMixin:
     def _make_db_widgets(self) -> None:
         """Bedienelemente des Datenbankteils (angeordnet von der Seite)."""
         self.db_settings = odb.DbSettings.load(self.db_settings_path())
-        self.db_profile = QtWidgets.QComboBox()
-        self.db_profile.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.db_profile.setMinimumContentsLength(38)
-        self.db_refresh = QtWidgets.QComboBox()
+        self.db_profile = ui_style.Combo()
+        self.db_refresh = ui_style.Combo()
         self.db_refresh.addItem(t("Cache nutzen", "use cache"), "none")
         self.db_refresh.addItem(t("veraltete neu laden", "reload stale"), "stale")
         self.db_refresh.addItem(t("alles neu laden", "reload all"), "all")

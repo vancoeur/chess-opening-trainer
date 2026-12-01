@@ -16,6 +16,7 @@ from opening_trainer import theory as th
 from opening_trainer import theory_export as tx
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
+from qt_app import ui_style
 from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
 from qt_app.theory_rev_ui import VIEW_REV, RevisionPanelMixin
@@ -265,15 +266,15 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
 
         # Auswahl
         sel = QtWidgets.QGridLayout()
-        self.scope = QtWidgets.QComboBox()
+        self.scope = ui_style.Combo()
         self.scope.addItem(t("Ganzes Repertoire (eine Farbe)", "Whole repertoire (one colour)"), SCOPE_ALL)
         self.scope.addItem(t("Eine PGN-Datei", "One PGN file"), SCOPE_FILE)
         self.scope.addItem(t("Einzelne Kapitel", "Single chapters"), SCOPE_CHAPTERS)
-        self.color = QtWidgets.QComboBox()
+        self.color = ui_style.Combo()
         self.color.addItem(t("Weiß", "White"), chess.WHITE)
         self.color.addItem(t("Schwarz", "Black"), chess.BLACK)
-        self.file = QtWidgets.QComboBox()
-        self.profile = QtWidgets.QComboBox()
+        self.file = ui_style.Combo()
+        self.profile = ui_style.Combo()
         for key in PROFILE_ORDER:
             de, en = self.win._PROFILE_LABELS[key]
             self.profile.addItem(t(de, en), key)
@@ -299,6 +300,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         sel.addWidget(edit_prof, 3, 2)
         sel.addWidget(self.history, 4, 1, 1, 3)
         sel.addWidget(self.compare, 5, 1, 1, 3)
+        sel.setColumnStretch(1, 3)                    # Auswahlfelder links bekommen den Platz,
+        sel.setColumnStretch(3, 1)                    # nicht die kurze Farbauswahl rechts
         outer.addLayout(sel)
         self.chapters = QtWidgets.QListWidget()
         self.chapters.setMaximumHeight(110)
@@ -349,8 +352,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         dbrow.addWidget(QtWidgets.QLabel(t("Meisterpraxis für ②:", "Master practice for ②:")))
         dbrow.addWidget(self.db_profile, 1)
         dbrow.addWidget(self.db_refresh)
-        dbrow.addWidget(self.db_supp_all_btn)
         outer.addLayout(dbrow)
+        dbrow2 = QtWidgets.QHBoxLayout()              # eigener Platz, damit oben nichts gekürzt wird
+        dbrow2.addWidget(self.db_supp_all_btn)
+        dbrow2.addStretch(1)
+        outer.addLayout(dbrow2)
         strow = QtWidgets.QHBoxLayout()
         st_lbl = QtWidgets.QLabel(t("Stand:", "Status:"))
         st_lbl.setObjectName("rowname")
@@ -386,18 +392,18 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
 
         # Ergebnisse
         filt = QtWidgets.QHBoxLayout()
-        self.view = QtWidgets.QComboBox()
+        self.view = ui_style.Combo()
         self.view.addItem(t("Eigene Züge", "Own moves"), VIEW_OWN)
         self.view.addItem(t("Gegnerische Stellungen", "Opponent positions"), VIEW_OPP)
         self.view.addItem(t("Variantenenden", "Variation ends"), VIEW_END)
         self.view.addItem(t("Kapitelübersicht", "Chapter summary"), VIEW_SUM)
         self.view.addItem(t("Datenbank (Meisterpraxis)", "Database (master practice)"), VIEW_DB)
         self.view.addItem(t("Revision (alle Befunde)", "Revision (all findings)"), VIEW_REV)
-        self.criterion = QtWidgets.QComboBox()
+        self.criterion = ui_style.Combo()
         self.criterion.addItem(t("nach Zugqualität (relativ)", "by move quality (relative)"), CRIT_REL)
         self.criterion.addItem(t("nach Stellungsqualität (absolut)", "by position quality (absolute)"), CRIT_ABS)
         self.criterion.addItem(t("nach höchster von beiden", "by the higher of both"), CRIT_MAX)
-        self.min_prio = QtWidgets.QComboBox()
+        self.min_prio = ui_style.Combo()
         self.min_prio.addItem(t("alle Prioritäten", "all priorities"), -1)
         for p in (th.PRIO_CHECK, th.PRIO_HIGH, th.PRIO_URGENT):
             self.min_prio.addItem(t("ab ", "from ") + prio_text(p), th.PRIO_RANK[p])
@@ -406,9 +412,12 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.text_filter.setPlaceholderText(t("Filter: Kapitel, Zug, Pfad …", "Filter: chapter, move, path …"))
         for w in (self.view, self.criterion, self.min_prio):
             filt.addWidget(w)
-        self._build_rev_filters(filt)
-        filt.addWidget(self.text_filter, 1)
+        filt.addStretch(1)
         outer.addLayout(filt)
+        filt2 = QtWidgets.QHBoxLayout()               # zweite Filterzeile: kein Feld wird gekürzt
+        self._build_rev_filters(filt2)
+        filt2.addWidget(self.text_filter, 1)
+        outer.addLayout(filt2)
         props_row = QtWidgets.QHBoxLayout()
         props_row.addWidget(self.pos_btn)
         props_row.addWidget(self.rev_props_btn)
@@ -666,9 +675,12 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.final_lbl.setText(self.final_status_text() if self.report is not None else "—")
         for (btn, (de, en)), state in zip(labels, self.step_states()):
             btn.setText(t(de, en) + ("  ✓" if state == "done" else ""))
-            btn.setStyleSheet(f"QPushButton {{ {self.STEP_STYLE[state]} }} "
-                              "QPushButton:disabled { opacity: 0.6; }")
-            btn.setProperty("step_state", state)
+            btn.setStyleSheet("")                       # Farben kommen aus dem Theme (ui_style)
+            btn.setObjectName("step")
+            if btn.property("step_state") != state:
+                btn.setProperty("step_state", state)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
 
     # ---------- Quellen / Programm ----------
     def settings_path(self):

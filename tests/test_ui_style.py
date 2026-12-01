@@ -1,0 +1,128 @@
+"""Design Schritt 1 (2026-12-01): eine runde Form für alle Bedienelemente, gesperrte Knöpfe
+erkennbar, und »Kein Text verlässt seine Box« (Achims Regel) — geprüft auf allen Seiten."""
+import os
+import re
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+from PySide6 import QtWidgets  # noqa: E402
+
+from qt_app import i18n, ui_style  # noqa: E402
+from qt_app.main_window import UI_THEMES, build_style  # noqa: E402
+from qt_app.ui_audit import text_overflows  # noqa: E402
+
+_app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def _lum(hex_):
+    c = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _contrast(a, b):
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_every_control_type_has_rounded_rules(theme):
+    css = build_style(UI_THEMES[theme])
+    for sel in ("QComboBox::drop-down", "QComboBox::down-arrow", "QComboBox QAbstractItemView",
+                "QLineEdit, QSpinBox", "QSpinBox::up-arrow", "QCheckBox::indicator", "QRadioButton::indicator",
+                "QPushButton::menu-indicator", "QMenu {", "QMenu::item", "QHeaderView::section",
+                "QListWidget, QListView, QTreeWidget", "QPushButton#step:disabled"):
+        assert sel in css, sel
+    # EINE Rundung für alle Bedienelemente (Knöpfe, Auswahl, Felder, Menüs, Listenrahmen)
+    blocks = re.findall(r"(QPushButton[^{]*|QComboBox \{|QLineEdit, QSpinBox[^{]*|QMenu \{|QListWidget, QListView[^{]*)"
+                        r"\{([^}]*)\}", css)
+    radii = {int(m) for _sel, body in blocks for m in re.findall(r"border-radius:\s*(\d+)px", body)}
+    assert radii == {ui_style.RADIUS}, radii
+    # Pfeil-/Haken-Bilder existieren
+    d = ui_style.icon_dir(theme, UI_THEMES[theme])
+    for f in ("down.svg", "up.svg", "check.svg", "down_accent.svg"):
+        assert os.path.exists(os.path.join(d, f)) and f"{d}/{f}" in css or f == "up.svg"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_disabled_buttons_are_readable_and_differ_from_enabled(theme):
+    t = UI_THEMES[theme]
+    css = build_style(t)
+    m = re.search(r"QPushButton#primary:disabled \{\{?([^}]*)\}", css)
+    assert m and t["accent"] not in m.group(1)                 # gesperrt sieht nicht aus wie »jetzt klicken«
+    assert _contrast(t["muted"], t["bg"]) >= 4.5               # Text gesperrter Knöpfe gut lesbar
+    assert "opacity" not in css                                # wirkt in Qt nicht (früherer Fehler)
+
+
+def test_combo_elides_with_tooltip_and_never_demands_more_than_its_cap():
+    c = ui_style.Combo()
+    c.addItem("Italienische Partie — Hauptvariante mit einem extrem langen Kapitelnamen aus einer Studie")
+    assert c.sizeHint().width() <= ui_style.Combo.MAX_PREF
+    assert c.minimumSizeHint().width() < 200
+    c.resize(150, c.sizeHint().height())
+    c.show()
+    _app.processEvents()
+    assert c.toolTip().startswith("Italienische Partie")       # voller Name als Hinweis
+    w = QtWidgets.QWidget()
+    lay = QtWidgets.QHBoxLayout(w)
+    lay.addWidget(c)
+    w.resize(160, 60)
+    w.show()
+    _app.processEvents()
+    assert text_overflows(w)                                   # Prüfwerkzeug erkennt die Kürzung
+    c2 = ui_style.Combo()
+    c2.addItem("Weiß")
+    w2 = QtWidgets.QWidget()
+    QtWidgets.QHBoxLayout(w2).addWidget(c2)
+    w2.show()
+    _app.processEvents()
+    assert text_overflows(w2) == []
+
+
+def test_audit_finds_planted_overflows():
+    w = QtWidgets.QWidget()
+    lay = QtWidgets.QHBoxLayout(w)
+    b = QtWidgets.QPushButton("Ein sehr langer Knopftext zum Testen")
+    b.setFixedWidth(60)
+    lab = QtWidgets.QLabel("Beschriftung, die nicht passt")
+    lab.setFixedWidth(40)
+    lay.addWidget(b)
+    lay.addWidget(lab)
+    w.show()
+    _app.processEvents()
+    probs = text_overflows(w)
+    assert any("Knopf" in p for p in probs) and any("Beschriftung" in p for p in probs)
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
+    """Achims Regel auf allen Seiten, MacBook-Größe, beide Sprachen (Testrepertoire)."""
+    import chess.engine  # noqa: F401
+    import qt_app.main_window as mw
+    from tests.test_revision import PGN
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    win = mw.MainWindow()
+    monkeypatch.setattr(win._eval_settings, "setValue", lambda *a, **k: None)
+    monkeypatch.setattr(i18n, "_LANG", i18n.language())
+    i18n.set_language(lang)
+    win._apply_language_live()
+    pgn = tmp_path / "Weiss.pgn"
+    pgn.write_text(PGN)
+    win._add_pgn_source(str(pgn))
+    win._assign_side_for_file("Weiss.pgn", "white")
+    monkeypatch.setattr(win, "_explorer_fetch", lambda fen: None)
+    monkeypatch.setattr(win, "_spar_evaluate", lambda: None)
+    win.resize(1280, 800)
+    win.show()
+    found = []
+    for opener in (win._open_home, win._open_due_overview, win._open_repertoire_tree, win._open_library,
+                   win._open_editor, win._open_progress, win._open_stats, win._open_game_review, win._open_tuv,
+                   win._open_explorer, win._open_sparring, win._open_theory):
+        opener()
+        for _ in range(3):
+            _app.processEvents()
+        found += [f"{opener.__name__}: {p}" for p in text_overflows(win)]
+    assert found == []

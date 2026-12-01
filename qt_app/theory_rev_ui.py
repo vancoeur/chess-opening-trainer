@@ -15,6 +15,7 @@ from opening_trainer import revision_changes as rc
 from opening_trainer import theory as th
 from opening_trainer import theory_db as tdb
 from qt_app.i18n import t
+from qt_app import ui_style
 
 VIEW_REV = "rev"
 _REV_TO_TH = {rv.P_CHECK: 1, rv.P_HIGH: 2, rv.P_URGENT: 3, rv.P_MATE: 4}
@@ -90,17 +91,15 @@ class RevisionPanelMixin:
         return "   ·   ".join(parts)
 
     def _build_rev_filters(self, filt) -> None:
-        self.rev_class = QtWidgets.QComboBox()
+        self.rev_class = ui_style.Combo()
         self.rev_class.addItem(t("alle Klassen", "all classes"), "")
         for k, (de, en) in rv.CLASSES.items():
             self.rev_class.addItem(f"{k} – {t(de, en)}", k)
-        self.rev_status = QtWidgets.QComboBox()
+        self.rev_status = ui_style.Combo()
         self.rev_status.addItem(t("jeder Status", "any status"), "")
         for k, (de, en) in rv.STATUSES.items():
             self.rev_status.addItem(t(de, en), k)
         for w in (self.rev_class, self.rev_status):
-            w.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            w.setMinimumContentsLength(12)                   # Filterzeile bleibt schmal
             w.currentIndexChanged.connect(self.fill_table)
             filt.addWidget(w)
 
@@ -274,7 +273,7 @@ class RevisionPanelMixin:
             dlg = QtWidgets.QDialog(self)
             dlg.setWindowTitle(t("Bearbeitungsstatus", "Review status"))
             form = QtWidgets.QFormLayout(dlg)
-            combo = QtWidgets.QComboBox()
+            combo = ui_style.Combo()
             for k, (de, en) in rv.STATUSES.items():
                 combo.addItem(t(de, en), k)
             combo.setCurrentIndex(combo.findData(self.rev_state.status(key)))
@@ -517,7 +516,7 @@ class RevisionPanelMixin:
                                        "NEUE Repertoirefassung (neue Datei).",
                                        "A proposal changes nothing. Only after confirmation is a NEW repertoire "
                                        "version created (new file).")))
-        kind = QtWidgets.QComboBox()
+        kind = ui_style.Combo()
         options = ["add_comment"]
         if isinstance(obj, th.OwnMoveResult):
             options = ["replace_move", "merge_redundant", "reorder", "add_comment"]
