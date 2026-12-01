@@ -474,6 +474,27 @@ class _GameAnalysisWorker(QtCore.QObject):
                 pass
 
 
+
+class SideColumn(QtWidgets.QWidget):
+    """Seitenspalte mit gewohnter Breite, die aber nie schmaler wird als ihre Knopftexte
+    (nach dem Stylesheet gemessen) — mit breiteren Schriften (z. B. Linux) sonst zu eng."""
+
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self._base = width
+        self.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Preferred)
+
+    def _width(self) -> int:
+        lay = self.layout()
+        return max(self._base, lay.minimumSize().width() if lay else 0)
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(self._width(), super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(self._width(), super().minimumSizeHint().height())
+
+
 class MainWindow(QtWidgets.QMainWindow):
     _sparRequested = QtCore.Signal(str, int, int)
     _sparEvalRequested = QtCore.Signal(str)
@@ -3713,14 +3734,6 @@ class MainWindow(QtWidgets.QMainWindow):
         Tastatur-Kürzel (»Trefferquote & Fehler« → »Trefferquote _Fehler«)."""
         return label.replace("&", "&&")
 
-    @staticmethod
-    def _fixed_width_at_least(widget: QtWidgets.QWidget, width: int) -> None:
-        """Feste Spaltenbreite, aber nie schmaler als die Knopftexte verlangen — mit breiteren
-        Schriften (z. B. Linux, GitHub-Testmaschine) wäre »Restart from opening« sonst zu eng."""
-        widget.ensurePolished()
-        need = widget.layout().minimumSize().width() if widget.layout() else 0
-        widget.setFixedWidth(max(width, need))
-
     def _build_sidebar(self) -> QtWidgets.QWidget:
         side = QtWidgets.QWidget()
         side.setObjectName("sidebar")
@@ -4366,9 +4379,8 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addLayout(action_row)
         side.addWidget(back, 0, QtCore.Qt.AlignLeft)
 
-        side_widget = QtWidgets.QWidget()
+        side_widget = SideColumn(340)
         side_widget.setLayout(side)
-        self._fixed_width_at_least(side_widget, 340)
         layout.addWidget(side_widget, 1)
         return page
 
@@ -5402,9 +5414,8 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addWidget(self.viewer_train_btn, 0, QtCore.Qt.AlignLeft)
         side.addStretch(1)
         side.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        side_widget = QtWidgets.QWidget()
+        side_widget = SideColumn(360)
         side_widget.setLayout(side)
-        self._fixed_width_at_least(side_widget, 360)
         layout.addWidget(side_widget, 1)
         return page
 
