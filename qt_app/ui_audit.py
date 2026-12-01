@@ -51,10 +51,31 @@ def text_overflows(root: QtWidgets.QWidget) -> list[str]:
         if need > avail + 1:
             out.append(f"Auswahl »{c.currentText()}«: Text {need} px > Platz {avail} px (gekürzt)")
     for lab in root.findChildren(QtWidgets.QLabel):
-        if not _visible(lab) or lab.wordWrap() or not lab.text().strip() or not lab.pixmap().isNull() \
-                or "<" in lab.text():
+        if not _visible(lab) or not lab.text().strip() or not lab.pixmap().isNull():
             continue
-        need = lab.fontMetrics().horizontalAdvance(lab.text().split("\n")[0])
-        if lab.width() + 2 < need:
-            out.append(f"Beschriftung »{lab.text()[:50]}«: {lab.width()} px < {need} px")
+        fm = lab.fontMetrics()
+        if not lab.wordWrap() and "<" not in lab.text():
+            need = fm.horizontalAdvance(lab.text().split("\n")[0])
+            if lab.width() + 2 < need:
+                out.append(f"Beschriftung »{lab.text()[:50]}«: {lab.width()} px < {need} px")
+        # Höhe: Unterlängen (g, p, 3 …) dürfen nicht abgeschnitten werden — auch nicht vom Elternteil
+        lines = max(1, lab.text().count("\n") + 1) if not lab.wordWrap() else 1
+        # sichtbare Höhe nur werten, wenn das Etikett NICHT in einem Bildlaufbereich steckt
+        # (dort ist »halb verdeckt« bloß normales senkrechtes Scrollen)
+        in_scroll = False
+        p = lab.parentWidget()
+        while p is not None:
+            if isinstance(p, QtWidgets.QAbstractScrollArea):
+                in_scroll = True
+                break
+            p = p.parentWidget()
+        vis = 0 if in_scroll else lab.visibleRegion().boundingRect().height()
+        if lab.height() + 1 < fm.height() * lines or (vis and vis + 1 < min(lab.height(), fm.height())):
+            out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {min(lab.height(), vis or lab.height())} px < "
+                       f"Schrift {fm.height()} px (unten abgeschnitten)")
+    # seitliches Scrollen in Listen/Tabellen/Textansichten (Achims Regel: nie)
+    for sa in root.findChildren(QtWidgets.QAbstractScrollArea):
+        if _visible(sa) and isinstance(sa, (QtWidgets.QAbstractItemView, QtWidgets.QTextEdit)) \
+                and sa.horizontalScrollBar().isVisible() and sa.horizontalScrollBar().maximum() > 0:
+            out.append(f"{type(sa).__name__} »{sa.objectName()}«: seitlicher Rollbalken ({sa.horizontalScrollBar().maximum()} px)")
     return out

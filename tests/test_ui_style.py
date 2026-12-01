@@ -126,3 +126,30 @@ def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
             _app.processEvents()
         found += [f"{opener.__name__}: {p}" for p in text_overflows(win)]
     assert found == []
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1280, 800)])
+def test_explorer_rows_are_not_clipped_and_never_scroll_sideways(tmp_path, monkeypatch, size):
+    """Achims Fund 2026-12-01: Explorer-Zeilen unten abgeschnitten (»Nf₃«, »aames«), seitlicher
+    Rollbalken, Ergebnisbalken angeschnitten. Mit Beispieldaten wie aus Lichess."""
+    import qt_app.main_window as mw
+    from opening_trainer.explorer import parse_explorer_response
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    win = mw.MainWindow()
+    monkeypatch.setattr(win._eval_settings, "setValue", lambda *a, **k: None)
+    monkeypatch.setattr(win, "_explorer_fetch", lambda fen: None)
+    win.resize(*size)
+    win.show()
+    moves = [("e4", 4833030951), ("d4", 2074182626), ("Nf3", 293769138), ("c4", 266989457),
+             ("e3", 181154827), ("g3", 141988240), ("Nc3", 50518399), ("c3", 26606259)]
+    resp = {"white": 4130000000, "draws": 330000000, "black": 3800000000,
+            "moves": [{"san": s, "uci": "e2e4", "white": n // 2, "draws": n // 20, "black": n - n // 2 - n // 20}
+                      for s, n in moves]}
+    win._open_explorer()
+    win._render_explorer(win._explorer_board.fen(), parse_explorer_response(resp))
+    for _ in range(4):
+        _app.processEvents()
+    assert text_overflows(win) == []
+    assert not win.explorer_list.horizontalScrollBar().isVisible()

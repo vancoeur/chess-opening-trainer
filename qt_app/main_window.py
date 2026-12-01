@@ -1601,6 +1601,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 item.setSizeHint(QtCore.QSize(width, max(row.sizeHint().height(), 50)))
                 self.due_overview_list.addItem(item)
                 self.due_overview_list.setItemWidget(item, row)
+                self._fit_row(item, row)
 
     def _due_items(self, only_tree=None, only_side=None) -> list:
         """Heute fällige/neue eigene Stellungen — über das ganze Repertoire (beide
@@ -1854,6 +1855,24 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"  ⚠ {unassigned} opening(s) with no side assigned — set White/Black in "
                 "»All openings« so they show up here."))
         self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
+
+    @staticmethod
+    def _fit_row(item, widget) -> None:
+        """Zeilenhöhe eines Listen-Bausteins ERST NACH dem Stylesheet bestimmen: Vorher kennt der
+        Baustein seine endgültige Schriftgröße nicht, und Unterlängen (g, 3 …) würden abgeschnitten."""
+        widget.ensurePolished()
+        for ch in widget.findChildren(QtWidgets.QWidget):
+            ch.ensurePolished()
+        hint = widget.sizeHint()
+        # Karten-Listen (#library) haben oben/unten je 3 px Außenabstand + 1 px Rahmen je Eintrag —
+        # die gehen von der Zeilenhöhe ab und müssen dazugerechnet werden.
+        lst = widget.parentWidget().parentWidget() if widget.parentWidget() is not None else None
+        extra = 8 if lst is not None and lst.objectName() == "library" else 0
+        height = hint.height()
+        lay = widget.layout()
+        if lay is not None and lay.hasHeightForWidth() and lst is not None and lst.viewport().width() > 50:
+            height = lay.totalHeightForWidth(lst.viewport().width())   # Umbruch für die ECHTE Breite
+        item.setSizeHint(QtCore.QSize(item.sizeHint().width(), max(height + extra, 1)))
 
     def _reptree_colors(self) -> dict:
         th = UI_THEMES[self._ui_theme]
@@ -4208,6 +4227,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setSizeHint(row.sizeHint())
             self.tuv_list.addItem(item)
             self.tuv_list.setItemWidget(item, row)
+            self._fit_row(item, row)
 
     def _tuv_row(self, line, issues: list) -> QtWidgets.QWidget:
         widget = QtWidgets.QWidget()
@@ -4701,6 +4721,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item.setSizeHint(label.sizeHint())
         self.progress_list.addItem(item)
         self.progress_list.setItemWidget(item, label)
+        self._fit_row(item, label)
 
     def _add_progress_row(self, tree, sub_text: str) -> None:
         item = QtWidgets.QListWidgetItem()
@@ -4719,6 +4740,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item.setSizeHint(widget.sizeHint())
         self.progress_list.addItem(item)
         self.progress_list.setItemWidget(item, widget)
+        self._fit_row(item, widget)
 
     def _train_from_progress(self, item: QtWidgets.QListWidgetItem) -> None:
         tree = item.data(QtCore.Qt.UserRole)
@@ -4972,6 +4994,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setSizeHint(row.sizeHint())
             self.explorer_list.addItem(item)
             self.explorer_list.setItemWidget(item, row)
+            self._fit_row(item, row)
         self._explorer_update_nav()
 
     def _explorer_row(self, move, position_total: int) -> QtWidgets.QWidget:
@@ -4988,6 +5011,8 @@ class MainWindow(QtWidgets.QMainWindow):
             + t(f"{f'{move.total:,}'.replace(',', '.')} Partien", f"{move.total:,} games")
         )
         share.setObjectName("rowsub")
+        share.setWordWrap(True)          # schmales Fenster: umbrechen statt seitlich scrollen
+        share.setMinimumWidth(90)
         bar = WdlBar(width=160, height=16)
         bar.set_wdl(move.white, move.draws, move.black)
         box.addWidget(san)
@@ -5303,6 +5328,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item.setSizeHint(widget.sizeHint())
         self.games_list.addItem(item)
         self.games_list.setItemWidget(item, widget)
+        self._fit_row(item, widget)
 
     def _train_from_game_review(self, item: QtWidgets.QListWidgetItem) -> None:
         result = item.data(QtCore.Qt.UserRole)
@@ -5670,6 +5696,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setSizeHint(row.sizeHint())
             self.stats_list.addItem(item)
             self.stats_list.setItemWidget(item, row)
+            self._fit_row(item, row)
 
     # --- Trainings-Loop --------------------------------------------------
 
@@ -5828,6 +5855,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item.setSizeHint(QtCore.QSize(200, height))
         self.library_list.addItem(item)
         self.library_list.setItemWidget(item, label)
+        self._fit_row(item, label)
 
     def _refresh_library(self) -> None:
         self.library_list.clear()
@@ -5867,6 +5895,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item.setSizeHint(row.sizeHint())
             self.library_list.addItem(item)
             self.library_list.setItemWidget(item, row)
+            self._fit_row(item, row)
 
         # Editor-eigene Bäume (kein PGN-Linien-Pendant) als eigene Sektion.
         if editor_trees:
@@ -5880,6 +5909,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 item.setSizeHint(row.sizeHint())
                 self.library_list.addItem(item)
                 self.library_list.setItemWidget(item, row)
+                self._fit_row(item, row)
 
     def _migrate_sides_from_groups(self, lines) -> None:
         """Übernimmt einmalig die vorhandene Gruppen-Zuordnung (Tkinter-Daten) in

@@ -222,7 +222,11 @@ QMenu::separator {{ height: 1px; background: {t['border']}; margin: 5px 8px; }}
 QListWidget, QListView, QTreeWidget, QTreeView, QTableWidget, QTableView, QPlainTextEdit, QTextEdit, QTextBrowser {{
     background: {t['card']}; color: {t['text']}; border: 1px solid {t['border']}; border-radius: {R}px;
     padding: 4px; selection-background-color: {t['sel']}; selection-color: {t['text']}; outline: 0; }}
-QListWidget::item, QListView::item, QTreeView::item, QTableView::item {{ border-radius: {r}px; padding: 3px 4px; }}
+QTreeView::item, QTableView::item {{ border-radius: {r}px; padding: 3px 4px; }}
+/* Listen tragen oft eigene Zeilen-Bausteine (Explorer, Bibliothek, Fortschritt …): KEIN Innenabstand,
+   sonst werden deren Beschriftungen unten abgeschnitten und es entsteht seitliches Scrollen. */
+QListWidget, QListView {{ padding: 0; }}
+QListWidget::item, QListView::item {{ border-radius: {r}px; padding: 0; }}
 QListWidget::item:hover, QListView::item:hover, QTreeView::item:hover {{ background: {t['hover']}; }}
 QListWidget::item:selected, QListView::item:selected, QTreeView::item:selected, QTableView::item:selected {{
     background: {t['sel']}; color: {t['text']}; }}
