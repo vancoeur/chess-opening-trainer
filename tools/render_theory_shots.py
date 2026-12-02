@@ -76,8 +76,7 @@ def shot(name, widget=None):
 
 
 def select(pred):
-    for r in range(page.table.rowCount()):
-        obj = page.table.item(r, 0).data(QtCore.Qt.UserRole)
+    for r, obj in page.result_rows():
         if obj is not None and pred(obj):
             page.table.selectRow(r)
             page.table.scrollToItem(page.table.item(r, 0))
@@ -125,11 +124,11 @@ shot("20_theorie_schritte")
 
 # 2. Ergebnisse der Engine-Analyse: eigene Züge, Alapin-Fund gewählt
 page.view.setCurrentIndex(page.view.findData("own"))
-page.table.sortItems(0, QtCore.Qt.DescendingOrder)
+page.sort_by(0, descending=True)
 select(alapin)
 scroll_page(330)
 shot("21_theorie_eigene_zuege")
-detail_image("21b_detail_eigener_zug", "FEN:", "— Revision")
+detail_image("21b_detail_eigener_zug", "Kapitel:", "— Revision")
 
 # 3. Meisterpraxis: Stellung nach 1.e4 c5 2.c3
 page.view.setCurrentIndex(page.view.findData(dui.VIEW_DB))

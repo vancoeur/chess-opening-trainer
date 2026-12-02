@@ -34,8 +34,7 @@ def _ran(tmp_path, monkeypatch):
 
 
 def _select(page, pred):
-    for r in range(page.table.rowCount()):
-        obj = page.table.item(r, 0).data(QtCore.Qt.UserRole)
+    for r, obj in page.result_rows():
         if obj is not None and pred(obj):
             page.table.selectRow(r)
             return obj
@@ -56,9 +55,9 @@ def test_criterion_switches_between_relative_and_absolute(tmp_path, monkeypatch)
     page.view.setCurrentIndex(page.view.findData(tp.VIEW_END))
     page.min_prio.setCurrentIndex(page.min_prio.findData(urgent))
     page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_REL))
-    assert page.table.rowCount() == 0
+    assert page.result_rows() == []
     page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_ABS))
-    assert page.table.rowCount() >= 1
+    assert len(page.result_rows()) >= 1
     # Eigene Züge: Nf3 (Alapin) ist relativ dringend, absolut unauffällig (-0.17)
     page.view.setCurrentIndex(page.view.findData(tp.VIEW_OWN))
     page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_REL))
@@ -68,12 +67,21 @@ def test_criterion_switches_between_relative_and_absolute(tmp_path, monkeypatch)
     assert ("Alapin", "Nf3") in rel and ("Alapin", "Nf3") not in ab
     page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_MAX))
     assert rel | ab <= {(o.chapter, o.move_san) for o in _objs(page)}
-    heads = [page.table.horizontalHeaderItem(i).text() for i in range(2)]
-    assert heads == [tp.t("Zugqualität", "Move quality"), tp.t("Stellungsqualität", "Position quality")]
+    # die Spalte »Wichtigkeit« folgt dem gewählten Maßstab; beide Qualitäten stehen in den Details
+    page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_REL))
+    r, o = next((r, o) for r, o in page.result_rows() if (o.chapter, o.move_san) == ("Alapin", "Nf3"))
+    assert page.table.item(r, 0).text() == tp.prio_text(o.priority)
+    page.criterion.setCurrentIndex(page.criterion.findData(tp.CRIT_ABS))
+    page.min_prio.setCurrentIndex(0)
+    r, o = next((r, o) for r, o in page.result_rows() if (o.chapter, o.move_san) == ("Alapin", "Nf3"))
+    assert page.table.item(r, 0).text() == tp.prio_text(o.abs_priority)
+    page.table.selectRow(r)
+    det = page.detail.text()
+    assert tp.t("Zugqualität", "Move quality") in det and tp.t("Stellungsqualität", "Position quality") in det
 
 
 def _objs(page):
-    return [page.table.item(r, 0).data(QtCore.Qt.UserRole) for r in range(page.table.rowCount())]
+    return [o for _r, o in page.result_rows()]
 
 
 def test_detail_shows_absolute_quality_separately(tmp_path, monkeypatch):
@@ -87,9 +95,10 @@ def test_chapter_summary_view(tmp_path, monkeypatch):
     win, page, _e, _i = _ran(tmp_path, monkeypatch)
     page.view.setCurrentIndex(page.view.findData(tp.VIEW_SUM))
     names = {page.table.item(r, 0).text() for r in range(page.table.rowCount())}
-    assert names == {"Italienisch", "Alapin"}
+    assert names == {"Italienisch", "Alapin"}                 # keine Zwischenzeilen: jede Zeile IST ein Kapitel
     page.table.selectRow(0)                                   # keine Einzelstellung -> kein Absturz
-    assert not page.ref_btn.isEnabled() or page.shown_obj is not None
+    assert page.shown_obj is None and not page.ref_btn.isEnabled()
+    assert tp.t("Fundstellen", "Occurrences") in page.detail.text()   # ausgelagerte Spalten rechts
 
 
 def test_export_creates_all_formats_and_keeps_source(tmp_path, monkeypatch):
@@ -169,3 +178,55 @@ def test_reference_analysis_from_the_page(tmp_path, monkeypatch):
     _wait(page)
     assert len(page.report.reference) == 2
     assert win.tree_store.to_dict() == trees_before
+
+
+def test_table_fits_without_sideways_scrolling_and_groups_by_chapter(tmp_path, monkeypatch):
+    """Jede Ansicht passt in die sichtbare Breite; Kapitel stehen als Zwischenzeilen
+    (nicht anwählbar); was nicht in der Tabelle steht, zeigen die Details."""
+    win, page, _e, _i = _ran(tmp_path, monkeypatch)
+    win.show()
+    win.resize(1440, 900)
+    for i in range(page.view.count()):
+        page.view.setCurrentIndex(i)
+        QtWidgets.QApplication.processEvents()
+        page._fit_columns()
+        tb = page.table
+        assert tb.columnCount() <= 5
+        used = sum(tb.columnWidth(c) for c in range(tb.columnCount()))
+        assert used <= tb.viewport().width(), page.view.itemText(i)
+    page.view.setCurrentIndex(page.view.findData(tp.VIEW_OWN))
+    heads = [r for r in range(page.table.rowCount()) if page.table.item(r, 0).data(tp._HEADER_ROLE)]
+    assert heads and page.table.item(heads[0], 0).text().startswith(page.result_rows()[0][1].chapter)
+    assert not page.table.item(heads[0], 0).flags() & QtCore.Qt.ItemIsSelectable
+    r, o = page.result_rows()[0]
+    page.table.selectRow(r)
+    det = page.detail.text()
+    assert det.startswith(tp.t("Kapitel: ", "Chapter: ") + o.chapter)
+    assert tp.t("Tiefe", "Depth") in det and det.rstrip().endswith(o.fen)
+    # Zugfolge wie im Buch: keine »2…«-Nummern für Schwarz nach einem Weißzug
+    texts = [page.table.item(r, 1).text() for r, _o in page.result_rows()]
+    assert texts and not any("1…" in x or "2…" in x for x in texts)
+
+
+def test_header_click_sorts_within_chapters(tmp_path, monkeypatch):
+    win, page, _e, _i = _ran(tmp_path, monkeypatch)
+    page.view.setCurrentIndex(page.view.findData(tp.VIEW_OWN))
+    chapters_before = [page.table.item(r, 0).text() for r in range(page.table.rowCount())
+                       if page.table.item(r, 0).data(tp._HEADER_ROLE)]
+    page._header_clicked(3)                                   # Verlust: erster Klick aufsteigend
+    assert page._sort == (3, False)
+    page._header_clicked(3)
+    assert page._sort == (3, True)
+    chapters_after = [page.table.item(r, 0).text() for r in range(page.table.rowCount())
+                      if page.table.item(r, 0).data(tp._HEADER_ROLE)]
+    assert chapters_after == chapters_before                  # Kapitelreihenfolge bleibt
+    # innerhalb jedes Kapitels absteigend nach Verlust
+    cur, groups = None, {}
+    for r in range(page.table.rowCount()):
+        it = page.table.item(r, 0)
+        if it.data(tp._HEADER_ROLE):
+            cur = it.text()
+            continue
+        o = it.data(QtCore.Qt.UserRole)
+        groups.setdefault(cur, []).append(-1 if o.loss_cp is None else o.loss_cp)
+    assert all(v == sorted(v, reverse=True) for v in groups.values())

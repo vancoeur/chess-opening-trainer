@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from opening_trainer import pgn_errors
 from opening_trainer import theory as th
 from opening_trainer import theory_export as tx
+from opening_trainer import theory_table as ttab
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app import ui_style
@@ -91,6 +92,23 @@ def eval_text(ev, color=chess.WHITE) -> str:
             return t("Matt", "mate")
         return f"#{m}" if m > 0 else f"#-{-m}"
     return f"{ev.cp_for(chess.WHITE) / 100:+.2f}"
+
+
+_INFO_ROLE = QtCore.Qt.UserRole + 1          # Kapitel, Zugfolge, ausgelagerte Spalten
+_HEADER_ROLE = QtCore.Qt.UserRole + 2        # Kapitel-Zwischenzeile
+
+
+class _ElideDelegate(QtWidgets.QStyledItemDelegate):
+    """Zugfolgen vorne kürzen (»… 4.d4 Bg4 5.Nf3«): das Ende ist das Wichtige."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.left_cols: set = set()
+
+    def initStyleOption(self, option, index) -> None:  # noqa: N802
+        super().initStyleOption(option, index)
+        if index.column() in self.left_cols:
+            option.textElideMode = QtCore.Qt.ElideLeft
 
 
 class _SortItem(QtWidgets.QTableWidgetItem):
@@ -425,7 +443,6 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         outer.addLayout(props_row)
         split = QtWidgets.QHBoxLayout()
         self.table = QtWidgets.QTableWidget()
-        self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.table.verticalHeader().setVisible(False)
@@ -433,6 +450,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         self.table.setMinimumHeight(360)             # Seite scrollt lieber, als die Tabelle zu quetschen
+        self.table.setWordWrap(False)                # sonst kürzt Qt mehrzeilig und unleserlich
+        self.table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)   # nie seitlich scrollen
+        self._elide = _ElideDelegate(self.table)
+        self.table.setItemDelegate(self._elide)
+        self.table.installEventFilter(self)          # bei Größenänderung Spalten neu verteilen
+        self.table.horizontalHeader().setSectionsClickable(True)
+        self.table.horizontalHeader().sectionClicked.connect(self._header_clicked)
         split.addWidget(self.table, 3)
         # Brett + Details in einem eigenen, scrollbaren Bereich: das Brett hat eine
         # feste Größe, der Text darunter darf es nie überdecken.
@@ -1090,11 +1114,99 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                          r, 0, R[r.abs_priority], r.fen))
         return heads, rows
 
+    # ---------- Tabelle: wenige Spalten, Kapitel als Zwischenzeilen ----------
+    def _table_layout(self, view, heads):
+        """Welche Spalten die Tabelle zeigt (höchstens 5, ohne seitliches Scrollen).
+
+        Rückgabe ``(spalten, benutzt, links_kürzen, dehnen)``: ``spalten`` = Liste
+        ``(Überschrift, fn(cells, obj, rel, ab) -> (Text, Sortierschlüssel))``;
+        ``benutzt`` = Indizes der vollen Zeile, die NICHT in den Details wiederholt
+        werden; alle übrigen Angaben erscheinen rechts in den Details (nichts geht
+        verloren). ``links_kürzen`` = Spalten, die vorne gekürzt werden (Zugfolgen:
+        das Ende ist das Wichtige); ``dehnen`` = Spalte, die den Restplatz bekommt."""
+        crit = self.criterion.currentData()
+        white = lambda o: o.fen.split()[1] == "w"                                   # noqa: E731
+
+        def importance(cells, obj, rel, ab):
+            if crit == CRIT_REL or (crit == CRIT_MAX and cells[0][1] >= cells[1][1]):
+                return cells[0]
+            return cells[1]
+
+        def path(cells, obj, rel, ab):
+            txt = ttab.book_path(obj.path) or t("(Start)", "(start)")
+            return txt, obj.path
+        imp_head = t("Wichtigkeit", "Importance")
+        pos_head = t("Stellung", "Position")
+        if view == VIEW_OWN:
+            def loss(cells, obj, rel, ab):
+                v = obj.loss_cp
+                return ("—" if v is None else "–" if v == 0 else f"{v / 100:.2f}"), (-1 if v is None else v)
+            return ([(imp_head, importance),
+                     (t("Stellung und dein Zug", "Position and your move"),
+                      lambda c, o, r, a: (ttab.book_line(o.path, o.move_number, o.move_san, white(o)), o.path)),
+                     (t("Engine", "Engine"),
+                      lambda c, o, r, a: (ttab.numbered(o.move_number, o.best_san, white(o)), o.best_san or "")),
+                     (t("Verlust (Bauern)", "Loss (pawns)"), loss)],
+                    {2, 3, 4, 5, 6, 8}, {1}, 1)
+        if view == VIEW_OPP:
+            def missing(cells, obj, rel, ab):
+                sans = [m.san for m in obj.missing]
+                return (", ".join(sans) or "—"), len(sans)
+            return ([(imp_head, importance), (pos_head, path),
+                     (t("Fehlende Züge", "Missing moves"), missing),
+                     (t("Bewertung", "Evaluation"), lambda c, o, r, a: c[8])],
+                    {2, 3, 4, 8}, {1}, 1)
+        if view == VIEW_END:
+            return ([(imp_head, lambda c, o, r, a: c[0]), (t("Variante", "Line"), path),
+                     (t("Bewertung", "Evaluation"), lambda c, o, r, a: c[4])],
+                    {0, 1, 2, 3, 4}, {1}, 1)
+        if view == VIEW_SUM:
+            def total(i, j):
+                return lambda c, o, r, a: (str(c[i][1] + c[j][1]), c[i][1] + c[j][1])
+            return ([(heads[0], lambda c, o, r, a: c[0]), (heads[3], lambda c, o, r, a: c[3]),
+                     (t("dringend", "urgent"), total(6, 9)), (t("hoch", "high"), total(5, 8)),
+                     (t("Matt", "Mate"), lambda c, o, r, a: c[10])],
+                    {0, 3, 10}, set(), 0)
+        if view == VIEW_DB:
+            return ([(heads[0], lambda c, o, r, a: c[0]), (pos_head, path),
+                     (heads[6], lambda c, o, r, a: c[6]),
+                     (t("Anteil Repertoirezug", "Repertoire move share"), lambda c, o, r, a: c[8])],
+                    {0, 2, 3, 6, 8}, {1}, 1)
+        if view == VIEW_REV:
+            return ([(heads[0], lambda c, o, r, a: c[0]), (heads[2], lambda c, o, r, a: c[2]),
+                     (pos_head, path), (heads[6], lambda c, o, r, a: c[6])],
+                    {0, 2, 3, 4, 6}, {2}, 3)
+        return [(h, (lambda i: lambda c, o, r, a: c[i])(i)) for i, h in enumerate(heads)], \
+            set(range(len(heads))), set(), len(heads) - 1
+
+    def sort_by(self, column: int, descending: bool = True) -> None:
+        """Innerhalb jedes Kapitels nach ``column`` sortieren (Kopfzeile anklicken)."""
+        self._sort = (column, descending)
+        self.fill_table()
+
+    def _header_clicked(self, column: int) -> None:
+        col, desc = getattr(self, "_sort", (0, True))
+        self.sort_by(column, (not desc) if column == col else column == 0)
+
+    def result_rows(self) -> list:
+        """``(Zeile, Objekt)`` aller Ergebniszeilen (ohne Kapitel-Zwischenzeilen)."""
+        out = []
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            if it is not None and not it.data(_HEADER_ROLE):
+                out.append((r, it.data(QtCore.Qt.UserRole)))
+        return out
+
     def fill_table(self) -> None:
         heads, rows = self._rows()
         need = self.min_prio.currentData()
         needle = self.text_filter.text().strip().lower()
         crit = self.criterion.currentData()
+        view = self.view.currentData()
+        cols, used, left, stretch = self._table_layout(view, heads)
+        i_chap = heads.index(t("Kapitel", "Chapter")) if t("Kapitel", "Chapter") in heads else None
+        i_path = heads.index(t("Variantenpfad", "Variation path")) if t("Variantenpfad", "Variation path") in heads \
+            else None
         shown = []
         for cells, obj, rel, ab, fen in rows:
             rank = rel if crit == CRIT_REL else ab if crit == CRIT_ABS else max(rel, ab)
@@ -1102,28 +1214,110 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 continue
             if need not in (-1, 99) and rank < need:
                 continue
-            if needle and not any(needle in c[0].lower() for c in cells):
+            tcells = [fn(cells, obj, rel, ab) for _h, fn in cols]
+            if needle and not any(needle in c[0].lower() for c in list(cells) + tcells):
                 continue
-            shown.append((cells, obj, fen))
-        self.table.setSortingEnabled(False)
-        self.table.clear()
-        self.table.setColumnCount(len(heads))
-        self.table.setHorizontalHeaderLabels(heads)
-        # linksbündig: bei sehr breiten Spalten (Variantenpfad) stünde die Überschrift
-        # sonst mittig außerhalb des sichtbaren Bereichs
-        self.table.horizontalHeader().setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
-        self.table.setRowCount(len(shown))
-        for r, (cells, obj, fen) in enumerate(shown):
-            for c, (text, key) in enumerate(cells):
-                it = _SortItem(text, key)
-                if c == 0:
-                    it.setData(QtCore.Qt.UserRole, obj)
-                self.table.setItem(r, c, it)
-        self.table.setSortingEnabled(True)
-        if self.view.currentData() == VIEW_REV:          # Revision: wichtigste Befunde zuerst
-            self.table.sortItems(0, QtCore.Qt.DescendingOrder)
-        self.table.resizeColumnsToContents()
+            chapter = cells[i_chap][0] if (i_chap is not None and obj is not None) else None
+            info = {"chapter": chapter,
+                    "path": ttab.book_path(cells[i_path][1] or "") if i_path is not None else None,
+                    "extras": [(heads[i], cells[i][0]) for i in range(len(heads)) if i not in used]}
+            shown.append((tcells, obj, rank, info))
+        col, desc = getattr(self, "_sort", (0, True))
+        if col >= len(cols):
+            col, desc = 0, True
+        key = lambda s: s[0][col][1]                                                 # noqa: E731
+        if view == VIEW_SUM:
+            groups = [(None, sorted(shown, key=key, reverse=desc))]
+        else:
+            groups = ttab.group_by_chapter(shown, chapter=lambda s: s[3]["chapter"], rank=lambda s: s[2],
+                                           sort_key=key, descending=desc)
+        tb = self.table
+        tb.setSortingEnabled(False)
+        tb.clear()
+        tb.clearSpans()
+        tb.setColumnCount(len(cols))
+        tb.setHorizontalHeaderLabels([h for h, _fn in cols])
+        hh = tb.horizontalHeader()
+        # linksbündig: bei breiten Spalten stünde die Überschrift sonst mittig außerhalb
+        hh.setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        hh.setSortIndicatorShown(True)
+        hh.setSortIndicator(col, QtCore.Qt.DescendingOrder if desc else QtCore.Qt.AscendingOrder)
+        self._elide.left_cols = set(left)
+        self._info_by_obj = {}
+        tb.setRowCount(sum(len(items) + (1 if ch is not None else 0) for ch, items in groups))
+        r = 0
+        bold = QtGui.QFont(tb.font())
+        bold.setBold(True)
+        for ch, items in groups:
+            if ch is not None:
+                n = len(items)
+                head = _SortItem(f"{ch or t('(ohne Kapitel)', '(no chapter)')}  ·  "
+                                 + t(f"{n} Stellung" + ("en" if n != 1 else ""),
+                                     f"{n} position" + ("s" if n != 1 else "")))
+                head.setFlags(QtCore.Qt.ItemIsEnabled)
+                head.setFont(bold)
+                head.setData(_HEADER_ROLE, True)
+                head.setBackground(tb.palette().alternateBase())
+                tb.setItem(r, 0, head)
+                if len(cols) > 1:
+                    tb.setSpan(r, 0, 1, len(cols))
+                r += 1
+            for tcells, obj, _rank, info in items:
+                for c, (text, k) in enumerate(tcells):
+                    it = _SortItem(text, k)
+                    if len(text) > 24:
+                        it.setToolTip(text)
+                    if c == 0:
+                        it.setData(QtCore.Qt.UserRole, obj)
+                        it.setData(_INFO_ROLE, info)
+                    tb.setItem(r, c, it)
+                if obj is not None:
+                    self._info_by_obj[id(obj)] = info
+                r += 1
+        self._fit = (set(left) | {stretch}, stretch)
+        self._fit_columns()
         self._update_actions()
+
+    def _fit_columns(self) -> None:
+        """Spalten auf die sichtbare Breite verteilen — nie seitlich scrollen.
+        Passt alles, bekommt die Dehn-Spalte den Rest; sonst werden nur die
+        Text-Spalten (Zugfolge, Begründung) schmaler und gekürzt."""
+        tb = self.table
+        n = tb.columnCount()
+        if not n:
+            return
+        shrink, stretch = getattr(self, "_fit", (set(), n - 1))
+        hh = tb.horizontalHeader()
+        hh.setStretchLastSection(False)
+        widths = []
+        for c in range(n):
+            hh.setSectionResizeMode(c, QtWidgets.QHeaderView.ResizeToContents)
+            widths.append(hh.sectionSize(c))
+            hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
+        # Platz für die senkrechte Bildlaufleiste immer freihalten (sie erscheint erst
+        # nach dem Füllen — sonst stünde die letzte Spalte ein paar Punkte über)
+        avail = tb.width() - 2 * tb.frameWidth() - tb.verticalScrollBar().sizeHint().width()
+        over = sum(widths) - avail
+        if over < 0 and stretch is not None and stretch < n:
+            widths[stretch] -= over
+        elif over > 0:
+            # erst die Dehn-Spalte (z. B. Begründung) bis auf 220 Punkte, dann die übrigen
+            # Textspalten (Zugfolge) bis auf 120 Punkte schmaler machen
+            order = [stretch] + sorted(c for c in shrink if c != stretch)
+            for c in order:
+                if c is None or c >= n or over <= 0:
+                    continue
+                floor = 220 if c == stretch and len(shrink) > 1 else 120
+                cut = min(over, max(0, widths[c] - floor))
+                widths[c] -= cut
+                over -= cut
+        for c in range(n):
+            tb.setColumnWidth(c, max(40, widths[c]))
+
+    def eventFilter(self, obj, ev):  # noqa: N802
+        if obj is getattr(self, "table", None) and ev.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, self._fit_columns)
+        return super().eventFilter(obj, ev)
 
     def _table_menu(self, pos) -> None:
         """Rechtsklick auf eine Zeile: dieselben Aktionen wie »Gewählte Stellung …«."""
@@ -1135,8 +1329,14 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         if not rows:
             return
-        obj = self.table.item(rows[0].row(), 0).data(QtCore.Qt.UserRole)
+        first = self.table.item(rows[0].row(), 0)
+        if first is None or first.data(_HEADER_ROLE):        # Kapitel-Zwischenzeile
+            return
+        obj = first.data(QtCore.Qt.UserRole)
         if obj is None:                          # Kapitelübersicht: keine einzelne Stellung
+            info = first.data(_INFO_ROLE) or {}
+            self.detail.setText("\n".join([first.text()] + [f"{h}: {v}" for h, v in info.get("extras", [])]))
+            self.shown_obj = None
             self._update_actions()
             return
         self.show_result(obj)
@@ -1151,7 +1351,16 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.board.set_board(board, last_move=None)
         if last:
             self.board.show_solution(*last)        # Repertoirezug markieren
-        lines = [f"FEN: {obj.fen}"]
+        info = getattr(self, "_info_by_obj", {}).get(id(obj)) or {}
+        lines = []
+        if info.get("chapter"):
+            lines.append(t("Kapitel: ", "Chapter: ") + info["chapter"])
+        if info.get("path") is not None:
+            lines.append(t("Zugfolge: ", "Moves: ") + (info["path"] or t("(Start)", "(start)")))
+        lines += [f"{h}: {v}" for h, v in info.get("extras", [])]
+        if lines:
+            lines.append("")
+        top = len(lines)                       # Konflikthinweise kommen direkt hierhin
         if isinstance(obj, th.OwnMoveResult):
             lines.append(t(f"Repertoirezug {obj.move_san}: {eval_text(obj.move_eval)} · Verlust "
                            f"{'—' if obj.loss_cp is None else obj.loss_cp} cp · Urteil: {verdict_text(obj.verdict)}"
@@ -1184,9 +1393,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                            "Missing candidates are things to investigate, not confirmed gaps."))
         for ref in self.references_for(obj):
             lines.append(self.reference_text(ref))
-        lines[1:1] = self.conflict_lines(obj)
+        lines[top:top] = self.conflict_lines(obj)
         lines += self.rev_detail_lines(obj)
         lines += self.db_detail_lines(obj)
+        lines += ["", f"FEN: {obj.fen}"]
         self.detail.setText("\n".join(lines))
         self.shown_fen = obj.fen
         self.shown_obj = obj

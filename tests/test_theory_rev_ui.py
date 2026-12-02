@@ -34,8 +34,7 @@ def _ready(tmp_path, monkeypatch):
 
 
 def _select(page, pred):
-    for r in range(page.table.rowCount()):
-        obj = page.table.item(r, 0).data(QtCore.Qt.UserRole)
+    for r, obj in page.result_rows():
         if obj is not None and pred(obj):
             page.table.selectRow(r)
             return obj
@@ -48,9 +47,9 @@ def _alapin(o):
 
 def test_revision_view_lists_one_finding_per_position_with_filters(tmp_path, monkeypatch):
     win, page, client, _i = _ready(tmp_path, monkeypatch)
-    assert page.table.rowCount() == len(page.report.positions)
+    assert len(page.result_rows()) == len(page.report.positions)
     page.rev_class.setCurrentIndex(page.rev_class.findData("A"))
-    objs = [page.table.item(r, 0).data(QtCore.Qt.UserRole) for r in range(page.table.rowCount())]
+    objs = [o for _r, o in page.result_rows()]
     assert len(objs) == 1 and _alapin(objs[0])
     page.rev_class.setCurrentIndex(0)
     page.rev_status.setCurrentIndex(page.rev_status.findData("beibehalten"))
@@ -148,7 +147,7 @@ def test_compare_versions_dialog(tmp_path, monkeypatch):
 
 def test_revision_view_sorted_by_priority_and_button_label(tmp_path, monkeypatch):
     win, page, client, _i = _ready(tmp_path, monkeypatch)
-    first = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    first = page.result_rows()[0][1]
     assert _alapin(first)                                     # »Dringende Revision« steht oben
     assert page.rev_props_btn.text().count("&") == 2         # »&&« = sichtbares »&« (kein Tastenkürzel)
 

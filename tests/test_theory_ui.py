@@ -96,29 +96,29 @@ def test_full_run_in_thread_and_results(tmp_path, monkeypatch):
     assert win.tree_store.to_dict() == trees_before                  # Repertoire unverändert
     # Eigene Züge: sortierbar nach Priorität, dringend oben nach absteigender Sortierung
     page.view.setCurrentIndex(0)
-    page.table.sortItems(0, QtCore.Qt.DescendingOrder)
-    top = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    page.sort_by(0, descending=True)
+    top = page.result_rows()[0][1]                    # wichtigstes Kapitel zuerst, darin der wichtigste Zug
     assert top.move_san == "Bc4" and top.priority == th.PRIO_URGENT
     heads = [page.table.horizontalHeaderItem(i).text() for i in range(page.table.columnCount())]
-    assert len(heads) == 11                                         # + Stellungsqualität (Auftrag 4)
-    # Filter
+    assert len(heads) == 4                            # kompakt; alles Übrige steht in den Details
+    # Filter (Kapitel-Zwischenzeile zählt nicht als Ergebnis)
     page.min_prio.setCurrentIndex(page.min_prio.findData(th.PRIO_RANK[th.PRIO_URGENT]))
-    assert page.table.rowCount() == 1
+    assert len(page.result_rows()) == 1
     page.min_prio.setCurrentIndex(0)
     page.text_filter.setText("Schottisch")
-    assert all(page.table.item(r, 2).text() == "Schottisch" for r in range(page.table.rowCount()))
+    assert page.result_rows() and all(o.chapter == "Schottisch" for _r, o in page.result_rows())
     page.text_filter.setText("")
     # Gegnerstellungen mit fehlenden Fortsetzungen
     page.view.setCurrentIndex(1)
-    texts = [page.table.item(r, 6).text() for r in range(page.table.rowCount())]
+    texts = [page.table.item(r, 2).text() for r, _o in page.result_rows()]
     assert any("e6" in x for x in texts)
     # Variantenenden
     page.view.setCurrentIndex(2)
-    assert page.table.rowCount() == 3
+    assert len(page.result_rows()) == 3
     # Stellung aufs Brett
     page.view.setCurrentIndex(0)
-    page.table.selectRow(0)
-    obj = page.table.item(0, 0).data(QtCore.Qt.UserRole)
+    r0, obj = page.result_rows()[0]
+    page.table.selectRow(r0)
     assert page.shown_fen == obj.fen and "FEN:" in page.detail.text()
 
 

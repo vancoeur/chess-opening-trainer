@@ -39,8 +39,7 @@ def _query(page, client):
 
 
 def _select(page, pred):
-    for r in range(page.table.rowCount()):
-        obj = page.table.item(r, 0).data(QtCore.Qt.UserRole)
+    for r, obj in page.result_rows():
         if obj is not None and pred(obj):
             page.table.selectRow(r)
             return obj
@@ -56,7 +55,7 @@ def test_database_query_fills_view_without_touching_engine_results(tmp_path, mon
     assert db is not None and db.state == "complete" and page.view.currentData() == dui.VIEW_DB
     assert page.report.own == own_before and win.tree_store.to_dict() == trees_before
     st = page.status.text()
-    assert page.table.rowCount() == len(db.results) and ("Datenbank" in st or "Database" in st)
+    assert len(page.result_rows()) == len(db.results) and ("Datenbank" in st or "Database" in st)
     assert len(t.calls) == len(db.results)                       # Zugumstellung nur einmal abgefragt
     assert (tmp_path / "data" / "opening_db_cache.json").exists()
     _query(page, client)                                            # zweiter Lauf: alles aus dem Cache
@@ -153,5 +152,8 @@ def test_db_view_rank_marks_frequent_missing_moves(tmp_path, monkeypatch):
     win, page, client, _t, _i, _w = _ready(tmp_path, monkeypatch)
     _query(page, client)
     page.view.setCurrentIndex(page.view.findData(dui.VIEW_DB))
-    texts = [page.table.item(r, 10).text() for r in range(page.table.rowCount())]
+    texts = []
+    for r, _o in page.result_rows():                          # »fehlende Kandidaten« steht in den Details
+        page.table.selectRow(r)
+        texts.append(page.detail.text())
     assert any("häufig" in x or "frequent" in x for x in texts)
