@@ -101,6 +101,19 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-02 Sitzungsende (Repertoire-Arbeit, kein Programmcode geändert):** GitHub = `138906a` (gepusht, CI grün),
+`/Applications` = Bundle aus `2511ac3`. Ganzes Weiß-Repertoire per Theorieanalyse geprüft — Übersicht
+`~/Documents/OpeningTrainer-Befunde_2026-12-02/Gesamtuebersicht_Weiss_2026-12-02.md`. 1.e4 neue Fassung + Englisch/London
+korrigiert und in `~/Schach-Repertoire` eingesetzt (Originale + Fassungsvergleiche in den Unterordnern dort). London,
+Katalanisch, Englisch, ALTERNATIVE Offener Sizilianer jetzt in der App geladen (Weiß, 57 Eröffnungen). Neuester
+Analyse-/Meister-Zwischenspeicher: `…/Befunde_2026-12-02/Korrektur_Englisch_London/{analysis_cache,opening_db_cache}.json`
+(NICHT in Produktionsdaten). **Morgen (gleiche Sitzung):** 1) Achim entscheidet, welche Schwarz-Sammlung gilt
+(`~/Schach-Repertoire` 13 Dateien, in der App NICHT geladen — Empfehlung — vs. alte iCloud/Desktop/Downloads, geladen) →
+Analyse im Hintergrund. 2) Parallel dringende Weiß-Lücken (Klasse D, Grenzen 50/20 % belassen) kapitelweise schließen:
+1.e4 23, London 18, Katalanisch 7, Englisch 3, Sizilianer 2. 3) Zwischenspeicher in Produktion (App zu, Sicherung).
+Analyse-Skripte: `…/Befunde_2026-12-02/werkzeuge/` (run2.py ARGS: Arbeitsordner PGN Exportname; mit
+`QT_QPA_PLATFORM=offscreen PYTHONPATH=<repo>` aus dem Repo starten).
+
 **Stand 2026-12-02:** main = `2511ac3` + diese Notiz (NICHT gepusht; GitHub = `300ddfc`). `/Applications` = Bundle aus
 `2511ac3` (Selbsttest ok, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-02_vor_2511ac3/`).
 Neu: Theorie-Ergebnistabelle ohne seitliches Scrollen (`opening_trainer/theory_table.py`; je Ansicht ≤ 5 Spalten,
