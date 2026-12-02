@@ -101,7 +101,17 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
-**Stand 2026-12-01 Sitzungsende:** main = GitHub = `300ddfc` (gepusht, GitHub-Tests GRÜN 875/0). `/Applications` =
+**Stand 2026-12-02:** main = `2511ac3` + diese Notiz (NICHT gepusht; GitHub = `300ddfc`). `/Applications` = Bundle aus
+`2511ac3` (Selbsttest ok, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-02_vor_2511ac3/`).
+Neu: Theorie-Ergebnistabelle ohne seitliches Scrollen (`opening_trainer/theory_table.py`; je Ansicht ≤ 5 Spalten,
+Kapitel als fette Zwischenzeilen, Zugfolgen wie im Buch vorne gekürzt, alle übrigen Spalten rechts in den Details,
+`page.result_rows()`/`page.sort_by()`), Editor-Zugliste wie im Buch (`editor_moves` = `MoveTextView(show_heads=False)`,
+`select_node`). Hinweis: Diese Sitzung lief im Worktree `dreamy-darwin-fc7ccb` (Schreibsperre auf den Haupt-Ordner),
+main wurde per fast-forward nachgezogen. Handbuch-Bild der Theorietabelle zeigt noch die alte Tabelle (beim nächsten
+Release `tools/render_theory_shots.py`). Nächste Kandidaten: Systemschrift, Startseite, Brett-Seiten-Raster,
+Editor-Hinweis »eigene Fassung«, Hochladen zu GitHub.
+
+**Davor — Stand 2026-12-01 Sitzungsende:** main = GitHub = `300ddfc` (gepusht, GitHub-Tests GRÜN 875/0). `/Applications` =
 weiterhin Bundle aus `5b8c261` — NOCH NICHT installiert: `d5e401d` (Seitenleiste markiert laufende Übung: Heute fällig /
 Blitz statt »Frei durchspielen«) + CI-Fix Seitenspalten (`SideColumn` in `main_window.py`, misst Knopfbreite nach dem
 Stylesheet — Linux-Schriften sind breiter). Alle 27 Doku-Bilder (README `docs/screen-*.png` + Handbuch) + Handbuch-PDF neu
