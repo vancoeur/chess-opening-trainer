@@ -24,8 +24,10 @@ class MoveTextView(QtWidgets.QTextBrowser):
     moveActivated = QtCore.Signal(object, object)
     trainRequested = QtCore.Signal(object)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, show_heads: bool = True) -> None:
         super().__init__(parent)
+        # ohne Köpfe (Repertoire-Editor): nur der Zugtext, immer ganz aufgeklappt
+        self._show_heads = show_heads
         self.setObjectName("reptree")
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
@@ -80,6 +82,33 @@ class MoveTextView(QtWidgets.QTextBrowser):
         """(Gruppe, Knoten) aller Züge — für Tests und Tastatur."""
         return [(self._groups[gi], n) for (gi, _nid), n in self._nodes.items()]
 
+    def select_node(self, node_id, gi: int = 0) -> None:
+        """Zug markieren, OHNE ein Signal auszulösen (das Brett hat ihn schon), und
+        ihn sichtbar halten: steht er schon im Bild, bleibt die Ansicht ruhig; sonst
+        wird er mittig gezeigt."""
+        self._selected = (gi, node_id) if node_id is not None else None
+        if node_id is not None:
+            self._expanded.add(gi)
+        self._render()
+        self._ensure_selected_visible()
+
+    def _ensure_selected_visible(self) -> None:
+        if self._selected is None or self._selected[1] is None:
+            return
+        bar = self.verticalScrollBar()
+        pos = bar.value()
+        self.scrollToAnchor("sel")             # setzt den Zug an den oberen Rand …
+        top = bar.value()
+        view_h = self.viewport().height()
+        line = self.fontMetrics().lineSpacing() * 2
+        if pos <= top <= pos + view_h - line:
+            bar.setValue(pos)                   # … war aber schon sichtbar: nicht springen
+        else:
+            bar.setValue(max(0, top - view_h // 2))
+
+    def selected_node_id(self):
+        return self._selected[1] if self._selected else None
+
     # ---------- Klicks ----------
     def activate_group(self, gi: int) -> None:
         if gi in self._expanded:
@@ -120,6 +149,10 @@ class MoveTextView(QtWidgets.QTextBrowser):
                  f".fork{{color:{c['muted']};}} .gap{{color:{c['bad']};font-weight:bold;}} "
                  f".cmt{{color:{c['muted']};font-style:italic;}}</style>"]
         for gi, g in enumerate(self._groups):
+            if not self._show_heads:
+                for seg in outline_segments(g["nodes"]):
+                    self._render_segment(parts, gi, seg, 0, False)
+                continue
             open_ = gi in self._expanded
             name = html.escape(g.get("name") or t("ohne Namen", "unnamed"))
             n = g.get("lines", 0)
@@ -154,11 +187,16 @@ class MoveTextView(QtWidgets.QTextBrowser):
             shown = txt
             if self._selected == (gi, m["node_id"]):
                 weight = "bold" if m.get("is_user_move") else "normal"
-                shown = (f'<span style="background-color:{c["accent"]}; color:{c.get("on_accent", "#ffffff")}; '
+                shown = (f'<span style="background-color:{c["accent"]}; '
+                         f'color:{c.get("on_accent", "#ffffff")}; '
                          f'font-weight:{weight};">&nbsp;{txt}&nbsp;</span>')
-            pieces.append(f'<a class="{cls}" href="mv:{gi}:{m["node_id"]}">{shown}</a>')
+            mark = '<a name="sel"></a>' if self._selected == (gi, m["node_id"]) else ""
+            pieces.append(f'{mark}<a class="{cls}" href="mv:{gi}:{m["node_id"]}">{shown}</a>')
             if m.get("is_gap"):
-                pieces.append(f'&nbsp;<span class="gap">⚠&nbsp;{t("Lücke", "gap")}</span>')
+                # ⚠ kommt aus einer Ersatzschrift mit großer Zeilenhöhe — kleiner gesetzt,
+                # sonst steht unter dieser Zeile ein sichtbarer Leerraum
+                warn = f'<span style="font-size:{max(7, round(self.font().pointSizeF() * 0.7))}pt;">⚠</span>'
+                pieces.append(f'&nbsp;<span class="gap">{warn}&nbsp;{t("Lücke", "gap")}</span>')
             if len(m["children"]) > 1 and i == len(seg["moves"]) - 1:
                 pieces.append('&nbsp;<span class="fork">⎇</span>')
             if m.get("comment"):

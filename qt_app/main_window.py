@@ -1034,21 +1034,21 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addWidget(self.editor_train_btn, 0, QtCore.Qt.AlignLeft)
 
         self.editor_hint = self._plain_label(t(
-            "Spiel Züge aufs Brett, um Varianten anzuhängen. Klick einen Zug in der Liste, "
-            "um dorthin zu springen. Für eine zweite Gegner-Antwort: zum Elternzug "
-            "zurückspringen und einen anderen Zug spielen — er erscheint eingerückt als Nebenvariante.",
-            "Play moves on the board to add lines. Click a move in the list to jump there. "
-            "For a second opponent reply: jump back to the parent move and play a different "
-            "move — it appears indented as a side line.",
+            "Spiel Züge aufs Brett, um Varianten anzuhängen. Klick einen Zug im Zugtext, "
+            "um dorthin zu springen. Für eine zweite Gegner-Antwort: zum Zug davor "
+            "zurückspringen und einen anderen Zug spielen — er erscheint eingerückt als Nebenvariante (⎇).",
+            "Play moves on the board to add lines. Click a move in the move text to jump there. "
+            "For a second opponent reply: jump back to the move before and play a different "
+            "move — it appears indented as a side line (⎇).",
         ))
         self.editor_hint.setObjectName("hint")
         self.editor_hint.setWordWrap(True)
         side.addWidget(self.editor_hint)
 
-        self.editor_list = QtWidgets.QListWidget()
-        self.editor_list.setObjectName("library")
-        self.editor_list.itemClicked.connect(self._editor_list_clicked)
-        side.addWidget(self.editor_list, 1)
+        from qt_app.move_text import MoveTextView
+        self.editor_moves = MoveTextView(show_heads=False)
+        self.editor_moves.moveActivated.connect(lambda _g, n: self._editor_goto_node(n["node_id"]))
+        side.addWidget(self.editor_moves, 1)
 
         actions = QtWidgets.QHBoxLayout()
         for label_de, label_en, slot in [
@@ -1170,6 +1170,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._editor_save()
             self.editor_board.set_flipped(self.editor_tree.side == "black")
             self.editor_board.set_board(self._editor_pos)
+            self._editor_render_list()           # eigene Züge (fett) + Lücken hängen an der Seite
 
     def _editor_pos_for_node(self, node_id: str) -> chess.Board:
         board = chess.Board(self.editor_tree.start_fen) if self.editor_tree.start_fen else chess.Board()
@@ -1234,11 +1235,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_save()
         self._editor_goto_node(child.id)
 
-    def _editor_list_clicked(self, item) -> None:
-        nid = item.data(QtCore.Qt.UserRole)
-        if nid:
-            self._editor_goto_node(nid)
-
     def _editor_promote(self) -> None:
         if self.editor_tree and self.editor_node and self.editor_node != self.editor_tree.root_id:
             self._editor_make_permanent()
@@ -1290,46 +1286,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_store.save(self.trees_path)
 
     def _editor_render_list(self) -> None:
-        self.editor_list.clear()
+        """Zugtext »wie im Buch« (derselbe Baustein wie im Repertoire-Baum): gerade
+        Strecken als ein Absatz, eingerückt nur an echten Verzweigungen; eigene Züge
+        fett, fehlende eigene Antworten als »⚠ Lücke«; der aktuelle Zug ist markiert
+        und bleibt im Bild."""
+        from opening_trainer.tree_session import _outline_nodes
+        view = self.editor_moves
+        view.set_colors(self._reptree_colors())
         tree = self.editor_tree
         if tree is None:
+            view.set_groups([])
             return
-        board = chess.Board(tree.start_fen) if tree.start_fen else chess.Board()
-        selected_item = None
-
-        def walk(node, depth):
-            nonlocal selected_item
-            for i, cid in enumerate(node.children_ids):
-                child = tree.nodes[cid]
-                try:
-                    move = chess.Move.from_uci(child.move_uci)
-                    san = board.san(move)
-                except Exception:  # noqa: BLE001
-                    continue
-                num = board.fullmove_number
-                dots = "." if board.turn == chess.WHITE else "…"
-                indent = "    " * depth + ("" if i == 0 else "└ ")
-                text = f"{indent}{num}{dots} {san}" + ("  💬" if child.comment else "")
-                item = QtWidgets.QListWidgetItem(text)
-                item.setData(QtCore.Qt.UserRole, cid)
-                if cid == self.editor_node:
-                    th = UI_THEMES[self._ui_theme]            # Farben aus dem Theme (auch Dunkel-Modus lesbar)
-                    item.setBackground(QtGui.QColor(th["sel"]))
-                    item.setForeground(QtGui.QColor(th["text"]))
-                    selected_item = item
-                self.editor_list.addItem(item)
-                board.push(move)
-                walk(child, depth + (0 if i == 0 else 1))
-                board.pop()
-
-        walk(tree.root, 0)
-        # Nach dem Neuaufbau den gewählten Zug sichtbar halten — sonst springt die
-        # Liste auf den Anfang zurück (Klick auf Züge weit unten »verschwand«).
-        if selected_item is not None:
-            self.editor_list.setCurrentItem(selected_item)
-            self.editor_list.scrollToItem(
-                selected_item, QtWidgets.QAbstractItemView.ScrollHint.PositionAtCenter
-            )
+        side = {"white": chess.WHITE, "black": chess.BLACK}.get(tree.side)   # »—«: keine eigene Seite
+        nodes, leaves, gaps = _outline_nodes(tree, side)
+        view.set_groups([{"name": tree.name, "nodes": nodes, "lines": leaves, "gaps": gaps}],
+                        self._reptree_germ)
+        view.select_node(self.editor_node if self.editor_node != tree.root_id else None)
 
     # ---- Baum üben (positions-basiert, additiv neben dem normalen Training) ----
     def _build_tree_drill_page(self) -> QtWidgets.QWidget:
@@ -3834,6 +3806,8 @@ class MainWindow(QtWidgets.QMainWindow):
             act.setChecked(c == code)
         if getattr(self, "reptree_tree", None) is not None:
             self.reptree_tree.set_colors(self._reptree_colors())
+        if getattr(self, "editor_moves", None) is not None:
+            self.editor_moves.set_colors(self._reptree_colors())
 
     def _page_name(self, index: int) -> str:
         """Klartext-Name der Seite (für Kopfzeile + Fenstertitel)."""
