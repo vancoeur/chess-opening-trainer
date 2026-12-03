@@ -101,6 +101,24 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-03 abends (Repertoire-Arbeit, kein Programmcode geändert):** main = GitHub = `8efa4f4` + diese Notiz
+(CHANGELOG hat oben `## [Unreleased]` mit allem seit 1.6.3 — beim nächsten Release in die neue Versionsnummer umbenennen,
+sonst bricht `release.sh` Tor 2 ab). `/Applications` unverändert (Bundle aus `2511ac3`).
+**Weiß fertig:** in allen 5 Weiß-Dateien (`~/Schach-Repertoire`: 1.e4, London, Katalanisch, Englisch, ALTERNATIVE Offener
+Sizilianer) alle Lücken »dringend« (50) + »hoch« (163) geschlossen — Antwort = meistgespielter Meisterzug (≥ 10 %, ≤ 0,30 schlechter
+als Stockfish-Bestzug), Kommentar »Lücke geschlossen 2026-12-03 (…)«; Katalanisch 6.cxd5? → 6.Bg2 e5 7.Nf3 d4 8.O-O Nc6.
+Unterlagen, Originale, Fassungsvergleiche, Werkzeuge (`luecken_vorschlag.py`, `luecken_eintragen2.py`, `schwarz_zusammenfuehren.py`):
+`~/Documents/OpeningTrainer-Befunde_2026-12-03/`. App muss nach Dateiänderung ⌘Q + neu öffnen.
+**Schwarz:** alte Quellen (Revision 2, Pirc-Studie, Nimzo annotiert, Schreibtisch-Datei) + 12 Juli-Dateien + 2 fremde Studien
+(nur Hauptlinie bis Zug 12) zu 15 Dateien je Eröffnung zusammengeführt (Vorrang eigene Arbeit; verdrängter Zug als Kommentar) →
+`…/Befunde_2026-12-03/Schwarz_zusammengefuehrt/` — noch NICHT in `~/Schach-Repertoire` und NICHT in der App (alte Schwarz-Quellen
+sind dort noch geladen). Theorieanalyse dazu läuft über Nacht (3880 Stellungen, Ende ≈ 04.12. 1 Uhr; Exporte im Sitzungs-Scratchpad
+`ana/Export_Schwarz*`, Caches nach jeder Datei nach `…/Befunde_2026-12-03/` kopiert).
+**Als Nächstes (je Achims OK):** Schwarz-Befunde mit aktuellem Code auswerten, echte Fehler von Lücken trennen, Fehler mit Stockfish
+nachrechnen, Übersicht als Datei → Korrekturen → zusammengeführte Dateien nach `~/Schach-Repertoire` (alte Juli-Schwarz-Dateien dort
+ersetzen) → in der App alte Schwarz-Quellen entfernen, neue laden → Schwarz-Lücken schließen. Danach Caches in Produktion (App zu,
+Sicherung vorher).
+
 **Stand 2026-12-02 Sitzungsende (Repertoire-Arbeit, kein Programmcode geändert):** GitHub = `138906a` (gepusht, CI grün),
 `/Applications` = Bundle aus `2511ac3`. Ganzes Weiß-Repertoire per Theorieanalyse geprüft — Übersicht
 `~/Documents/OpeningTrainer-Befunde_2026-12-02/Gesamtuebersicht_Weiss_2026-12-02.md`. 1.e4 neue Fassung + Englisch/London
