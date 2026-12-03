@@ -7,6 +7,60 @@ version are on the [Releases page](https://github.com/vancoeur/chess-opening-tra
 The interface is bilingual (English/German); version numbers follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased] — changes since 1.6.3 (2026-11-16 to 2026-12-02)
+
+Not yet published as a release. These changes are already in the app installed on
+the author's Mac; the next release will collect them under a new version number.
+
+**New: Theory analysis (own page in the sidebar).** Checks a whole repertoire
+position by position with Stockfish and against master games:
+
+- **Engine check** of every position where it is your move: three best moves,
+  fixed depth, results cached so a second run is instant. Cancel stops the running
+  search right away; mates and missed mates are recognised.
+- **Master database** (Lichess Masters explorer): how often masters play your move
+  and the opponent's replies, with reference games; disagreements between practice
+  and engine are shown.
+- **Findings with priorities** (urgent / high / check / watch): weak or losing
+  moves, better alternatives, frequent opponent moves your repertoire does not
+  answer yet ("gaps"), positions that are already covered by a transposition.
+- **Revision workspace:** filter and sort findings, mark them as done or add a
+  comment, compare candidate moves, accept proposals and write a **new PGN
+  version** of the repertoire, then compare old and new version side by side.
+- **Export:** JSON, CSV, an annotated PGN and a chapter summary; files are never
+  overwritten. Adjustable thresholds and engine profiles
+  (File → Engine settings).
+- The theory results table fits the window without sideways scrolling; details
+  of the selected row appear on the right.
+
+**Stricter, safer PGN reading.** A detailed error log lists every unreadable move
+with file, chapter and position instead of silently skipping it; a strict mode is
+used before analysing. The python-chess version is pinned.
+
+**New design.**
+
+- One rounded shape for every button, field and list; no text runs outside its
+  box; disabled controls stay readable.
+- Colours "modern macOS": one blue accent in light and dark mode, readable
+  contrast everywhere.
+- The repertoire tree and the editor's move list read **like a book** (moves in
+  running text with indented variations) instead of a staircase.
+- The sidebar marks the practice that is running (Due today / Blitz).
+- Move notation is **always English** (N, B, R, Q), also in the German
+  interface; German input is still understood.
+
+**Fixes.**
+
+- Switching the language asks first when work is running and keeps the state of
+  every page.
+- The window fits a MacBook screen again.
+- Hardening of the review schedule, weak spots and loading of stored data.
+- Selftest for the built app (`--selftest`): network, master query, PGN, analysis,
+  cache, export.
+
+**Documentation.** New manual chapter 16 "Theory analysis"; all screenshots and
+the manual PDF show the current design.
+
 ## [1.6.3] — 2026-07-04
 
 **A deep hardening pass — five review rounds across every part of the app.** The
