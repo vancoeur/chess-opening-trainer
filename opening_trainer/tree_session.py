@@ -241,7 +241,7 @@ def variation_outline(trees, side, misc_label: str = "Study material",
     ECO gar nichts erkennt. **Bewusst nicht nach Blatt-Kommentaren** (Prosa/
     Pfeil-Codes in echten Studien). Felder je Gruppe: ``name``, ``lines``,
     ``gaps``, ``preview``, ``nodes``. Reine Funktion."""
-    from opening_trainer.opening_id import opening_name_for_grouping
+    from opening_trainer.opening_id import eco_group_title
     from opening_trainer.comments import clean_chapter_name, is_instructional
     want = _SIDE_NAME.get(side)
     chapters = [t for t in trees if t.side == want and not t.start_fen]
@@ -253,24 +253,13 @@ def variation_outline(trees, side, misc_label: str = "Study material",
             # nicht unter die Eröffnungsvarianten mischen.
             nm = misc_label
         else:
-            eco, unique = opening_name_for_grouping(tree_mainline_uci(tr))
-            # ECO nur nehmen, wenn er einen spezifischen UND eindeutigen Namen
-            # liefert; sonst (nackte Familie oder Transposition in ein fremdes
-            # System wie London→»Old Benoni«) den PGN-Kapitelnamen.
-            if eco and ":" in eco and unique:
-                # Echter ECO-Varianten-Name: bis zum ersten Komma bündeln, damit
-                # Untervarianten (»…: Advance Variation, Short«) zur Hauptvariante
-                # (»…: Advance Variation«) zusammenlaufen statt zu zersplittern.
-                nm = eco.split(",", 1)[0].strip()
-                if strip_family:
-                    # Bei EINER gewählten Familie das »Caro-Kann Defense:«-Präfix
-                    # weglassen — so verschmilzt »…: Two Knights Attack« mit dem
-                    # Kapitel-Rückfall »Two Knights Attack …« zu EINER Gruppe.
-                    nm = nm.split(":", 1)[1].strip()
-            else:
-                # ECO kennt nur die nackte Familie (oder nichts): den (gesäuberten)
-                # Kapitelnamen nehmen — sonst klumpen alle unbenannten Linien.
-                nm = clean_chapter_name(tr.name) or eco or (tr.name or "").strip()
+            # Gleiche Bezeichnung wie überall in der App (ECO-Code + Name aus der
+            # Stellungs-Suche, also auch bei Zugumstellung), auf die Hauptvariante gekürzt.
+            nm = eco_group_title(tree_mainline_uci(tr), strip_family=strip_family)
+            if not nm:
+                # ECO kennt nur die Familie (z. B. London-/Torre-Aufbau unter fremdem
+                # ECO-Namen) oder nichts: den (gesäuberten) Kapitelnamen nehmen.
+                nm = clean_chapter_name(tr.name) or (tr.name or "").strip()
                 if strip_family and nm:
                     # auf die Haupt-Variante kürzen (»Two Knights Attack - Karpov«
                     # → »Two Knights Attack«), damit Unterkapitel zusammenlaufen.

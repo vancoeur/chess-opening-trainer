@@ -89,16 +89,22 @@ KLASS = ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5", "Ng3"]   # ECO nu
 def test_strip_family_shortens_eco_and_merges_fallback():
     out = variation_outline([
         _black("Kapitel A", ADV),                                  # ECO: Advance
-        _black("Classical Variation - Karpov", KLASS + ["Bg6"]),   # ECO nur Familie -> Rückfall
+        _black("Classical Variation - Karpov", KLASS + ["Bg6"]),
         _black("Classical Variation - Capablanca", KLASS + ["Bd7"]),
     ], chess.BLACK, strip_family=True)
     names = [g["name"] for g in out]
-    assert "Advance Variation" in names                            # »Caro-Kann Defense:« weg
-    assert not any(n.startswith("Caro-Kann Defense") for n in names)
+    assert "B12 · Advance Variation" in names                      # Code bleibt, »Caro-Kann Defense:« weg
+    assert not any("Caro-Kann Defense" in n for n in names)
     # beide Classical-Kapitel laufen zu EINER Gruppe zusammen
-    assert names.count("Classical Variation") == 1
-    classical = next(g for g in out if g["name"] == "Classical Variation")
-    assert classical["lines"] == 2
+    classical = [g for g in out if g["name"].endswith("Classical Variation")]
+    assert len(classical) == 1 and classical[0]["lines"] == 2
+
+
+def test_group_names_carry_eco_code_like_the_rest_of_the_app():
+    out = variation_outline([_black("Kapitel A", ADV), _black("Kapitel B", EXCH)], chess.BLACK)
+    names = [g["name"] for g in out]
+    assert "B12 · Caro-Kann Defense: Advance Variation" in names
+    assert any(n.startswith("B13 · Caro-Kann Defense: Exchange Variation") for n in names)
 
 
 def test_survives_adversarial_trees_without_crashing():

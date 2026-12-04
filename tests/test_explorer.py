@@ -23,7 +23,7 @@ def test_parse_totals_and_opening():
     r = parse_explorer_response(SAMPLE)
     assert r.white == 1000 and r.draws == 200 and r.black == 800
     assert r.total == 2000
-    assert r.opening_name == "King's Pawn Game"
+    assert r.opening_name == "B00 · King's Pawn Game"       # ECO-Code wie überall in der App
 
 
 def test_parse_moves():

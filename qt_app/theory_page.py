@@ -232,6 +232,16 @@ class ReferenceWorker(QtCore.QObject):
 
 
 class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
+    def _ch(self, chapter: str) -> str:
+        """Kapitel für die Anzeige: ECO-Code + Eröffnungsname wie überall in der App
+        (gleiche Titel mit Zugfolge unterschieden). Exporte behalten den Kapitelnamen."""
+        if not chapter:
+            return chapter
+        try:
+            return self.win._tname_unique(chapter)
+        except Exception:  # noqa: BLE001 — Anzeige darf nie scheitern
+            return chapter
+
     def __init__(self, win) -> None:
         super().__init__()
         self.win = win                     # MainWindow (Bäume, Einstellungen, Protokoll)
@@ -523,7 +533,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             for tr in trees:
                 if f and self.source_of(tr) != f:
                     continue
-                it = QtWidgets.QListWidgetItem(tr.name or t("(ohne Namen)", "(unnamed)"))
+                it = QtWidgets.QListWidgetItem(self._ch(tr.name) or t("(ohne Namen)", "(unnamed)"))
+                it.setToolTip(tr.name or "")
                 it.setData(QtCore.Qt.UserRole, tr.id)
                 it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
                 it.setCheckState(QtCore.Qt.Unchecked)
@@ -1041,7 +1052,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             for c in tx.chapter_summary(self.report):
                 crit = " | ".join(f"{x['path']} ({_ev_short(x['eval'])})" for x in c["critical_endpoints"]) or "—"
                 vals = [c["positions_unique"], c["occurrences"]]
-                cells = [(c["chapter"], c["chapter"])] + [(str(v), v) for v in vals] + [
+                cells = [(self._ch(c["chapter"]), c["chapter"])] + [(str(v), v) for v in vals] + [
                     (f"{c['completeness_pct']:.0f} %", c["completeness_pct"])] + [
                     (str(c[k]), c[k]) for k in ("own_moves_investigate", "relative_high", "relative_urgent",
                                                 "absolute_problems", "absolute_high", "absolute_urgent",
@@ -1068,7 +1079,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 loss = r.loss_cp
                 rows.append(([
                     (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
-                    (r.chapter, r.chapter),
+                    (self._ch(r.chapter), r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (r.move_san, r.move_san), (r.best_san or "—", r.best_san or ""),
                     (eval_text(r.move_eval), _ev_key(r.move_eval)),
@@ -1093,7 +1104,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 best = r.strongest[0] if r.strongest else None
                 rows.append(([
                     (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
-                    (r.chapter, r.chapter),
+                    (self._ch(r.chapter), r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (existing, existing), (missing, missing), (best.san if best else "—", best.san if best else ""),
                     (eval_text(best.eval) if best else "—", _ev_key(best.eval) if best else 0),
@@ -1107,7 +1118,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         for r in self.report.endpoints:
             cont = " ".join(r.pv_san) if r.pv_san else ({"checkmate": t("Matt", "mate"),
                                                           "stalemate": t("Patt", "stalemate")}.get(r.terminal, "—"))
-            rows.append(([(prio_text(r.abs_priority), R[r.abs_priority]), (r.chapter, r.chapter),
+            rows.append(([(prio_text(r.abs_priority), R[r.abs_priority]), (self._ch(r.chapter), r.chapter),
                           (r.path, r.path), (str(r.move_number), r.move_number),
                           (eval_text(r.eval), _ev_key(r.eval)),
                           (cont, cont), (str(r.reached_depth or "—"), r.reached_depth or 0)],
@@ -1215,9 +1226,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             if need not in (-1, 99) and rank < need:
                 continue
             tcells = [fn(cells, obj, rel, ab) for _h, fn in cols]
-            if needle and not any(needle in c[0].lower() for c in list(cells) + tcells):
+            if needle and not any(needle in c[0].lower() or (isinstance(c[1], str) and needle in c[1].lower())
+                                  for c in list(cells) + tcells):      # auch der Kapitelname der PGN-Datei
                 continue
-            chapter = cells[i_chap][0] if (i_chap is not None and obj is not None) else None
+            chapter = cells[i_chap][1] if (i_chap is not None and obj is not None) else None   # Kapitelname (Schlüssel)
             info = {"chapter": chapter,
                     "path": ttab.book_path(cells[i_path][1] or "") if i_path is not None else None,
                     "extras": [(heads[i], cells[i][0]) for i in range(len(heads)) if i not in used]}
@@ -1251,7 +1263,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         for ch, items in groups:
             if ch is not None:
                 n = len(items)
-                head = _SortItem(f"{ch or t('(ohne Kapitel)', '(no chapter)')}  ·  "
+                head = _SortItem(f"{self._ch(ch) or t('(ohne Kapitel)', '(no chapter)')}  ·  "
                                  + t(f"{n} Stellung" + ("en" if n != 1 else ""),
                                      f"{n} position" + ("s" if n != 1 else "")))
                 head.setFlags(QtCore.Qt.ItemIsEnabled)
@@ -1354,7 +1366,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         info = getattr(self, "_info_by_obj", {}).get(id(obj)) or {}
         lines = []
         if info.get("chapter"):
-            lines.append(t("Kapitel: ", "Chapter: ") + info["chapter"])
+            lines.append(t("Eröffnung: ", "Opening: ") + self._ch(info["chapter"]))
+            if self._ch(info["chapter"]) != info["chapter"]:
+                lines.append(t("Kapitel in der PGN-Datei: ", "Chapter in the PGN file: ") + info["chapter"])
         if info.get("path") is not None:
             lines.append(t("Zugfolge: ", "Moves: ") + (info["path"] or t("(Start)", "(start)")))
         lines += [f"{h}: {v}" for h, v in info.get("extras", [])]

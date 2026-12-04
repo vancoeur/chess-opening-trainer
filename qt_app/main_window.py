@@ -946,9 +946,51 @@ class MainWindow(QtWidgets.QMainWindow):
     def _tcolor(self, color) -> str:
         return t("Weiß", "White") if color == chess.WHITE else t("Schwarz", "Black")
 
+    def _chapter_info(self) -> dict:
+        """Kapitelname → (ECO-Titel oder None, Hauptlinie UCI, Start-FEN) für alle Bäume.
+        Zwischengespeichert; neu berechnet, sobald sich Bäume (Name/Größe) ändern."""
+        trees = self.tree_store.all() if hasattr(self, "tree_store") else []
+        sig = tuple((tr.id, tr.name, len(tr.nodes)) for tr in trees)
+        if getattr(self, "_chapter_info_sig", None) != sig:
+            from opening_trainer.opening_id import eco_title
+            from opening_trainer.tree_session import tree_mainline_uci
+            info = {}
+            for tr in trees:
+                moves = tree_mainline_uci(tr)
+                title = None if tr.start_fen else eco_title(moves)
+                info.setdefault(tr.name, (title, moves, tr.start_fen))
+            from collections import Counter
+            self._chapter_title_counts = Counter(v[0] for v in info.values() if v[0])
+            self._chapter_info_cache, self._chapter_info_sig = info, sig
+        return self._chapter_info_cache
+
     def _tname(self, name: str) -> str:
-        """Eröffnungsname für die Anzeige — im Englisch-Modus übersetzt."""
+        """Eröffnungsname für die Anzeige: ECO-Code + Eröffnungsname aus den Zügen des
+        Kapitels (»B12 · Caro-Kann Defense: Advance Variation«), überall gleich wie in
+        »Alle Eröffnungen«. Unbekannte Namen/ohne Treffer: der Kapitelname (im
+        Englisch-Modus übersetzt). Lernstand/Notizen hängen weiter am Kapitelnamen."""
+        title = self._chapter_info().get(name, (None,))[0] if name else None
+        if title:
+            return title
         return to_english(name) if i18n.language() == "en" else name
+
+    def _chapter_moves_text(self, name: str, max_plies: int = 16) -> str:
+        """Hauptlinie eines Kapitels als Buch-Zugfolge (»1.e4 c6 2.d4 d5 …«) — unterscheidet
+        Kapitel mit gleichem ECO-Titel. Leer, wenn unbekannt."""
+        from opening_trainer.catalog import mainline_text
+        _title, moves, fen = self._chapter_info().get(name, (None, [], None))
+        return mainline_text(moves, max_plies=max_plies, start_fen=fen) if moves else ""
+
+    def _tname_unique(self, name: str) -> str:
+        """Wie ``_tname``; tragen mehrere Kapitel denselben ECO-Titel (Auswahllisten,
+        Zeilen ohne Unterzeile), wird die Zugfolge angehängt, damit man sie unterscheiden kann."""
+        title = self._tname(name)
+        self._chapter_info()
+        if self._chapter_title_counts.get(title, 0) > 1:
+            moves = self._chapter_moves_text(name, max_plies=10)
+            if moves:
+                return f"{title} — {moves}"
+        return title
 
     def _display_name(self, line) -> str:
         return self._tname(line.name)
@@ -1104,7 +1146,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_tree_combo.blockSignals(True)
         self.editor_tree_combo.clear()
         for tree in self.tree_store.all():
-            self.editor_tree_combo.addItem(self._tname(tree.name) or t("(ohne Namen)", "(unnamed)"), tree.id)
+            self.editor_tree_combo.addItem(self._tname_unique(tree.name) or t("(ohne Namen)", "(unnamed)"), tree.id)
         if self.editor_tree is not None:
             idx = self.editor_tree_combo.findData(self.editor_tree.id)
             if idx >= 0:
@@ -1468,7 +1510,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_learned_btn.setVisible(False)
         self._drill_tree = tree
         self._drill_refresh_combo()
-        self.tree_drill_name.setText(self._tname(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree.name))
         self.stack.setCurrentIndex(10)
         if tree.side not in ("white", "black"):
             self._tree_trainer = None
@@ -1498,7 +1540,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_combo.blockSignals(True)
         self.tree_drill_combo.clear()
         for tr in self.tree_store.all():
-            self.tree_drill_combo.addItem(self._tname(tr.name) or t("(ohne Namen)", "(unnamed)"), tr.id)
+            self.tree_drill_combo.addItem(self._tname_unique(tr.name) or t("(ohne Namen)", "(unnamed)"), tr.id)
         if self._drill_tree is not None:
             idx = self.tree_drill_combo.findData(self._drill_tree.id)
             if idx >= 0:
@@ -1554,13 +1596,21 @@ class MainWindow(QtWidgets.QMainWindow):
         lay.setContentsMargins(10, 5, 10, 5)
         name = self._plain_label(self._tname(r["name"]) or t("(ohne Namen)", "(unnamed)"))
         name.setObjectName("duename")
+        title_box = QtWidgets.QVBoxLayout()
+        title_box.setSpacing(0)
+        title_box.addWidget(name)
+        moves = self._chapter_moves_text(r["name"], max_plies=12)
+        if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
+            mv = self._plain_label(moves)
+            mv.setObjectName("rowsub")
+            title_box.addWidget(mv)
         counts = QtWidgets.QLabel(t(f"{r['due']} fällig · {r['new']} neu",
                                     f"{r['due']} due · {r['new']} new"))
         counts.setObjectName("rowsub")
         btn = QtWidgets.QPushButton(t("▶ üben", "▶ train"))
         btn.setEnabled((r["due"] + r["new"]) > 0)
         btn.clicked.connect(lambda _=False, tr=r["tree"]: self._start_due_session(only_tree=tr))
-        lay.addWidget(name, 0)
+        lay.addLayout(title_box, 0)
         lay.addStretch(1)
         lay.addWidget(counts, 0)
         lay.addWidget(btn, 0)
@@ -2451,7 +2501,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_learn_active = False
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
-        self.tree_drill_name.setText(self._tname(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree.name))
         last = None
         if self._tree_trainer.last_move_uci:
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
@@ -2652,7 +2702,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
         done = self._due_total - len(self._due_queue)
-        self.tree_drill_name.setText(self._tname(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree.name))
         last = None
         if self._tree_trainer.last_move_uci:
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
@@ -4250,9 +4300,14 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QVBoxLayout(widget)
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
-        name = self._plain_label(self._display_name(line))
+        name = self._plain_label(self._tname(line.name))
         name.setObjectName("rowname")
         box.addWidget(name)
+        moves = self._chapter_moves_text(line.name)
+        if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
+            mv = self._plain_label(moves)
+            mv.setObjectName("rowsub")
+            box.addWidget(mv)
         for it in issues:
             mark, best, ev = self._issue_parts(it)
             text = t(
@@ -4750,6 +4805,11 @@ class MainWindow(QtWidgets.QMainWindow):
         sub = QtWidgets.QLabel(sub_text)
         sub.setObjectName("rowsub")
         box.addWidget(name)
+        moves = self._chapter_moves_text(tree.name)
+        if moves:                                   # unterscheidet Kapitel mit gleichem ECO-Titel
+            mv = self._plain_label(moves)
+            mv.setObjectName("rowsub")
+            box.addWidget(mv)
         box.addWidget(sub)
         item.setSizeHint(widget.sizeHint())
         self.progress_list.addItem(item)
@@ -5638,6 +5698,11 @@ class MainWindow(QtWidgets.QMainWindow):
         ))
         sub.setObjectName("rowsub")
         box.addWidget(name)
+        moves = self._chapter_moves_text(problem["name"])
+        if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
+            mv = self._plain_label(moves)
+            mv.setObjectName("rowsub")
+            box.addWidget(mv)
         box.addWidget(sub)
         return widget
 
@@ -5781,7 +5846,9 @@ class MainWindow(QtWidgets.QMainWindow):
         name.setObjectName("rowname")
         box.addWidget(name)
         if tree.side in ("white", "black"):
-            sub = QtWidgets.QLabel(t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black"))
+            side = t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black")
+            moves = self._chapter_moves_text(tree.name)
+            sub = self._plain_label(f"{side}  ·  {moves}" if moves else side)
             sub.setObjectName("rowsub")
             box.addWidget(sub)
         return widget
@@ -5796,7 +5863,7 @@ class MainWindow(QtWidgets.QMainWindow):
             trees = [tr for tr in trees if tr.side not in ("white", "black")]
         if self.search_query:
             trees = [tr for tr in trees
-                     if all(tok in self._tname(tr.name).casefold() for tok in self.search_query.split())]
+                     if all(tok in (self._tname(tr.name) + " " + tr.name).casefold() for tok in self.search_query.split())]
         return sorted(trees, key=lambda tr: self._tname(tr.name).casefold())
 
     # Reihenfolge der Spalten nach erstem Zug — sprachunabhängig per Zug-UCI

@@ -335,3 +335,35 @@ def eco_title(moves_uci) -> str | None:
 
 
 _SETUP_FAMILIES = ("London-System", "Torre-Angriff")
+
+
+_NAME_CODE: dict | None = None
+
+
+def eco_code_for_name(name: str) -> str | None:
+    """ECO-Code eines exakten ECO-Namens (»Sicilian Defense: Najdorf Variation« → »B90«).
+    Bei mehreren Codes desselben Namens der kleinste. ``None``, wenn unbekannt."""
+    global _NAME_CODE
+    if _NAME_CODE is None:
+        _NAME_CODE = {}
+        for eco, nm in _eco_table().values():
+            if nm and (nm not in _NAME_CODE or eco < _NAME_CODE[nm]):
+                _NAME_CODE[nm] = eco
+    return _NAME_CODE.get(name)
+
+
+def eco_group_title(moves_uci, strip_family: bool = False) -> str | None:
+    """Gruppen-Überschrift für die Baum-Übersicht, passend zu ``eco_title``: Code + Name,
+    aber auf die Hauptvariante gekürzt (bis zum ersten Komma), damit Untervarianten
+    zusammenlaufen: »B12 · Caro-Kann Defense: Advance Variation«. Der Code gehört zur
+    gekürzten Variante (sonst der des Kapitels). ``strip_family`` lässt »Caro-Kann
+    Defense:« weg. ``None``, wenn ``eco_title`` keinen ECO-Namen liefert (nur Familie)."""
+    title = eco_title(moves_uci)
+    if not title or " · " not in title:
+        return None
+    code, name = title.split(" · ", 1)
+    short = name.split(",", 1)[0].strip()
+    code = eco_code_for_name(short) or code
+    if strip_family and ":" in short:
+        short = short.split(":", 1)[1].strip()
+    return f"{code} · {short}"

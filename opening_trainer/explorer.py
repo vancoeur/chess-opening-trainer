@@ -64,6 +64,9 @@ def parse_explorer_response(data: dict) -> ExplorerResult:
         )
     opening = data.get("opening")
     opening_name = opening.get("name") if isinstance(opening, dict) else None
+    eco = opening.get("eco") if isinstance(opening, dict) else None
+    if opening_name and isinstance(eco, str) and eco:
+        opening_name = f"{eco} · {opening_name}"         # wie überall in der App: Code + Name
     return ExplorerResult(
         white=_as_int(data.get("white", 0)),
         draws=_as_int(data.get("draws", 0)),

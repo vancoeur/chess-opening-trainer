@@ -95,7 +95,9 @@ def test_chapter_summary_view(tmp_path, monkeypatch):
     win, page, _e, _i = _ran(tmp_path, monkeypatch)
     page.view.setCurrentIndex(page.view.findData(tp.VIEW_SUM))
     names = {page.table.item(r, 0).text() for r in range(page.table.rowCount())}
-    assert names == {"Italienisch", "Alapin"}                 # keine Zwischenzeilen: jede Zeile IST ein Kapitel
+    # keine Zwischenzeilen: jede Zeile IST ein Kapitel — angezeigt mit ECO-Code + Name wie überall
+    assert names == {"C53 · Italian Game: Classical Variation",
+                     "B22 · Sicilian Defense: Alapin Variation, Barmen Defense"}
     page.table.selectRow(0)                                   # keine Einzelstellung -> kein Absturz
     assert page.shown_obj is None and not page.ref_btn.isEnabled()
     assert tp.t("Fundstellen", "Occurrences") in page.detail.text()   # ausgelagerte Spalten rechts
@@ -196,12 +198,13 @@ def test_table_fits_without_sideways_scrolling_and_groups_by_chapter(tmp_path, m
         assert used <= tb.viewport().width(), page.view.itemText(i)
     page.view.setCurrentIndex(page.view.findData(tp.VIEW_OWN))
     heads = [r for r in range(page.table.rowCount()) if page.table.item(r, 0).data(tp._HEADER_ROLE)]
-    assert heads and page.table.item(heads[0], 0).text().startswith(page.result_rows()[0][1].chapter)
+    assert heads and page.table.item(heads[0], 0).text().startswith(page._ch(page.result_rows()[0][1].chapter))   # Überschrift mit ECO-Titel
     assert not page.table.item(heads[0], 0).flags() & QtCore.Qt.ItemIsSelectable
     r, o = page.result_rows()[0]
     page.table.selectRow(r)
     det = page.detail.text()
-    assert det.startswith(tp.t("Kapitel: ", "Chapter: ") + o.chapter)
+    assert det.startswith(tp.t("Eröffnung: ", "Opening: ") + page._ch(o.chapter))
+    assert o.chapter in det                                   # Kapitelname der PGN-Datei steht dabei
     assert tp.t("Tiefe", "Depth") in det and det.rstrip().endswith(o.fen)
     # Zugfolge wie im Buch: keine »2…«-Nummern für Schwarz nach einem Weißzug
     texts = [page.table.item(r, 1).text() for r, _o in page.result_rows()]

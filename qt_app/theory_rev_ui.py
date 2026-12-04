@@ -190,7 +190,7 @@ class RevisionPanelMixin:
                 else t("Gegner", "opponent")
             basis = t("vollständig", "complete") if f.complete else t("UNVOLLSTÄNDIG", "INCOMPLETE")
             rows.append(([(_lbl(rv.PRIORITY_LABELS, f.priority), rank), ("".join(f.classes) or "—", "".join(f.classes)),
-                          (_lbl(rv.STATUSES, status), status), (o["chapter"], o["chapter"]),
+                          (_lbl(rv.STATUSES, status), status), (self._ch(o["chapter"]), o["chapter"]),
                           (o["path"] or t("(Start)", "(start)"), o["path"]), (side, side), (reason, reason),
                           (basis, basis)],
                          obj, _REV_TO_TH.get(f.priority, 0), _REV_TO_TH.get(f.priority, 0), obj.fen))
@@ -442,7 +442,7 @@ class RevisionPanelMixin:
 
     def _choose_occurrence(self, occs: list, obj=None):
         """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
-        items = [f"{o['chapter']} · {o['path'] or t('(Start)', '(start)')}" for o in occs]
+        items = [f"{self._ch(o['chapter'])} · {o['path'] or t('(Start)', '(start)')}" for o in occs]
         cur = next((k for k, o in enumerate(occs) if obj is not None and o["chapter"] == getattr(obj, "chapter", None)
                     and o["path"] == getattr(obj, "path", None)), 0)
         item, ok = QtWidgets.QInputDialog.getItem(

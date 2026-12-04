@@ -19,6 +19,14 @@ get the right name. Below the title: side and the main line (“1.e4 c6 2.d4 d5 
 tells apart entries with the same ECO name. Search also finds ECO codes and names; chapters
 with uninformative names are grouped by their moves instead of under “Other”.
 
+**Changed: ECO code and opening name everywhere.** The same title (“B12 · Caro-Kann Defense:
+Advance Variation”) now appears on every page: Repertoire tree (variation groups, also by
+position), Today due, Progress, Accuracy & mistakes, Repertoire check, editor and drill
+selection, Theory analysis (table, chapter list, details also name the PGN chapter) and the
+opening explorer (Lichess ECO code). Where several chapters share a title, the main line is
+shown beneath it (or appended in drop-down lists). Learning progress and notes still belong to
+the chapter; exports keep the PGN chapter names.
+
 **New: Theory analysis (own page in the sidebar).** Checks a whole repertoire
 position by position with Stockfish and against master games:
 

@@ -290,7 +290,7 @@ class DbPanelMixin:
             mover = t("eigener Zug", "own move") if side == self.report.color else t("Gegner", "opponent")
             prio = {3: "dringend", 2: "hoch", 1: "untersuchen", 0: "keine"}[rank]
             from qt_app.theory_page import prio_text
-            rows.append(([(prio_text(prio), rank), (status, status), (obj.chapter, obj.chapter),
+            rows.append(([(prio_text(prio), rank), (status, status), (self._ch(obj.chapter), obj.chapter),
                           (obj.path or t("(Start)", "(start)"), obj.path), (mover, mover), (rep_san, rep_san),
                           (_n(r.total) if r.status in (odb.ST_OK, odb.ST_EMPTY) else "—", r.total),
                           (f"{most.san} ({_pct(odb.frequency(most.total, r.total))})" if most else "—",

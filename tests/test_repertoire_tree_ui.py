@@ -128,8 +128,10 @@ def test_branch_marker_within_a_named_variation(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     # EINE benannte Variante, die sich intern verzweigt (…Bf5 / …Nf6).
     base = ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4"]
-    win.tree_store.add(_black("Klassisch", base + ["c8f5"]))
-    win.tree_store.add(_black("Klassisch", base + ["g8f6"]))
+    # Abzweig erst NACH dem benannten ECO-Punkt (…Bf5 Ng3 Bg6 h4 → h6 / h5): gleicher Name.
+    deep = base + ["c8f5", "e4g3", "f5g6", "h2h4"]
+    win.tree_store.add(_black("Klassisch", deep + ["h7h6"]))
+    win.tree_store.add(_black("Klassisch", deep + ["h7h5"]))
     win._open_repertoire_tree()
     assert win.reptree_tree.group_count() == 1                  # ein Name
     assert "⎇" in win.reptree_tree.plain_text_all()             # interne Verzweigung markiert
