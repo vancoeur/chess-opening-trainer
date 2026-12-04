@@ -101,6 +101,17 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-04 abends:** main = GitHub = `b2fbfa3` + diese Notiz. `/Applications` = Bundle aus `b2fbfa3` (Selbsttest
+14/14, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-04_vor_b2fbfa3/`).
+Heute: Schwarz-Lücken (673) geschlossen + eingesetzt; ECO-Code + Name überall (`067f4a5` Bibliothek, `b62e340` alle Seiten,
+`MainWindow._tname/_tname_unique`, `opening_id.eco_group_title`); **Drehknopf + Bewertungsbalken an allen 7 Brettern**
+(`qt_app/board_panel.py`: `BoardPanel` + gemeinsamer `EvalService` — rechnet nur sichtbare Bretter/letzte Stellung, nutzt
+`analysis_cache.json`; reine Logik `opening_trainer/eval_lookup.py`; Üben: Balken grau bis Antwort feststeht, Blitz aus;
+Ansicht → »Bewertungsbalken zeigen«; Editor-/Explorer-Brett Feldgröße 62 wegen MacBook-Breite).
+Offen/Kandidaten: Editor-Auswahlliste kürzt sehr lange Namen mit »…«; 66 schwache Schwarz-Stellungen (Bewertung < −1)
+durchsehen; Grünfeld in der Bibliothek doppelt gruppiert; Handbuch/README-Bilder zeigen noch keine Balken (beim nächsten
+Release mitziehen).
+
 **Stand 2026-12-03 abends (Repertoire-Arbeit, kein Programmcode geändert):** main = GitHub = `8efa4f4` + diese Notiz
 (CHANGELOG hat oben `## [Unreleased]` mit allem seit 1.6.3 — beim nächsten Release in die neue Versionsnummer umbenennen,
 sonst bricht `release.sh` Tor 2 ab). `/Applications` unverändert (Bundle aus `2511ac3`).
