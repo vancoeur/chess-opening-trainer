@@ -257,3 +257,81 @@ def identify_opening_name(moves_uci, maxply: int = ECO_NAME_MAXPLY) -> str | Non
         if fallback is None:            # nackte Familie -> nur als Rückfall merken
             fallback = name
     return fallback
+
+
+_ECO_EPD: dict | None = None
+
+
+def _eco_epd_table() -> dict:
+    """ECO-Datenbank nach STELLUNG (EPD) statt nach Zugfolge — so findet auch eine
+    Zugumstellung (1.e4 c6 2.Nf3 d5 3.Nc3 = Zweispringer-Angriff) ihren Namen.
+    Bei mehreren Einträgen für dieselbe Stellung gewinnt der mit Varianten-Namen."""
+    global _ECO_EPD
+    if _ECO_EPD is None:
+        import chess
+        _ECO_EPD = {}
+        for seq, (eco, name) in _eco_table().items():
+            if not name.strip():
+                continue
+            board = chess.Board()
+            try:
+                for u in seq:
+                    board.push_uci(u)
+            except ValueError:
+                continue
+            key = board.epd()
+            old = _ECO_EPD.get(key)
+            if old is None or (":" in name and ":" not in old[1]):
+                _ECO_EPD[key] = (eco.strip(), name.strip())
+    return _ECO_EPD
+
+
+def identify_opening_eco(moves_uci, maxply: int = ECO_NAME_MAXPLY) -> tuple[str, str] | None:
+    """``(ECO-Code, ECO-Name)`` der tiefsten benannten Stellung innerhalb der ersten
+    ``maxply`` Halbzüge — nach STELLUNG gesucht (Zugumstellungen zählen), Varianten-Name
+    (mit Doppelpunkt) bevorzugt, sonst die nackte Familie; ``None``, wenn nichts greift."""
+    if not moves_uci:
+        return None
+    import chess
+    table = _eco_epd_table()
+    board = chess.Board()
+    keys = []
+    try:
+        for u in list(moves_uci)[:maxply]:
+            board.push_uci(u)
+            keys.append(board.epd())
+    except ValueError:
+        pass
+    fallback = None
+    for key in reversed(keys):
+        entry = table.get(key)
+        if not entry:
+            continue
+        eco, name = entry[0], entry[1]
+        if ":" in name:
+            return eco, name
+        if fallback is None:
+            fallback = (eco, name)
+    return fallback
+
+
+def eco_title(moves_uci) -> str | None:
+    """Listen-Titel einer Eröffnung aus ihren Zügen: »B13 · Caro-Kann Defense: Exchange
+    Variation«. Ist die Linie ein London-/Torre-Aufbau, den ECO unter fremdem Namen führt
+    (z. B. »Old Benoni«), wird die deutsche Familie genommen (»London-System«), damit der
+    Titel nicht in die Irre führt. ``None``, wenn
+    weder ECO noch Familie greifen."""
+    hit = identify_opening_eco(moves_uci)
+    fam = identify_opening(moves_uci) if moves_uci else None
+    if hit:
+        eco, name = hit
+        # Nur die am Läufer erkannten Weiß-Aufbauten (London/Torre) schlagen den ECO-Namen:
+        # ECO führt sie oft unter fremden Namen. Sonst ist die STELLUNGS-Suche genauer als
+        # die zugfolge-basierte Familie (1.c4 Nf6 2.d4 g6 … ist Königsindisch, nicht Englisch).
+        kws = _FAMILY_ECO_KEYWORDS.get(fam or "") if fam in _SETUP_FAMILIES else None
+        if not kws or any(k in name.lower() for k in kws):
+            return f"{eco} · {name}"
+    return fam
+
+
+_SETUP_FAMILIES = ("London-System", "Torre-Angriff")

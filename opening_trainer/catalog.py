@@ -47,3 +47,28 @@ def build_catalog(trees) -> list:
             )
         )
     return entries
+
+
+def mainline_text(moves_uci, max_plies: int = 16, start_fen: str | None = None) -> str:
+    """Hauptlinie als Buch-Zugfolge »1.e4 d6 2.d4 Nf6 …« (englische Notation), auf
+    ``max_plies`` Halbzüge gekürzt (dann mit »…«). Unterscheidet Einträge, die denselben
+    ECO-Namen tragen. Leer, wenn keine Züge da sind oder ein Zug nicht passt."""
+    import chess
+    board = chess.Board(start_fen) if start_fen else chess.Board()
+    parts: list = []
+    moves = list(moves_uci or [])
+    try:
+        for i, u in enumerate(moves[:max_plies]):
+            mv = chess.Move.from_uci(u)
+            san = board.san(mv)
+            if board.turn == chess.WHITE:
+                parts.append(f"{board.fullmove_number}.{san}")
+            elif i == 0:
+                parts.append(f"{board.fullmove_number}…{san}")
+            else:
+                parts.append(san)
+            board.push(mv)
+    except (ValueError, AssertionError):
+        return " ".join(parts)
+    text = " ".join(parts)
+    return text + " …" if len(moves) > max_plies else text

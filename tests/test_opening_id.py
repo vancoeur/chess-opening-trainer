@@ -107,3 +107,36 @@ def test_grouping_name_unreliable_for_transposed_setup():
     # während der echte London-Aufbau gegen …d5 sehr wohl als London erkannt wird:
     name2, ok2 = opening_name_for_grouping(_u(["d4", "d5", "Nf3", "Nf6", "Bf4", "e6"]))
     assert ok2 is True and "London" in name2
+
+
+# --- Listen-Titel »ECO · Name« (Bibliothek »Alle Eröffnungen«) ---------------------
+from opening_trainer.opening_id import eco_title, identify_opening_eco
+
+
+def test_eco_title_has_code_and_variation_name():
+    assert eco_title(_u("e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 g6".split())) == \
+        "B13 · Caro-Kann Defense: Exchange Variation, Rubinstein Variation"
+    assert eco_title(_u("d4 Nf6 c4 e6 Nc3 Bb4 a3 Bxc3+ bxc3".split())) == \
+        "E24 · Nimzo-Indian Defense: Sämisch Variation"
+
+
+def test_eco_title_finds_transposed_move_order():
+    # 2.Nf3 d5 3.Nc3 statt 2.Nc3 d5 3.Nf3 — gleiche Stellung = Zweispringer-Angriff
+    title = eco_title(_u("e4 c6 Nf3 d5 Nc3".split()))
+    assert title == "B10 · Caro-Kann Defense: Two Knights Attack"
+
+
+def test_eco_title_falls_back_to_family_on_foreign_transposition():
+    # London-Aufbau, den ECO nach Zugfolge als fremdes System führen würde
+    assert eco_title(_u("d4 c5 Bf4 cxd4".split())) == "London-System"
+
+
+def test_eco_title_empty_and_bare_family():
+    assert eco_title([]) is None
+    assert identify_opening_eco([]) is None
+    assert eco_title(_u("e4 e5".split())) == "C20 · King's Pawn Game"
+
+
+def test_eco_title_trusts_position_over_move_order_family():
+    # 1.c4 Nf6 2.d4 g6 3.Nc3 Bg7 4.e4 d6 — Zugfolge sagt »Englisch«, Stellung ist Königsindisch
+    assert "King's Indian" in eco_title(_u("c4 Nf6 d4 g6 Nc3 Bg7 e4 d6".split()))

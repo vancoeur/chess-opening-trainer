@@ -12,6 +12,13 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: “All openings” list shows ECO code and opening name.** Each entry is now titled
+from its moves, e.g. “B13 · Caro-Kann Defense: Exchange Variation”, instead of the raw PGN
+chapter name (“Chapter #17: …”). The opening is found by position, so transposed move orders
+get the right name. Below the title: side and the main line (“1.e4 c6 2.d4 d5 …”), which
+tells apart entries with the same ECO name. Search also finds ECO codes and names; chapters
+with uninformative names are grouped by their moves instead of under “Other”.
+
 **New: Theory analysis (own page in the sidebar).** Checks a whole repertoire
 position by position with Stockfish and against master games:
 

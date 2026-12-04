@@ -953,6 +953,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def _display_name(self, line) -> str:
         return self._tname(line.name)
 
+    def _library_title(self, line) -> str:
+        """Titel in »Alle Eröffnungen«: ECO-Code + Eröffnungsname aus den Zügen
+        (»B13 · Caro-Kann Defense: Exchange Variation«) statt des rohen Kapitelnamens.
+        Nur wenn die Züge nichts hergeben, bleibt der Kapitelname."""
+        from opening_trainer.opening_id import eco_title
+        return eco_title(getattr(line, "moves_uci", None) or []) or self._display_name(line)
+
     @staticmethod
     def _plain_label(text: str = "") -> QtWidgets.QLabel:
         """QLabel, das seinen Inhalt IMMER wörtlich anzeigt (PlainText). Schützt
@@ -5735,7 +5742,8 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
         has_note = self.line_notes.has_note(line.source_name, line.name)
-        name = self._plain_label(f"📝  {self._display_name(line)}" if has_note else self._display_name(line))
+        title = self._library_title(line)
+        name = self._plain_label(f"📝  {title}" if has_note else title)
         name.setObjectName("rowname")
         if has_note:
             name.setToolTip(self.line_notes.note_of(line.source_name, line.name))
@@ -5748,7 +5756,14 @@ class MainWindow(QtWidgets.QMainWindow):
         side = self._side_of_line(line)
         if side:
             parts.append(t("Weiß", "White") if side == "white" else t("Schwarz", "Black"))
-        sub = QtWidgets.QLabel("  ·  ".join(parts))
+        # Zugfolge statt Kapitelname: unterscheidet Einträge mit gleichem ECO-Namen.
+        from opening_trainer.catalog import mainline_text
+        tree = getattr(line, "tree", None)
+        moves = mainline_text(getattr(line, "moves_uci", None) or [],
+                              start_fen=getattr(tree, "start_fen", None) if tree is not None else None)
+        if moves:
+            parts.append(moves)
+        sub = self._plain_label("  ·  ".join(parts))
         sub.setObjectName("rowsub")
         box.addWidget(name)
         if parts:
@@ -5827,6 +5842,10 @@ class MainWindow(QtWidgets.QMainWindow):
         for keyword, family in _FAMILY_KEYWORDS:
             if keyword in nm:
                 return t(family, _FAMILY_EN.get(family, family))
+        from opening_trainer.opening_id import identify_opening
+        family = identify_opening(getattr(line, "moves_uci", None) or [])   # Kapitelname nichtssagend → Züge
+        if family:
+            return t(family, _FAMILY_EN.get(family, family))
         return t("Sonstige", "Other")
 
     def _subgroup_label(self, line) -> str:
@@ -5847,7 +5866,8 @@ class MainWindow(QtWidgets.QMainWindow):
         side = self._side_of_line(line)
         side_rank = {"white": 0, "black": 1}.get(side, 2)
         move_rank = self._FIRST_ORDER_UCI.get(self._first_move_uci(line), 99)
-        return (side_rank, move_rank, self._first_move_uci(line), self._subgroup_label(line), line.name)
+        return (side_rank, move_rank, self._first_move_uci(line), self._subgroup_label(line),
+                self._library_title(line), list(getattr(line, "moves_uci", []) or []), line.name)
 
     def _add_library_header(self, text: str, level: int = 1) -> None:
         item = QtWidgets.QListWidgetItem()
@@ -6001,6 +6021,7 @@ class MainWindow(QtWidgets.QMainWindow):
         parts = [
             line.name or "",
             self._display_name(line),   # auch der übersetzte Name (Englisch-Modus)
+            self._library_title(line),  # ECO-Code + Eröffnungsname (»B13«, »Panov«)
             self._subgroup_label(line),
             self._group_label(line),
         ]
