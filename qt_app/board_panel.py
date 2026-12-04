@@ -15,7 +15,9 @@
 """
 from __future__ import annotations
 
+import atexit
 import json
+import weakref
 from pathlib import Path
 
 import chess
@@ -88,6 +90,20 @@ class _EvalWorker(QtCore.QObject):
             self._engine = None
 
 
+_LIVE_SERVICES: "weakref.WeakSet" = weakref.WeakSet()
+
+
+@atexit.register
+def _shutdown_all_services() -> None:
+    """Programmende ohne geordnetes Schließen (z. B. Testlauf): laufende Rechen-
+    Threads beenden — ein noch laufender QThread bricht sonst das Programm ab."""
+    for svc in list(_LIVE_SERVICES):
+        try:
+            svc.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class EvalService(QtCore.QObject):
     """Gemeinsamer Bewertungsdienst aller Bretter (lebt im Haupt-Thread)."""
 
@@ -108,6 +124,7 @@ class EvalService(QtCore.QObject):
         self._busy = False
         self._wanted: tuple[str, str] | None = None
         self.engine_requests = 0          # für Tests/Diagnose: wie oft wirklich gerechnet wurde
+        _LIVE_SERVICES.add(self)
 
     # --- Bretter ------------------------------------------------------------
     def register(self, panel) -> None:
