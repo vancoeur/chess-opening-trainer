@@ -12,6 +12,17 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Added: flip button and evaluation bar on every board.** All seven boards (editor, practice,
+repertoire tree, play vs Stockfish, explorer, game viewer, theory analysis) have a round
+⇅ button under the board to turn it by hand, and a Stockfish evaluation bar on the left that
+turns with the board. A manual flip lasts until the next line or practice position. During
+practice the bar stays grey while your answer is still open (it would give the answer away)
+and shows the evaluation once the answer is settled; in Blitz it is off. One shared
+background Stockfish computes only for visible boards and only the latest position; positions
+already analysed by the Theory analysis use that deeper value at once. Switch all bars on/off
+via View → Show evaluation bar. Numbers always fit inside the bar (also when one side is far
+ahead). The explorer board is slightly smaller so the window still fits a MacBook screen.
+
 **Changed: “All openings” list shows ECO code and opening name.** Each entry is now titled
 from its moves, e.g. “B13 · Caro-Kann Defense: Exchange Variation”, instead of the raw PGN
 chapter name (“Chapter #17: …”). The opening is found by position, so transposed move orders

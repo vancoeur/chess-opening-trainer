@@ -35,6 +35,7 @@ from qt_app.board_view import (
     set_ui_palette,
 )
 from qt_app import i18n
+from qt_app.board_panel import BoardPanel, EvalService
 from qt_app import ui_style
 from qt_app.i18n import t
 from opening_trainer.mastery import mastery_bucket, summarize_mastery
@@ -113,6 +114,9 @@ QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; bo
 QPushButton#more:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#more:pressed {{ background: {t['press']}; }}
 QPushButton#more:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
+QPushButton#boardflip {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 0px; color: {t['text']}; font-size: 14px; font-weight: 700; }}
+QPushButton#boardflip:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
+QPushButton#boardflip:pressed {{ background: {t['press']}; }}
 QPushButton#link {{ background: transparent; border: none; padding: 2px 0; color: {t['accent']}; font-size: 12px; text-align: left; }}
 QPushButton#link:hover {{ color: {t['accent_h']}; text-decoration: underline; }}
 QPushButton#seg {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 14px; color: {t['text']}; }}
@@ -611,6 +615,10 @@ class MainWindow(QtWidgets.QMainWindow):
         _pal = UI_THEMES[self._ui_theme]
         set_ui_palette(_pal["muted"], _pal["border"], _pal["neutral"])
         self._show_eval_bar = self._eval_settings.value("show_eval_bar", True, type=bool)
+        # Ein gemeinsamer Bewertungsdienst für die Balken an ALLEN Brettern
+        # (rechnet nur für sichtbare Bretter; nutzt den Speicher der Theorieanalyse).
+        self.eval_service = EvalService(self, cache_path=self.analysis_cache_path,
+                                        enabled=self._show_eval_bar)
         from qt_app.engine import find_stockfish
         self._stockfish_available = find_stockfish() is not None
 
@@ -742,6 +750,12 @@ class MainWindow(QtWidgets.QMainWindow):
             act.triggered.connect(lambda _=False, c=code: self._set_language(c))
             group.addAction(act)
             self._lang_actions[code] = act
+
+        view_menu.addSeparator()
+        self.eval_bar_act = view_menu.addAction(t("Bewertungsbalken zeigen", "Show evaluation bar"))
+        self.eval_bar_act.setCheckable(True)
+        self.eval_bar_act.setChecked(self._show_eval_bar)
+        self.eval_bar_act.toggled.connect(self._set_show_eval_bar)
 
         help_menu = self.menuBar().addMenu(t("Hilfe", "Help"))
         start_act = help_menu.addAction(t("Erste Schritte", "Getting started"))
@@ -929,19 +943,6 @@ class MainWindow(QtWidgets.QMainWindow):
         for bv in self.findChildren(BoardView):   # ALLE Bretter (früher fehlten 3 + Tippfehler)
             bv.update()
 
-    @staticmethod
-    def _add_board_with_eval(layout, board, eval_bar) -> None:
-        """Setzt die Bewertungs-Leiste links und das Brett rechts ins Layout —
-        die Leiste exakt auf Höhe des 8×8-Felds (bündig an den Brett-Ecken,
-        nicht im Koordinatenrand darüber/darunter). Dafür wird sie um den
-        oberen Rand des Bretts nach unten versetzt."""
-        col = QtWidgets.QVBoxLayout()
-        col.setContentsMargins(0, board.board_offset(), 0, 0)
-        col.setSpacing(0)
-        col.addWidget(eval_bar)
-        col.addStretch(1)
-        layout.addLayout(col)
-        layout.addWidget(board, 0, QtCore.Qt.AlignTop)
 
     def _tcolor(self, color) -> str:
         return t("Weiß", "White") if color == chess.WHITE else t("Schwarz", "Black")
@@ -1039,10 +1040,11 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.setContentsMargins(26, 26, 26, 26)
         layout.setSpacing(24)
 
-        self.editor_board = BoardView(square_size=66)
+        self.editor_board = BoardView(square_size=62)   # 62: Platz für Balken + Drehknopf
         self.editor_board.edit_mode = True
         self.editor_board.moveRequested.connect(self._editor_on_move)
-        layout.addWidget(self.editor_board, 0, QtCore.Qt.AlignTop)
+        self.editor_panel = BoardPanel(self.editor_board, self.eval_service)
+        layout.addWidget(self.editor_panel, 0, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(10)
@@ -1361,7 +1363,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.tree_drill_board = BoardView(square_size=70)
         self.tree_drill_board.moveRequested.connect(self._tree_drill_on_move)
-        layout.addWidget(self.tree_drill_board, 0, QtCore.Qt.AlignTop)
+        self.drill_panel = BoardPanel(self.tree_drill_board, self.eval_service)
+        layout.addWidget(self.drill_panel, 0, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(12)
@@ -1529,6 +1532,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tree_wrong_played_san = None
         self.tree_drill_board.train_color = side
         self.tree_drill_board.edit_mode = self._drill_manual   # manuell: beide Farben ziehbar
+        self.tree_drill_board.reset_user_flip()                # neue Linie: eigene Seite unten
         self._tree_drill_present()
 
     def _drill_toggle_manual(self, checked: bool) -> None:
@@ -1690,7 +1694,8 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.setSpacing(24)
 
         self.reptree_board = BoardView(square_size=58)
-        layout.addWidget(self.reptree_board, 0, QtCore.Qt.AlignTop)
+        self.reptree_panel = BoardPanel(self.reptree_board, self.eval_service)
+        layout.addWidget(self.reptree_panel, 0, QtCore.Qt.AlignTop)
 
         col = QtWidgets.QVBoxLayout()
         col.setSpacing(10)
@@ -2507,9 +2512,11 @@ class MainWindow(QtWidgets.QMainWindow):
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
             last = (m.from_square, m.to_square)
         self.tree_drill_board.set_flipped(color == chess.BLACK)
+        self.tree_drill_board.reset_user_flip()
         self.tree_drill_board.set_board(self._tree_trainer.board, last_move=last)
         self.tree_drill_status.setText(t("Du bist am Zug.", "Your move."))
         self._drill_update_context()
+        self._drill_sync_eval()
 
     def _blitz_advance(self) -> None:
         if self._due_queue:
@@ -2708,6 +2715,7 @@ class MainWindow(QtWidgets.QMainWindow):
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
             last = (m.from_square, m.to_square)
         self.tree_drill_board.set_flipped(color == chess.BLACK)
+        self.tree_drill_board.reset_user_flip()                # neue Übungsstellung
         self.tree_drill_board.set_board(self._tree_trainer.board, last_move=last)
         from opening_trainer.scheduler import is_new
         epd = self._tree_trainer.board.epd()
@@ -2734,6 +2742,17 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"Heute fällig — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
                 f"Due today — position {done + 1} of {self._due_total}. Your move."))
         self._drill_update_context()
+        self._drill_sync_eval()
+
+    def _drill_sync_eval(self) -> None:
+        """Bewertungsbalken beim Üben: grau, solange die Antwort offen ist (er würde
+        sie sonst verraten), im Blitz ganz aus; nach Fehler/Lösung/Linienende sichtbar."""
+        from opening_trainer.eval_lookup import bar_state
+        tr = self._tree_trainer
+        answer_open = bool(
+            tr is not None and not tr.is_finished() and tr.is_user_turn()
+            and not self._drill_learn_active and not self._tree_drill_wrong)
+        self.drill_panel.set_state(bar_state(True, blitz=self._blitz, answer_open=answer_open))
 
     def _drill_update_context(self) -> None:
         """Vereinte Ansicht: zeigt die Linie bis hierher (»wo bin ich?«) und die
@@ -2788,6 +2807,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.tree_drill_status.setText(t("Du bist am Zug.", "Your move."))
         self._drill_update_context()
+        self._drill_sync_eval()
 
     def _drill_toggle_learn(self, checked: bool) -> None:
         self._drill_learn_new = checked
@@ -2855,6 +2875,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if not self._blitz and result.expected_san:
                 hint = "  " + t("Richtig wäre:", "Correct would be:") + " " + self._reptree_germ(result.expected_san)
             self.tree_drill_status.setText(t("Noch nicht.", "Not yet.") + hint)
+            self._drill_sync_eval()          # Antwort steht fest (falsch) -> Balken zeigen
             return
 
         if result.kind == "correct":
@@ -2927,6 +2948,7 @@ class MainWindow(QtWidgets.QMainWindow):
             move = chess.Move.from_uci(sol.uci)
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
             self.tree_drill_status.setText(t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san))
+            self._drill_sync_eval()
 
     def _show_getting_started(self) -> None:
         box = QtWidgets.QMessageBox(self)
@@ -3076,6 +3098,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 eval_engine.quit()
             except Exception:  # noqa: BLE001
                 pass
+        try:
+            self.eval_service.shutdown()     # Stockfish der Bewertungsbalken beenden
+        except Exception:  # noqa: BLE001
+            pass
         # Worker mit eigener Warteschleife erst über 'shutdown' aus dem Loop holen.
         for thread_attr, worker_attr in (
             ("_spar_thread", "_spar_worker"),
@@ -3841,6 +3867,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 btn.style().unpolish(btn)
                 btn.style().polish(btn)
 
+    def _set_show_eval_bar(self, on: bool) -> None:
+        """Ansicht → Bewertungsbalken: gilt für alle Bretter auf einmal."""
+        self._show_eval_bar = bool(on)
+        self._eval_settings.setValue("show_eval_bar", self._show_eval_bar)
+        self.eval_service.set_enabled(self._show_eval_bar)
+
     def _set_ui_theme(self, code: str) -> None:
         """Oberfläche hell/dunkel live umschalten (gemerkt wie die Brettfarbe)."""
         if code not in UI_THEMES:
@@ -4370,7 +4402,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spar_board = BoardView(square_size=74)
         self.spar_board.moveRequested.connect(self._sparring_user_move)
         self.spar_eval = EvalBar(height=self.spar_board.board_pixels())
-        self._add_board_with_eval(layout, self.spar_board, self.spar_eval)
+        # Eigener Balken mit eigener Rechnung (Patzer-Hinweis braucht die Werte ohnehin).
+        self.spar_panel = BoardPanel(self.spar_board, self.eval_service, eval_bar=self.spar_eval)
+        layout.addWidget(self.spar_panel, 0, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(12)
@@ -4553,7 +4587,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spar_board.set_board(
             self._spar_board, last_move=(move.from_square, move.to_square)
         )
-        self.spar_eval.set_eval(e2_cp, e2_mate)
+        self._spar_show_eval(e2_cp, e2_mate)
         self._spar_prev_eval = (e2_mate * 10000) if e2_mate else e2_cp
         if self._spar_board.is_game_over():
             self._spar_update_status()
@@ -4568,8 +4602,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_spar_evaluated(self, fen: str, cp: int, mate: int) -> None:
         if self._spar_board is not None and self._spar_board.fen() == fen:
-            self.spar_eval.set_eval(cp, mate)
+            self._spar_show_eval(cp, mate)
             self._spar_prev_eval = (mate * 10000) if mate else cp
+
+    def _spar_show_eval(self, cp: int, mate: int) -> None:
+        """Anzeige wie an allen anderen Brettern: hat die Theorieanalyse die Stellung
+        gründlich gerechnet, zeigt der Balken DIESEN Wert (sonst stünde dieselbe
+        Stellung hier anders da). Der Patzer-Hinweis rechnet weiter mit dem eigenen."""
+        hit = self.eval_service.lookup(self._spar_board) if self._spar_board is not None else None
+        self.spar_eval.set_eval(*(hit or (cp, mate)))
 
     def _spar_undo(self) -> None:
         if self._spar_board is None or self._spar_thinking:
@@ -4829,8 +4870,9 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.setContentsMargins(26, 26, 26, 26)
         layout.setSpacing(28)
 
-        self.explorer_board = BoardView(square_size=66)
-        layout.addWidget(self.explorer_board, 0, QtCore.Qt.AlignTop)
+        self.explorer_board = BoardView(square_size=62)   # 62: Platz für Balken, Fenster passt aufs MacBook
+        self.explorer_panel = BoardPanel(self.explorer_board, self.eval_service)
+        layout.addWidget(self.explorer_panel, 0, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(10)
@@ -5417,7 +5459,8 @@ class MainWindow(QtWidgets.QMainWindow):
         layout.setSpacing(28)
 
         self.viewer_board = BoardView(square_size=70)
-        layout.addWidget(self.viewer_board, 0, QtCore.Qt.AlignTop)
+        self.viewer_panel = BoardPanel(self.viewer_board, self.eval_service)
+        layout.addWidget(self.viewer_panel, 0, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(10)

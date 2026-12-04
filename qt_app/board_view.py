@@ -63,10 +63,14 @@ class BoardView(QtWidgets.QWidget):
     BoardGeometry und die vorhandenen Figurengrafiken."""
 
     moveRequested = QtCore.Signal(int, int)  # from_square, to_square
+    positionChanged = QtCore.Signal()        # neue Stellung gesetzt (für den Bewertungsbalken)
+    flippedChanged = QtCore.Signal(bool)     # tatsächliche Ausrichtung (True = Schwarz unten)
 
     def __init__(self, square_size: int = 74, margin: int = 22) -> None:
         super().__init__()
         self._geo = BoardGeometry(square_size=square_size, margin=margin)
+        self._auto_flipped = False   # Ausrichtung, die die Seite vorgibt (Repertoire-Seite)
+        self._user_flip = False      # von Hand gedreht (Drehknopf) — kehrt die Vorgabe um
         self.board = chess.Board()
         self.train_color = chess.WHITE
         self.edit_mode = False        # True: beide Farben ziehbar (Repertoire-Editor)
@@ -138,6 +142,7 @@ class BoardView(QtWidgets.QWidget):
         self._legal_targets = set()
         self._press_square = None
         self.update()
+        self.positionChanged.emit()
 
     def _cancel_anim(self) -> None:
         if self._anim is not None:
@@ -190,8 +195,39 @@ class BoardView(QtWidgets.QWidget):
         anim.start()
 
     def set_flipped(self, flipped: bool) -> None:
-        self._geo = BoardGeometry(square_size=self._geo.square_size, margin=self._geo.margin, flipped=flipped)
+        """Ausrichtung nach der Repertoire-Seite. Eine Handdrehung bleibt erhalten,
+        solange sich diese Vorgabe nicht ändert (Seiten richten das Brett bei jedem
+        Zug neu aus — die Handdrehung soll dabei nicht zurückspringen)."""
+        flipped = bool(flipped)
+        if flipped != self._auto_flipped:
+            self._user_flip = False
+        self._auto_flipped = flipped
+        self._apply_flip()
+
+    def toggle_flip(self) -> None:
+        """Drehknopf: Brett von Hand umdrehen (und wieder zurück)."""
+        self._user_flip = not self._user_flip
+        self._apply_flip()
+
+    def reset_user_flip(self) -> None:
+        """Neue Linie/Übungsstellung: wieder »richtig herum« (eigene Seite unten)."""
+        if self._user_flip:
+            self._user_flip = False
+            self._apply_flip()
+
+    def is_flipped(self) -> bool:
+        return self._geo.flipped
+
+    def _apply_flip(self) -> None:
+        flipped = self._auto_flipped != self._user_flip
+        if flipped != self._geo.flipped:
+            self._geo = BoardGeometry(square_size=self._geo.square_size, margin=self._geo.margin,
+                                      flipped=flipped)
+            self._cancel_anim()
+            self._selected = None
+            self._legal_targets = set()
         self.update()
+        self.flippedChanged.emit(flipped)
 
     def flash_wrong(self, square: int) -> None:
         self.wrong_square = square
@@ -379,7 +415,7 @@ class EvalBar(QtWidgets.QWidget):
     _LIGHT = QtGui.QColor("#efeee4")
     _DARK = QtGui.QColor("#3a3f33")
 
-    def __init__(self, height: int, width: int = 24) -> None:
+    def __init__(self, height: int, width: int = 28) -> None:
         super().__init__()
         self.setFixedSize(width, height)
         self._cp = 0          # Centibauern aus Weiß-Sicht
@@ -427,13 +463,27 @@ class EvalBar(QtWidgets.QWidget):
         if self._mate != 0:
             txt = ("" if self._mate > 0 else "-") + "M" + str(abs(self._mate))
         else:
-            txt = f"{self._cp / 100.0:+.1f}"
-        p.setPen(self._DARK if light_at_top else self._LIGHT)
+            txt = (f"{self._cp / 100.0:+.1f}" if abs(self._cp) < 1000
+                   else f"{round(self._cp / 100.0):+d}")      # ab 10 Bauern: »+12«
+        # Textfarbe nach der Farbe, die TATSÄCHLICH unter der Zahl liegt (oben, y≈9):
+        # bei klarem Vorteil reicht der helle Teil bis ganz nach oben.
+        y_txt = 9
+        light_under = (y_txt < white_h) if light_at_top else (y_txt >= h - white_h)
+        p.setPen(self._DARK if light_under else self._LIGHT)
         font = p.font()
-        font.setPointSize(8)
         font.setBold(True)
-        p.setFont(font)
-        p.drawText(QtCore.QRect(0, 2, w, 15), QtCore.Qt.AlignHCenter, txt)
+        # Zahl muss mit Luft IN den Balken passen (kein Text über den Rand):
+        # Schrift notfalls verkleinern, bei zu schmalem Balken ganz weglassen.
+        # Erst kleinere Schrift, erst danach das »+« weglassen (Minus bleibt immer).
+        tries = [(txt, sz) for sz in (8, 7, 6)]
+        if txt.startswith("+"):
+            tries += [(txt[1:], sz) for sz in (7, 6)]
+        for shown, size in tries:
+            font.setPointSize(size)
+            if QtGui.QFontMetrics(font).horizontalAdvance(shown) <= w - 4:
+                p.setFont(font)
+                p.drawText(QtCore.QRect(0, 2, w, 15), QtCore.Qt.AlignHCenter, shown)
+                break
         p.end()
 
 

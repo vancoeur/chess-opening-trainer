@@ -17,6 +17,7 @@ from opening_trainer import theory_export as tx
 from opening_trainer import theory_table as ttab
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
+from qt_app.board_panel import BoardPanel
 from qt_app import ui_style
 from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
@@ -474,7 +475,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         side = QtWidgets.QVBoxLayout(side_w)
         side.setContentsMargins(0, 0, 0, 0)
         self.board = BoardView(square_size=36, margin=14)
-        side.addWidget(self.board, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
+        self.board_panel = BoardPanel(self.board, getattr(self.win, "eval_service", None), bar_width=20)
+        side.addWidget(self.board_panel, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
         self.detail = QtWidgets.QLabel("")
         self.detail.setWordWrap(True)
         self.detail.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
@@ -485,7 +487,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setWidget(side_w)
-        scroll.setMinimumWidth(self.board.width() + 24)
+        scroll.setMinimumWidth(self.board_panel.sizeHint().width() + 24)
         split.addWidget(scroll, 1)
         outer.addLayout(split, 1)
 
