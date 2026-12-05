@@ -4,7 +4,13 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
-from opening_trainer.atomic_io import atomic_write_text
+from opening_trainer.atomic_io import atomic_write_text, finish_load, read_json_object
+
+
+def _as_list(value) -> list:
+    if not isinstance(value, list):
+        raise TypeError("Liste erwartet")
+    return value
 
 
 @dataclass(frozen=True)
@@ -22,6 +28,8 @@ class AppSettings:
 class SettingsStore:
     """Speichert lokale Programmeinstellungen als JSON."""
 
+    damaged = False   # beim Laden war etwas kaputt (siehe atomic_io.finish_load)
+
     def __init__(self, settings: AppSettings | None = None) -> None:
         self.settings = settings or AppSettings()
 
@@ -37,7 +45,7 @@ class SettingsStore:
                 last_pgn_kind=str(data.get("last_pgn_kind", "")),
                 train_color=str(data.get("train_color", "white")),
                 window_geometry=str(data.get("window_geometry", "")),
-                pgn_sources=tuple(str(s) for s in data.get("pgn_sources", [])),
+                pgn_sources=tuple(str(s) for s in _as_list(data.get("pgn_sources", []))),
             )
         )
 
@@ -81,14 +89,11 @@ class SettingsStore:
 
     @classmethod
     def load(cls, path: str | Path) -> "SettingsStore":
-        p = Path(path)
-        if not p.exists():
-            return cls()
-
+        """Lädt tolerant; ist die Datei unbrauchbar, bleibt eine »….defekt«-Kopie
+        liegen und ``damaged`` ist gesetzt (Hinweis beim Start)."""
+        data, damaged = read_json_object(path)
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return cls()
-            return cls.from_dict(data)
-        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
-            return cls()
+            store = cls.from_dict(data or {})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            store, damaged = cls(), True
+        return finish_load(store, path, damaged)

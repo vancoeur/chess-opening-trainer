@@ -25,6 +25,28 @@ class Card:
     last_reviewed: str = ""
 
 
+def card_from_raw(raw: dict) -> Card:
+    """Eine gespeicherte Karte einlesen und dabei absichern. Wirft ValueError/
+    TypeError, wenn ein Feld unbrauchbar ist (der Speicher überspringt dann nur diese
+    eine Karte). Werte außerhalb des Sinnvollen werden begrenzt; ``ease`` NaN/∞
+    gilt als kaputt."""
+    import math
+    if not isinstance(raw, dict):
+        raise TypeError("Karte ist kein Objekt")
+    interval = int(raw.get("interval_days", 0))
+    ease = float(raw.get("ease", DEFAULT_EASE))
+    if not math.isfinite(ease):
+        raise ValueError("ease ist keine Zahl")
+    reps = int(raw.get("reps", 0))
+    return Card(
+        interval_days=min(max(0, interval), MAX_INTERVAL),
+        ease=min(max(MIN_EASE, ease), 5.0),
+        due=str(raw.get("due", "")),
+        reps=max(0, reps),
+        last_reviewed=str(raw.get("last_reviewed", "")),
+    )
+
+
 def new_card() -> Card:
     return Card()
 

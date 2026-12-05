@@ -4,12 +4,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from opening_trainer.atomic_io import atomic_write_text
+from opening_trainer.atomic_io import atomic_write_text, finish_load, read_json_object
 from opening_trainer.repertoire import LineKey, Repertoire, RepertoireCategory
 
 
 class RepertoireStore:
     """Speichert Repertoire-Kategorien als lokales JSON."""
+
+    damaged = False   # beim Laden war etwas kaputt (siehe atomic_io.finish_load)
 
     def __init__(self, repertoire: Repertoire | None = None) -> None:
         self.repertoire = repertoire or Repertoire()
@@ -59,14 +61,11 @@ class RepertoireStore:
 
     @classmethod
     def load(cls, path: str | Path) -> "RepertoireStore":
-        p = Path(path)
-        if not p.exists():
-            return cls()
-
+        """Lädt tolerant; ist die Datei unbrauchbar, bleibt eine »….defekt«-Kopie
+        liegen und ``damaged`` ist gesetzt (Hinweis beim Start)."""
+        data, damaged = read_json_object(path)
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return cls()
-            return cls.from_dict(data)
-        except (json.JSONDecodeError, KeyError, TypeError):
-            return cls()
+            store = cls.from_dict(data or {})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            store, damaged = cls(), True
+        return finish_load(store, path, damaged)

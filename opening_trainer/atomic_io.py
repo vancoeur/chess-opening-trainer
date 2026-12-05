@@ -37,8 +37,59 @@ def keep_damaged_copy(path: str | Path) -> None:
     Speichern die (evtl. noch rettbaren) Daten nicht ersatzlos. Fehler dabei werden
     geschluckt: die Sicherung darf den Start nie verhindern."""
     import shutil
+    from datetime import datetime
     p = Path(path)
+    target = p.with_name(p.name + ".defekt")
     try:
-        shutil.copyfile(p, p.with_name(p.name + ".defekt"))
+        if target.exists():
+            if target.read_bytes() == p.read_bytes():
+                return                       # dieselbe Sicherung liegt schon da
+            # eine ältere Sicherung nie überschreiben — sie bekommt einen Zeitstempel,
+            # die neueste liegt immer unter »….defekt«
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            older = p.with_name(f"{p.name}.defekt-{stamp}")
+            n = 1
+            while older.exists():
+                n += 1
+                older = p.with_name(f"{p.name}.defekt-{stamp}-{n}")
+            target.rename(older)
+        shutil.copyfile(p, target)
     except OSError:
         pass
+
+
+def read_json_object(path: str | Path) -> tuple[dict | None, bool]:
+    """Liest eine JSON-Speicherdatei, die ein Objekt enthalten muss.
+
+    Rückgabe ``(daten, beschädigt)``: fehlt die Datei → ``(None, False)``;
+    unlesbar (kaputtes JSON, falsche Zeichenkodierung, kein Objekt) → ``(None, True)``."""
+    import json
+    p = Path(path)
+    if not p.exists():
+        return None, False
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):          # JSONDecodeError/UnicodeDecodeError sind ValueError
+        return None, True
+    if not isinstance(data, dict):
+        return None, True
+    return data, False
+
+
+def entry_list(data: dict, key: str) -> tuple[list, bool]:
+    """Die Liste ``data[key]``; fehlt sie → leer. Ist sie keine Liste → ``([], True)``."""
+    raw = data.get(key, [])
+    if not isinstance(raw, list):
+        return [], True
+    return raw, False
+
+
+def finish_load(store, path: str | Path, damaged: bool):
+    """Gemeinsamer Abschluss aller Speicher-Ladefunktionen: war die Datei (ganz oder
+    in einzelnen Einträgen) beschädigt, eine Sicherungskopie »….defekt« ablegen und
+    ``store.damaged = True`` setzen — die App zeigt dann beim Start einen Hinweis.
+    So kann das nächste Speichern die alten Daten nie ersatzlos überschreiben."""
+    if damaged:
+        keep_damaged_copy(path)
+        store.damaged = True
+    return store

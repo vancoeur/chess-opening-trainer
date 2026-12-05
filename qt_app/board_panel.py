@@ -28,6 +28,8 @@ from qt_app.board_view import BoardView, EvalBar
 from qt_app.i18n import t
 
 EVAL_DEPTH = 12          # kurze Rechnung: Orientierung, nicht Theorie (die rechnet gründlich)
+EVAL_MAX_SECONDS = 3.0   # Obergrenze je Stellung; mit python-chess' Zeitpuffer hängt nie etwas ewig
+MAX_RESTARTS = 3         # so oft wird eine abgestürzte/hängende Engine neu gestartet
 _DEBOUNCE_MS = 120       # erst rechnen, wenn die Stellung kurz stehen bleibt
 _MAX_KNOWN = 20_000
 
@@ -43,14 +45,19 @@ class _EvalWorker(QtCore.QObject):
     evaluated = QtCore.Signal(str, int, int)   # key, cp (Weiß), mate
     failed = QtCore.Signal(str)                # key
 
-    def __init__(self, depth: int = EVAL_DEPTH) -> None:
+    def __init__(self, depth: int = EVAL_DEPTH, max_seconds: float = EVAL_MAX_SECONDS,
+                 engine_timeout: float = 10.0) -> None:
         super().__init__()
         self._depth = depth
+        self._max_seconds = max_seconds
+        self._engine_timeout = engine_timeout
         self._engine = None
         self._broken = False
+        self._restarts = 0
+        self.closing = False          # vom Haupt-Thread gesetzt: keine neue Engine mehr starten
 
     def _start_engine(self):
-        if self._engine is None and not self._broken:
+        if self._engine is None and not self._broken and not self.closing:
             import chess.engine
             from qt_app.engine import find_stockfish
             sf = find_stockfish()
@@ -58,7 +65,7 @@ class _EvalWorker(QtCore.QObject):
                 self._broken = True
                 return None
             try:
-                self._engine = chess.engine.SimpleEngine.popen_uci(str(sf))
+                self._engine = chess.engine.SimpleEngine.popen_uci(str(sf), timeout=self._engine_timeout)
             except Exception:  # noqa: BLE001
                 self._broken = True
                 return None
@@ -72,13 +79,39 @@ class _EvalWorker(QtCore.QObject):
             self.failed.emit(key)
             return
         try:
-            info = engine.analyse(chess.Board(fen), chess.engine.Limit(depth=self._depth))
+            info = engine.analyse(chess.Board(fen),
+                                  chess.engine.Limit(depth=self._depth, time=self._max_seconds))
             score = info["score"].white()
             mate = score.mate() or 0
             cp = 0 if mate else (score.score() or 0)
             self.evaluated.emit(key, int(cp), int(mate))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if self._engine_is_dead(exc):
+                self._drop_engine()
             self.failed.emit(key)
+
+    @staticmethod
+    def _engine_is_dead(exc: Exception) -> bool:
+        """Abgestürzt oder hängt (Zeitgrenze überschritten) — nicht bloß eine
+        ungültige Stellung."""
+        import asyncio
+        import concurrent.futures
+        import chess.engine
+        return isinstance(exc, (chess.engine.EngineTerminatedError, asyncio.TimeoutError,
+                                concurrent.futures.TimeoutError, TimeoutError))
+
+    def _drop_engine(self) -> None:
+        """Tote Engine wegwerfen; beim nächsten Mal neu starten — höchstens
+        ``MAX_RESTARTS``-mal, danach bleibt der Balken für diese Sitzung leer."""
+        eng, self._engine = self._engine, None
+        if eng is not None:
+            try:
+                eng.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._restarts += 1
+        if self._restarts > MAX_RESTARTS:
+            self._broken = True
 
     @QtCore.Slot()
     def shutdown(self) -> None:
@@ -212,20 +245,37 @@ class EvalService(QtCore.QObject):
         self._busy = False
         self._send_next()
 
+    @staticmethod
+    def _kill_engine(worker) -> None:
+        eng = getattr(worker, "_engine", None)
+        if eng is None:
+            return
+        worker._engine = None
+        try:
+            eng.close()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _deliver(self, key: str, cp: int, mate: int) -> None:
         for p in self._panels:
             p.receive(key, cp, mate)
 
     def shutdown(self) -> None:
+        """Beim Programmende: nie auf eine (evtl. hängende) Rechnung warten.
+
+        Die Engine wird vom Haupt-Thread aus sofort beendet (``close`` bricht eine
+        laufende Rechnung ab), dann der Thread mit Zeitgrenze gestoppt. Früher
+        wartete ein blockierender Aufruf auf das Ende der Rechnung — bei einer
+        hängenden Engine fror damit das Beenden der App ein."""
         if self._worker is not None and self._thread is not None:
-            try:
-                QtCore.QMetaObject.invokeMethod(self._worker, "shutdown",
-                                                QtCore.Qt.BlockingQueuedConnection)
-            except Exception:  # noqa: BLE001
-                pass
+            worker = self._worker
+            worker.closing = True
+            self._kill_engine(worker)
             self._thread.quit()
             if not self._thread.wait(3000):
                 self._thread.terminate()
+                self._thread.wait(1000)
+            self._kill_engine(worker)        # falls der Thread sie gerade noch gestartet hatte
             self._thread = None
         elif self._worker is not None and hasattr(self._worker, "shutdown"):
             self._worker.shutdown()

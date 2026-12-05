@@ -580,10 +580,15 @@ class MainWindow(QtWidgets.QMainWindow):
         # damit die positions-basierte Tagessitzung für JEDES geladene Repertoire
         # funktioniert (nicht nur die einmal-migrierten Daten). ADDITIV.
         self._sync_auto_trees()
+        self._damaged_files = self._collect_damaged_files()
+        if self._damaged_files:
+            QtCore.QTimer.singleShot(0, self._warn_damaged_files)
 
         self.training: TrainingState | None = None
         self.current_line = None
         self.editor_tree = None        # aktuell bearbeiteter RepertoireTree
+        from opening_trainer.editor_history import EditHistory
+        self._editor_history = EditHistory()   # Rückgängig im Editor (⌘Z)
         self.editor_node = None        # aktueller Knoten (ID) im Editor
         self._editor_pos = chess.Board()
         self._tree_trainer = None      # PositionTrainer für das Baum-Üben
@@ -1140,6 +1145,14 @@ class MainWindow(QtWidgets.QMainWindow):
         export_btn = QtWidgets.QPushButton(t("Als PGN exportieren …", "Export as PGN …"))
         export_btn.setObjectName("more")
         export_btn.clicked.connect(self._editor_export)
+        self.editor_undo_btn = QtWidgets.QPushButton(t("Rückgängig", "Undo"))
+        self.editor_undo_btn.setObjectName("more")
+        self.editor_undo_btn.setEnabled(False)
+        self.editor_undo_btn.clicked.connect(self._editor_undo)
+        undo_sc = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Undo, page)   # ⌘Z, nur auf dieser Seite
+        undo_sc.setContext(QtCore.Qt.WidgetWithChildrenShortcut)
+        undo_sc.activated.connect(self._editor_undo)
+        nav.addWidget(self.editor_undo_btn)
         nav.addWidget(start_btn)
         nav.addWidget(export_btn)
         side.addLayout(nav)
@@ -1222,6 +1235,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.StandardButton.Cancel,
         ) != QtWidgets.QMessageBox.StandardButton.Yes:
             return
+        self._editor_history.forget_tree(self.editor_tree.id)
         self.tree_store.remove(self.editor_tree.id)
         self._editor_save()
         trees = self.tree_store.all()
@@ -1239,6 +1253,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         code = self.editor_side_combo.currentData()
         if code and code != self.editor_tree.side:
+            self._editor_snapshot(t("Seite ändern", "Change side"))
             self._editor_make_permanent()
             self.editor_tree.set_side(code)
             self._editor_save()
@@ -1304,13 +1319,20 @@ class MainWindow(QtWidgets.QMainWindow):
             move = self._editor_pos.find_move(from_square, to_square)
         except ValueError:
             return
-        self._editor_make_permanent()
+        if not any(self.editor_tree.nodes[c].move_uci == move.uci()
+                   for c in self.editor_tree.nodes[self.editor_node].children_ids):
+            self._editor_snapshot(t("Zug eintragen", "Add move"))   # nur echte Änderungen
+            self._editor_make_permanent()
         child = self.editor_tree.add_child(self.editor_node, move.uci())
         self._editor_save()
         self._editor_goto_node(child.id)
 
     def _editor_promote(self) -> None:
         if self.editor_tree and self.editor_node and self.editor_node != self.editor_tree.root_id:
+            parent = self.editor_tree.nodes[self.editor_node].parent_id
+            if parent and self.editor_tree.nodes[parent].children_ids[:1] == [self.editor_node]:
+                return                                  # ist schon Hauptlinie: nichts ändern
+            self._editor_snapshot(t("Zur Hauptlinie", "To main line"))
             self._editor_make_permanent()
             self.editor_tree.promote(self.editor_node)
             self._editor_save()
@@ -1320,10 +1342,73 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.editor_tree or not self.editor_node or self.editor_node == self.editor_tree.root_id:
             return
         parent = self.editor_tree.nodes[self.editor_node].parent_id
+        label = self._editor_move_label(self.editor_node)
+        more = self.editor_tree.subtree_size(self.editor_node) - 1
+        if more:
+            text = t(f"Den Zug {label} löschen — und {more} "
+                     f"{'Zug' if more == 1 else 'Züge'} dahinter?",
+                     f"Delete the move {label} — and {more} "
+                     f"{'move' if more == 1 else 'moves'} after it?")
+        else:
+            text = t(f"Den Zug {label} löschen?", f"Delete the move {label}?")
+        box = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Icon.Question, t("Zug löschen?", "Delete move?"),
+            text + "\n\n" + t("Mit »Rückgängig« (⌘Z) holst du ihn zurück.",
+                               "»Undo« (⌘Z) brings it back."),
+            QtWidgets.QMessageBox.StandardButton.NoButton, self)
+        delete_btn = box.addButton(t("Löschen", "Delete"), QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+        cancel_btn = box.addButton(t("Abbrechen", "Cancel"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_btn)               # Enter löscht NICHT
+        box.exec()
+        if box.clickedButton() is not delete_btn:
+            return
+        self._editor_snapshot(t(f"Zug löschen: {label}", f"Delete move: {label}"))
         self._editor_make_permanent()
         self.editor_tree.delete_subtree(self.editor_node)
         self._editor_save()
         self._editor_goto_node(parent or self.editor_tree.root_id)
+
+    def _editor_move_label(self, node_id: str) -> str:
+        """»5.Nf3« / »5…Nf6« — der Zug dieses Knotens mit Zugnummer, englische Notation."""
+        node = self.editor_tree.nodes[node_id]
+        board = self._editor_pos_for_node(node.parent_id or self.editor_tree.root_id)
+        try:
+            move = chess.Move.from_uci(node.move_uci)
+            san = board.san(move)
+        except (ValueError, TypeError, AssertionError):
+            return str(node.move_uci or "")
+        sep = "." if board.turn == chess.WHITE else "…"
+        return f"{board.fullmove_number}{sep}{san}"
+
+    def _editor_snapshot(self, label: str) -> None:
+        """Vor einer Änderung den Stand des Kapitels für »Rückgängig« merken."""
+        if self.editor_tree is not None:
+            self._editor_history.push(self.editor_tree, self.editor_node, label)
+            self._editor_update_undo()
+
+    def _editor_update_undo(self) -> None:
+        btn = getattr(self, "editor_undo_btn", None)
+        if btn is None:
+            return
+        can = self._editor_history.can_undo()
+        btn.setEnabled(can)
+        btn.setToolTip(t(f"Rückgängig: {self._editor_history.last_label()}",
+                         f"Undo: {self._editor_history.last_label()}") if can else "")
+
+    def _editor_undo(self) -> None:
+        """Letzte Editor-Änderung zurücknehmen (stellt das ganze Kapitel wieder her)."""
+        from opening_trainer.repertoire_tree import RepertoireTree
+        snap = self._editor_history.pop()
+        if snap is None:
+            return
+        tree = RepertoireTree.from_dict(snap.tree_data)
+        self.tree_store.trees[tree.id] = tree
+        self._editor_save()
+        self.editor_tree = tree
+        self._editor_refresh_combo()
+        node = snap.node_id if snap.node_id in tree.nodes else tree.root_id
+        self._editor_goto_node(node)
+        self._editor_update_undo()
 
     def _editor_comment(self) -> None:
         if not self.editor_tree or not self.editor_node or self.editor_node == self.editor_tree.root_id:
@@ -1331,7 +1416,8 @@ class MainWindow(QtWidgets.QMainWindow):
         node = self.editor_tree.nodes[self.editor_node]
         text, ok = QtWidgets.QInputDialog.getMultiLineText(
             self, t("Kommentar", "Comment"), t("Kommentar zu diesem Zug:", "Comment on this move:"), node.comment)
-        if ok:
+        if ok and text.strip() != node.comment:
+            self._editor_snapshot(t("Kommentar", "Comment"))
             self._editor_make_permanent()
             node.comment = text.strip()
             self._editor_save()
@@ -1798,6 +1884,39 @@ class MainWindow(QtWidgets.QMainWindow):
             return detected
         raw = (tree.name or "").strip()
         return self._family_of_name(raw) if raw else t("Sonstige", "Other")
+
+    def _collect_damaged_files(self) -> list[str]:
+        """Dateinamen der Speicher, die beim Start (ganz oder teilweise) unlesbar
+        waren. Von jeder liegt eine Kopie »….defekt« im Datenordner."""
+        stores = [
+            (self.settings_store, self.settings_path),
+            (self.schedule_store, self.schedule_path),
+            (self.stats_store, self.stats_path),
+            (self.repertoire_store, self.settings_path.parent / "repertoire.json"),
+            (self.opening_sides, self.sides_path),
+            (self.line_notes, self.notes_path),
+            (self.tree_store, self.trees_path),
+            (self.position_schedule, self.position_schedule_path),
+        ]
+        return [path.name for store, path in stores if getattr(store, "damaged", False)]
+
+    def _warn_damaged_files(self) -> None:
+        """Nicht-blockierender Hinweis: welche Datei beschädigt war, was übernommen
+        wurde und wo die Sicherungskopie liegt."""
+        folder = str(self.settings_path.parent).replace(str(Path.home()), "~", 1)
+        names = "\n".join(f"  • {n}" for n in self._damaged_files)
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle(t("Beschädigte Datei", "Damaged file"))
+        box.setText(t(
+            "Beim Start war eine gespeicherte Datei beschädigt:\n" + names +
+            "\n\nAlles Lesbare wurde übernommen, nur kaputte Einträge wurden "
+            "übersprungen. Das Original liegt unverändert als Kopie »….defekt« im Ordner:\n" + folder,
+            "A saved file was damaged at startup:\n" + names +
+            "\n\nEverything readable was kept; only broken entries were skipped. "
+            "The original is kept unchanged as a »….defekt« copy in:\n" + folder))
+        box.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        box.open()
 
     def _reptree_families(self, side_name: str) -> list:
         """Sortierte, eindeutige Repertoire-Familien der Seite (für die Auswahl).

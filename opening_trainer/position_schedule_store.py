@@ -12,11 +12,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from opening_trainer.atomic_io import atomic_write_text
-from opening_trainer.scheduler import Card, is_due, is_new, new_card
+from opening_trainer.atomic_io import atomic_write_text, entry_list, finish_load, read_json_object
+from opening_trainer.scheduler import Card, card_from_raw, is_due, is_new, new_card
 
 
 class PositionScheduleStore:
+    damaged = False   # beim Laden war etwas kaputt (siehe finish_load)
+    skipped = 0
+
     def __init__(self) -> None:
         self.cards: dict[str, Card] = {}
 
@@ -61,14 +64,13 @@ class PositionScheduleStore:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PositionScheduleStore":
         store = cls()
-        for raw in data.get("cards", []):
-            store.cards[str(raw["epd"])] = Card(
-                interval_days=int(raw.get("interval_days", 0)),
-                ease=float(raw.get("ease", 2.5)),
-                due=str(raw.get("due", "")),
-                reps=int(raw.get("reps", 0)),
-                last_reviewed=str(raw.get("last_reviewed", "")),
-            )
+        raws, store.skipped = entry_list(data, "cards")
+        store.skipped = int(store.skipped)
+        for raw in raws:
+            try:
+                store.cards[str(raw["epd"])] = card_from_raw(raw)
+            except (KeyError, TypeError, ValueError):
+                store.skipped += 1          # nur diese eine Karte verwerfen
         return store
 
     def save(self, path: str | Path) -> None:
@@ -76,13 +78,8 @@ class PositionScheduleStore:
 
     @classmethod
     def load(cls, path: str | Path) -> "PositionScheduleStore":
-        p = Path(path)
-        if not p.exists():
-            return cls()
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return cls()
-            return cls.from_dict(data)
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-            return cls()
+        """Lädt tolerant: ein beschädigter Eintrag wird übersprungen (nicht der ganze
+        Speicher verworfen); bei jedem Schaden bleibt eine »….defekt«-Kopie liegen."""
+        data, damaged = read_json_object(path)
+        store = cls.from_dict(data or {})
+        return finish_load(store, path, damaged or store.skipped > 0)

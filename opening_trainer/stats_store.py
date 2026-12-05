@@ -82,6 +82,8 @@ def _epd_of_fen(fen: str) -> str:
 class StatsStore:
     """Speichert Trainingsereignisse und berechnet einfache Variantenstatistik."""
 
+    damaged = False   # beim Laden war die Datei unbrauchbar (Hinweis beim Start)
+
     def __init__(self) -> None:
         self.events: list[TrainingEvent] = []
 
@@ -345,5 +347,7 @@ class StatsStore:
                 raise ValueError("unerwartete Form")
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
             keep_damaged_copy(p)   # nicht beim nächsten Speichern kommentarlos überschreiben
-            return cls()
+            store = cls()
+            store.damaged = True
+            return store
         return cls.from_dict(data)

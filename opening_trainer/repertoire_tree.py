@@ -105,6 +105,15 @@ class RepertoireTree:
         self.nodes[parent_id].children_ids.append(node.id)
         return node
 
+    def subtree_size(self, node_id: str) -> int:
+        """Anzahl Knoten (Züge) des Teilbaums ab ``node_id`` einschließlich."""
+        count, stack = 0, [node_id]
+        while stack:
+            nid = stack.pop()
+            count += 1
+            stack.extend(self.nodes[nid].children_ids)
+        return count
+
     def delete_subtree(self, node_id: str) -> None:
         """Entfernt einen Knoten samt allen Nachfahren. Die Wurzel bleibt."""
         if node_id == self.root_id:

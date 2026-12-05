@@ -217,6 +217,7 @@ Hier **baust und korrigierst** du Bäume.
 - **Zug aufs Brett spielen** = anhängen oder navigieren. So baust du Varianten: an einer Stellung einen zweiten eigenen Zug oder weitere Gegner-Antworten hinzufügen.
 - Die **eingerückte Zugliste** rechts ist klickbar (💬 = Kommentar).
 - Knöpfe: **„Zur Hauptlinie"**, **„Zug löschen"**, **„✏ Kommentar"**, **Seite**, **„Als PGN exportieren"**, **„🗑 Baum löschen"**. Jede Änderung wird sofort gespeichert.
+- **„Zug löschen"** fragt vorher nach und sagt, wie viele Züge dahinter mitgehen. **„Rückgängig"** (⌘Z) nimmt die letzten Änderungen zurück (Zug eintragen, löschen, zur Hauptlinie, Kommentar, Seite). Bloßes Anklicken eines vorhandenen Zuges ändert nichts.
 
 ---
 
