@@ -81,7 +81,7 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
   Antwort hinterlegt ist) fallen sofort auf, und ein Klick bringt dich an genau die
   Stelle im Editor.
 - **Blitz-Auffrischung** — ein **60-Sekunden-Sprint** über die Stellungen, die du schon
-  gelernt hast: richtig = grün, falsch = rot (mit dem richtigen Zug), dann sofort weiter. Eine lockere
+  gelernt hast: richtig = grün, falsch = rot, danach der richtige Zug grün, dann sofort weiter. Eine lockere
   Tempo-Übung, die Lernplan und Fehler-Statistik bewusst NICHT anrührt.
 - **Schwächen-Radar** — die Stellungen, die du immer wieder falsch hast, erscheinen
   als Karte **„Das sitzt noch nicht"** auf der Startseite (und unter *Trefferquote &

@@ -184,7 +184,8 @@ WEAK_SESSION_LIMIT = 15
 # Länge eines Blitz-Sprints in Sekunden (Tempo-Auffrischung).
 BLITZ_SECONDS = 60
 BLITZ_RIGHT_MS = 450      # Blitz: so lange bleibt ein richtiger Zug grün stehen
-BLITZ_WRONG_MS = 1500     # Blitz: so lange stehen Fehler (rot) + richtiger Zug (grün)
+BLITZ_WRONG_RED_MS = 700  # Blitz: so lange steht ein falscher Zug ROT …
+BLITZ_ANSWER_MS = 900     # … danach so lange der richtige Zug GRÜN, dann weiter
 
 # Stichwort -> Eröffnungs-Familie (erste passende Übereinstimmung gewinnt)
 _FAMILY_KEYWORDS = [
@@ -625,6 +626,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_wrong = 0          # Fehler dieser Runde (stehen im Endstand)
         self._blitz_waiting = False    # Stellung steht, Uhr wartet auf »Los«
         self._blitz_busy = False       # kurze Pause nach einem Zug (grün/rot zeigen)
+        self._blitz_last_right = False
         self._blitz_round = 0          # entwertet verspätete Pausen-Timer alter Runden
         self._blitz_ended = False      # Runde durch Seitenwechsel beendet (»Neu« = neue Runde)
         self._blitz_timer = QtCore.QTimer(self)
@@ -1028,6 +1030,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self._chapter_info()
         if self._chapter_title_counts.get(title, 0) > 1:
             moves = self._chapter_moves_text(name, max_plies=10)
+            if moves:
+                return f"{title} — {moves}"
+        return title
+
+    def _tname_drill(self, name: str, plies_played: int) -> str:
+        """Kapitelname für die Übe-Kopfzeile. Wie ``_tname_unique``, aber die angehängte
+        Zugfolge reicht höchstens bis zur aktuellen Stellung — sonst stand die gesuchte
+        Antwort oft schon im Namen (»… — 1.e4 e5 2.Nf3 …« bei der Frage nach 2.Nf3;
+        Red-Team 2026-12-05: 58 von 256 Blitz-Stellungen)."""
+        title = self._tname(name)
+        self._chapter_info()
+        if self._chapter_title_counts.get(title, 0) > 1 and plies_played > 0:
+            moves = self._chapter_moves_text(name, max_plies=min(10, plies_played))
             if moves:
                 return f"{title} — {moves}"
         return title
@@ -2687,6 +2702,7 @@ class MainWindow(QtWidgets.QMainWindow):
                   "Practise »Due today« first." if has_rep else
                   "Load a repertoire first — then there are positions to blitz."))
             return
+        self._blitz_timer.stop()                   # »Neu« mitten in der Runde: alte Uhr anhalten
         self._blitz_pool = pool
         self._hide_session_summary()               # falls das Abschluss-Kärtchen noch stand
         self._blitz = True
@@ -2706,7 +2722,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_eyebrow.setText(t("⏱ BLITZ", "⏱ BLITZ"))
         n = len(pool)
         self.tree_drill_feedback.setText(plural_(
-            n, f"{BLITZ_SECONDS} Sekunden, deine 1 gelernte Stellung gemischt. Richtig = grün, "
+            n, f"{BLITZ_SECONDS} Sekunden, deine bisher einzige gelernte Stellung. Richtig = grün, "
                "falsch = rot (dann zeigt das Brett kurz den richtigen Zug).",
             f"{BLITZ_SECONDS} Sekunden, deine {n} gelernten Stellungen gemischt. Richtig = grün, "
             "falsch = rot (dann zeigt das Brett kurz den richtigen Zug).",
@@ -2733,7 +2749,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _blitz_go(self) -> None:
         """»Los«: erst jetzt läuft die Uhr, erst jetzt sind Züge möglich."""
-        if not self._blitz or not self._blitz_waiting:
+        if not self._blitz or not self._blitz_waiting or self._blitz_over:
             return
         self._blitz_waiting = False
         self.blitz_go_btn.setVisible(False)
@@ -2782,10 +2798,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_learn_active = False
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
-        # Welche Farbe man spielt, steht oben (Weiß/Schwarz wechseln zufällig).
-        self.tree_drill_name.setText(
-            (t("Du spielst Weiß", "You play White") if color == chess.WHITE
-             else t("Du spielst Schwarz", "You play Black")) + " · " + self._tname_unique(tree.name))
+        # Kopfzeile (»Du spielst Weiß/Schwarz · …«) setzt _drill_update_context.
         self._drill_tone("")
         last = None
         if self._tree_trainer.last_move_uci:
@@ -2816,6 +2829,7 @@ class MainWindow(QtWidgets.QMainWindow):
         richtiger Zug GRÜN + »✗ Falsch — richtig: …«. Dann kurz warten und weiter.
         Ein Fehler zählt (✗), Raten bis es passt gibt es nicht mehr."""
         self._blitz_busy = True
+        self._blitz_last_right = right
         board = self.tree_drill_board
         if right:
             self._blitz_score += 1
@@ -2827,19 +2841,34 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tree_drill_status.setText(t("✓ Richtig", "✓ Correct"))
             pause = BLITZ_RIGHT_MS
         else:
+            # Falsch = NUR ROT (beide Felder des falschen Zuges). Erst danach, wenn das
+            # Rot weg ist, erscheint der richtige Zug GRÜN — nie beide Farben zugleich.
             self._blitz_wrong += 1
-            board.mark_wrong(move.to_square)
-            sol = self._tree_trainer.expected_solution() if self._tree_trainer else None
-            if sol is not None:
-                m = chess.Move.from_uci(sol.uci)
-                board.show_solution(m.from_square, m.to_square)
-            san = self._reptree_germ(expected_san or (sol.san if sol else "")) or "—"
+            board.mark_wrong(move.to_square, move.from_square)
             self._drill_tone("bad")
-            self.tree_drill_status.setText(t(f"✗ Falsch — richtig ist {san}", f"✗ Wrong — the move is {san}"))
-            pause = BLITZ_WRONG_MS
+            self.tree_drill_status.setText(t("✗ Falsch", "✗ Wrong"))
+            r = self._blitz_round
+            self._blitz_update_labels()
+            QtCore.QTimer.singleShot(BLITZ_WRONG_RED_MS, lambda: self._blitz_show_answer(r, expected_san))
+            return
         self._blitz_update_labels()
         r = self._blitz_round
         QtCore.QTimer.singleShot(pause, lambda: self._blitz_after_pause(r))
+
+    def _blitz_show_answer(self, round_id: int, expected_san: str | None) -> None:
+        """Nach dem Rot: richtigen Zug GRÜN zeigen, dann weiter zur nächsten Stellung."""
+        if round_id != self._blitz_round or not self._blitz or self._blitz_over:
+            return
+        board = self.tree_drill_board
+        board._clear_wrong()
+        sol = self._tree_trainer.expected_solution() if self._tree_trainer else None
+        if sol is not None:
+            m = chess.Move.from_uci(sol.uci)
+            board.show_solution(m.from_square, m.to_square)
+        san = self._reptree_germ(expected_san or (sol.san if sol else "")) or "—"
+        self._drill_tone("ok")
+        self.tree_drill_status.setText(t(f"Richtig ist {san}", f"The move is {san}"))
+        QtCore.QTimer.singleShot(BLITZ_ANSWER_MS, lambda: self._blitz_after_pause(round_id))
 
     def _blitz_tick(self) -> None:
         self._blitz_remaining -= 1
@@ -2856,6 +2885,17 @@ class MainWindow(QtWidgets.QMainWindow):
         »Lösung zeigen« die letzte Stellung noch farbig markieren kann."""
         self._blitz_timer.stop()
         self._blitz_over = True
+        tr = self._tree_trainer
+        if self._blitz_busy and self._blitz_last_right and tr is not None:
+            # Zeit lief in der Grün-Pause ab: das Brett zeigt noch den eigenen Zug, der
+            # Trainer steht schon nach der Gegnerantwort. Die echte Stellung zeigen, damit
+            # »Lösung zeigen« zur sichtbaren Stellung passt (Red-Team M1).
+            last = None
+            if tr.last_move_uci:
+                m = chess.Move.from_uci(tr.last_move_uci)
+                last = (m.from_square, m.to_square)
+            self.tree_drill_board.set_board(tr.board, last_move=last)
+            self._drill_update_context()
         self._blitz_busy = False
         self._blitz_update_labels()                # Uhr nicht mehr rot
         self.drill_solution_btn.setVisible(True)   # nach Ablauf darf man nachsehen (zählt nicht mehr)
@@ -2888,6 +2928,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_ended = bool(left_page and was_running)
         if self._blitz_ended:
             self._tree_trainer = None
+            self.drill_solution_btn.setVisible(False)   # ohne Trainer gäbe es nichts zu zeigen
+            b = self.tree_drill_board
+            b.correct_squares = b.solution_squares = b.wrong_square = None
+            b.update()
             self._drill_tone("")
             self.tree_drill_status.setText(self._blitz_result_text(t("Blitz-Runde beendet:", "Blitz round ended:")))
             self.tree_drill_feedback.setText("")
@@ -3113,6 +3157,11 @@ class MainWindow(QtWidgets.QMainWindow):
         # Zugfolge »wie im Buch«: 1.e4 c6 2.d4 d5 (englische Notation, Entscheidung 2026-12-01)
         from opening_trainer.catalog import mainline_text
         moves = [mv.uci() for mv in tr.board.move_stack]
+        name = self._tname_drill(tr.tree.name, len(moves))
+        if self._blitz:                          # Weiß/Schwarz wechseln zufällig
+            name = (t("Du spielst Weiß", "You play White") if tr.side == chess.WHITE
+                    else t("Du spielst Schwarz", "You play Black")) + " · " + name
+        self.tree_drill_name.setText(name)
         line = mainline_text(moves, max_plies=len(moves), start_fen=tr.tree.start_fen or None)
         if tr.is_user_turn() and not tr.is_finished():
             line = (line + "  …?") if line else t("Du bist am Zug …?", "Your move …?")
@@ -3200,7 +3249,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if tr.play_opponent_move_uci(move.uci()):
                 self._tree_drill_present()
             else:
-                self.tree_drill_board.flash_wrong(to_square)
+                self.tree_drill_board.flash_wrong(to_square, from_square)
                 opts = self._reptree_germ(", ".join(sorted(tr.opponent_moves().values()))) or "—"
                 self.tree_drill_status.setText(t(
                     "Das ist nicht vorbereitet. Spiel eine deiner Optionen: " + opts,
@@ -3219,7 +3268,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if result.kind == "wrong":
             self._tree_drill_wrong = True
             self._tree_wrong_played_san = result.played_san   # den TATSÄCHLICHEN Fehlzug merken
-            self.tree_drill_board.flash_wrong(to_square)
+            self.tree_drill_board.flash_wrong(to_square, from_square)
             # Im Blitz keinen verratenden Hinweis zeigen — nur »nochmal«.
             hint = ""
             if not self._blitz and result.expected_san:
@@ -3326,6 +3375,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if sol is not None:
             self._tree_drill_wrong = True       # Lösung gezeigt => zählt als nicht bestanden
             move = chess.Move.from_uci(sol.uci)
+            self.tree_drill_board._clear_wrong()     # nie Rot und Grün zugleich
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
             text = t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san)
             if self._blitz_over:                 # Endstand bleibt stehen, Lösung darunter
@@ -4006,9 +4056,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _reset_repertoire(self) -> None:
         own = sum(1 for tr in self.tree_store.all() if "_auto" not in tr.headers)
         warn_de = (f"\n\nAchtung: {n_(own, 'selbst gebautes oder bearbeitetes Kapitel', 'selbst gebaute oder bearbeitete Kapitel', '', '')} "
-                   "gibt es nur in der App — sie werden mit gelöscht." if own else "")
+                   + ("gibt es nur in der App — es wird mit gelöscht." if own == 1 else
+                      "gibt es nur in der App — sie werden mit gelöscht.") if own else "")
         warn_en = (f"\n\nNote: {n_(own, '', '', 'chapter you built or edited exists', 'chapters you built or edited exist')} "
-                   "only in the app — they are deleted too." if own else "")
+                   + ("only in the app — it is deleted too." if own == 1 else
+                      "only in the app — they are deleted too.") if own else "")
         box = QtWidgets.QMessageBox(
             QtWidgets.QMessageBox.Icon.Warning, t("Repertoire leeren?", "Clear repertoire?"),
             t("Alles aus der App entfernen — geladene PGN-Quellen UND alle Repertoire-Bäume? "
@@ -4993,7 +5045,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             move = self._spar_board.find_move(from_square, to_square)
         except Exception:  # noqa: BLE001  (ungültiger Zug)
-            self.spar_board.flash_wrong(to_square)
+            self.spar_board.flash_wrong(to_square, from_square)
             return
         self._spar_board.push(move)
         self.spar_board.set_board(

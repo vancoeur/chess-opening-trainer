@@ -173,9 +173,9 @@ und **✗ falsch**.
 
 - **Richtiger Zug:** die beiden Felder leuchten kurz **grün**, „✓ Richtig", dann kommt
   sofort die nächste Stellung.
-- **Falscher Zug:** dein Zielfeld wird **rot**, der richtige Zug **grün**, darunter
-  „✗ Falsch — richtig ist …". Der Fehler zählt, nach gut einer Sekunde geht es weiter —
-  kein Festhängen, kein Raten.
+- **Falscher Zug:** beide Felder deines Zuges werden **rot**, „✗ Falsch". Danach
+  verschwindet das Rot und der richtige Zug erscheint **grün** („Richtig ist …"). Der
+  Fehler zählt, dann geht es weiter — kein Festhängen, kein Raten.
 - In den letzten 10 Sekunden wird die Uhr **rot**. Danach stehen **Endstand**
   („14 richtig · 3 falsch") und **„Lösung zeigen"** für die letzte Stellung; **„Neu"**
   startet eine frische Runde.

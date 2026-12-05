@@ -89,22 +89,33 @@ def test_correct_move_turns_green_then_next(win):
     assert win.tree_drill_status.property("tone") == ""
 
 
-def test_wrong_move_red_shows_answer_counts_and_moves_on(win):
+def test_wrong_move_red_only_then_answer_green_then_next(win):
+    """Achims Regel: falscher Zug = NUR ROT (beide Felder). Danach, ohne Rot, der richtige
+    Zug GRÜN. Nie beide Farben zugleich. Der Fehler zählt, dann geht es weiter."""
     _caro(win)
     _start(win)
     win._blitz_go()
     sol, bad = _sol(win), _wrong_move(win)
     win._tree_drill_on_move(bad.from_square, bad.to_square)
+    b = win.tree_drill_board
     assert win._blitz_wrong == 1 and win._blitz_score == 0
-    assert win.tree_drill_board.wrong_square == bad.to_square
-    assert win.tree_drill_board.solution_squares == (sol.from_square, sol.to_square)
+    assert (b.wrong_from, b.wrong_square) == (bad.from_square, bad.to_square)
+    assert b.solution_squares is None and b.correct_squares is None      # noch kein Grün
     assert win.tree_drill_status.property("tone") == "bad"
-    assert "Falsch" in win.tree_drill_status.text()
     assert "✗ 1" in win.blitz_score_label.text()
     win._tree_drill_on_move(sol.from_square, sol.to_square)   # nachträglich richtig: kein Punkt
     assert win._blitz_score == 0
+    win._blitz_show_answer(win._blitz_round, None)            # Phase 2: Rot weg, Grün da
+    assert b.wrong_square is None and b.wrong_from is None
+    assert b.solution_squares == (sol.from_square, sol.to_square)
+    assert win.tree_drill_status.property("tone") == "ok"
+    assert win.tree_drill_status.text() == f"Richtig ist {sol_san(win, sol)}"
     win._blitz_after_pause(win._blitz_round)
     assert win._tree_trainer is not None and not win._blitz_busy
+
+
+def sol_san(win, move):
+    return win._tree_trainer.board.san(move)
 
 
 def test_stale_pause_timer_is_ignored_after_restart(win):
@@ -189,3 +200,83 @@ def test_leaving_mid_round_never_writes_schedule(win):
     assert win._nav_active_for(10) == mw.NAV_BLITZ
     win._tree_drill_restart()                            # »Neu« = neue Blitz-Runde
     assert win._blitz and win._blitz_waiting
+
+
+# --- zweite Red-Team-Runde 2026-12-05 -------------------------------------------------
+
+def test_restart_mid_round_stops_the_clock(win):
+    """H1: »Neu« mitten in der Runde ließ die alte Uhr weiterlaufen (»Bereit?« + Zeit lief)."""
+    _caro(win)
+    _start(win)
+    win._blitz_go()
+    win._blitz_remaining = 40
+    win._tree_drill_restart()
+    assert win._blitz_waiting and not win._blitz_timer.isActive()
+    assert win._blitz_remaining == 60
+    win._blitz_remaining = 1
+    win._blitz_tick()
+    win._blitz_go()                                      # »Los« nach Ablauf: nichts
+    assert not win._blitz_timer.isActive()
+
+
+def test_header_never_shows_the_move_being_asked(win):
+    """H2: Bei gleichnamigen Kapiteln hing die Hauptlinie am Namen und verriet die Antwort."""
+    a = _caro(win, name="Caro A")
+    b = _caro(win, name="Caro B")                         # gleicher ECO-Titel -> Zugfolge angehängt
+    _start(win)
+    win._blitz_go()
+    for _ in range(4):
+        tr = win._tree_trainer
+        asked = tr.expected_solution().san
+        header = win.tree_drill_name.text()
+        assert header.startswith("Du spielst Schwarz · ")
+        tail = header.split(" — ", 1)[1] if " — " in header else ""
+        assert asked not in tail.split(), (header, asked)
+        m = _sol(win)
+        win._tree_drill_on_move(m.from_square, m.to_square)
+        win._blitz_after_pause(win._blitz_round)
+    assert a and b
+
+
+def test_due_session_header_hides_future_moves_too(win):
+    a = _caro(win, name="Caro A")
+    _caro(win, name="Caro B")
+    node = a.nodes[a.nodes[a.root_id].children_ids[0]].id          # nach 1.e4: Schwarz am Zug (c6)
+    win._run_position_session([(a, node, chess.BLACK)], "ÜBUNG", kind="targeted")
+    header = win.tree_drill_name.text()
+    assert "c6" not in header and "d5" not in header
+
+
+def test_time_up_in_green_pause_shows_real_position_for_solution(win):
+    """M1: Zeit lief in der Grün-Pause ab; die Lösung gehörte zu einer nie gezeigten Stellung."""
+    _caro(win)
+    _start(win)
+    win._blitz_go()
+    while True:                                          # Stellung mit Gegnerantwort suchen
+        m = _sol(win)
+        win._tree_drill_on_move(m.from_square, m.to_square)
+        if not win._tree_trainer.is_finished():
+            break
+        win._blitz_after_pause(win._blitz_round)
+    win._blitz_remaining = 1
+    win._blitz_tick()
+    assert win.tree_drill_board.board.fen() == win._tree_trainer.board.fen()
+    win._tree_drill_solution()
+    sol = win.tree_drill_board.solution_squares
+    if sol is not None:
+        mv = chess.Move(sol[0], sol[1])
+        assert mv in win.tree_drill_board.board.legal_moves
+
+
+def test_leaving_leaves_no_dead_solution_button_or_marks(win):
+    _caro(win)
+    _start(win)
+    win._blitz_go()
+    m = _sol(win)
+    win._tree_drill_on_move(m.from_square, m.to_square)       # grün markiert
+    win._open_library()
+    win._go_back()
+    _app.processEvents()
+    assert win.drill_solution_btn.isHidden()
+    b = win.tree_drill_board
+    assert b.correct_squares is None and b.solution_squares is None and b.wrong_square is None

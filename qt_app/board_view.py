@@ -89,6 +89,7 @@ class BoardView(QtWidgets.QWidget):
         self.edit_mode = False        # True: beide Farben ziehbar (Repertoire-Editor)
         self.last_move: tuple[int, int] | None = None
         self.wrong_square: int | None = None
+        self.wrong_from: int | None = None      # Ausgangsfeld des falschen Zuges (auch rot)
         self.solution_squares: tuple[int, int] | None = None
         self.correct_squares: tuple[int, int] | None = None
         self._drag_from: int | None = None
@@ -200,6 +201,7 @@ class BoardView(QtWidgets.QWidget):
         self.board = board.copy(stack=False)
         self.last_move = last_move
         self.wrong_square = None
+        self.wrong_from = None
         self.solution_squares = None
         self.correct_squares = None
         self._selected = None
@@ -293,18 +295,23 @@ class BoardView(QtWidgets.QWidget):
         self.update()
         self.flippedChanged.emit(flipped)
 
-    def flash_wrong(self, square: int) -> None:
+    def flash_wrong(self, square: int, from_square: int | None = None) -> None:
+        """Falschen Zug kurz ROT zeigen (Ziel- und, wenn bekannt, Ausgangsfeld)."""
         self.wrong_square = square
+        self.wrong_from = from_square
         self.update()
         QtCore.QTimer.singleShot(700, self._clear_wrong)
 
     def _clear_wrong(self) -> None:
         self.wrong_square = None
+        self.wrong_from = None
         self.update()
 
-    def mark_wrong(self, square: int) -> None:
-        """Falsches Zielfeld ROT markieren, bis zum nächsten set_board (Blitz-Pause)."""
+    def mark_wrong(self, square: int, from_square: int | None = None) -> None:
+        """Falschen Zug ROT markieren (Ziel- und Ausgangsfeld), bis ``_clear_wrong``
+        oder zum nächsten set_board (Blitz-Pause)."""
         self.wrong_square = square
+        self.wrong_from = from_square
         self.update()
 
     def show_solution(self, from_square: int, to_square: int) -> None:
@@ -334,8 +341,9 @@ class BoardView(QtWidgets.QWidget):
                 p.fillRect(x, y, s, s, LAST)
         marks = [(sq, SOLUTION, SOLUTION_EDGE) for sq in (self.solution_squares or ())]
         marks += [(sq, CORRECT, SOLUTION_EDGE) for sq in (getattr(self, "correct_squares", None) or ())]
-        if self.wrong_square is not None:
-            marks.append((self.wrong_square, WRONG, WRONG_EDGE))
+        for sq in (self.wrong_from, self.wrong_square):       # falsch = ROT, zuletzt gemalt
+            if sq is not None:
+                marks.append((sq, WRONG, WRONG_EDGE))
         edge_w = max(2.0, s / 22)
         for sq, fill, edge in marks:
             x, y = self._geo.square_to_top_left(sq)
@@ -344,6 +352,7 @@ class BoardView(QtWidgets.QWidget):
             p.setBrush(QtCore.Qt.NoBrush)
             p.drawRect(QtCore.QRectF(x + edge_w / 2, y + edge_w / 2, s - edge_w, s - edge_w))
         p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtCore.Qt.NoBrush)
         highlight = self._drag_from if self._drag_from is not None else self._selected
         if highlight is not None:
             x, y = self._geo.square_to_top_left(highlight)
