@@ -202,3 +202,18 @@ def test_interface_code_never_writes_german_piece_letters():
                 if re.search(r"\b[SLTD]x?[a-h][1-8]\b", s):
                     bad.append(f"{f.name}:{i}: {s[:50]}")
     assert bad == [], bad
+
+
+def test_combo_popup_as_wide_as_longest_item_but_within_screen():
+    from PySide6 import QtWidgets
+    from qt_app import ui_style
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    c = ui_style.Combo()
+    c.resize(150, 30)
+    c.addItems(["kurz", "B19 · Caro-Kann Defense: Classical Variation — 1.e4 c6 2.d4 d5"])
+    longest = c.view().fontMetrics().horizontalAdvance(c.itemText(1))
+    cap = app.primaryScreen().availableGeometry().width() - 40
+    w = c.popup_width()
+    assert w >= min(longest, cap)          # langer Name passt ganz hinein (wenn der Bildschirm reicht)
+    assert w <= max(cap, c.width())        # nie breiter als der Bildschirm
+    assert w >= c.width()

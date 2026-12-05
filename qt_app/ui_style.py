@@ -101,7 +101,18 @@ class Combo(QtWidgets.QComboBox):
         p.drawComplexControl(QtWidgets.QStyle.CC_ComboBox, opt)
         p.drawControl(QtWidgets.QStyle.CE_ComboBoxLabel, opt)
 
+    def popup_width(self) -> int:
+        """Aufgeklappte Liste so breit wie der längste Eintrag (sonst würden lange
+        Namen auch dort gekürzt) — mindestens Feldbreite, höchstens Bildschirmbreite."""
+        fm = self.view().fontMetrics()
+        longest = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        want = longest + 48 + self.view().verticalScrollBar().sizeHint().width()
+        screen = self.screen() or QtWidgets.QApplication.primaryScreen()
+        cap = screen.availableGeometry().width() - 40 if screen is not None else want
+        return max(self.width(), min(want, cap))
+
     def showPopup(self) -> None:  # noqa: N802
+        self.view().setMinimumWidth(self.popup_width())
         win = self.view().window()
         if not win.testAttribute(QtCore.Qt.WA_TranslucentBackground):
             win.setWindowFlags(win.windowFlags() | QtCore.Qt.FramelessWindowHint

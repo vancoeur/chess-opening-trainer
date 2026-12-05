@@ -72,3 +72,26 @@ def mainline_text(moves_uci, max_plies: int = 16, start_fen: str | None = None) 
         return " ".join(parts)
     text = " ".join(parts)
     return text + " …" if len(moves) > max_plies else text
+
+
+def picker_entries(items) -> list:
+    """Einträge für eine Auswahlliste: ``items`` = [(Anzeigetext, Wert), …].
+
+    Sortiert nach Anzeigetext (ECO-Code vorn → B19 steht bei B19, und Tippen springt
+    dorthin) und macht völlig gleiche Texte unterscheidbar (» (2)«, » (3)« …), damit
+    nie zwei identische Zeilen in der Liste stehen. Reihenfolge gleicher Texte bleibt
+    wie übergeben.
+    """
+    ordered = sorted(items, key=lambda it: it[0].casefold())
+    seen: dict[str, int] = {}
+    totals: dict[str, int] = {}
+    for text, _v in ordered:
+        totals[text] = totals.get(text, 0) + 1
+    out = []
+    for text, value in ordered:
+        if totals[text] > 1:
+            seen[text] = seen.get(text, 0) + 1
+            if seen[text] > 1:
+                text = f"{text} ({seen[text]})"
+        out.append((text, value))
+    return out

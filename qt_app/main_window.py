@@ -196,7 +196,7 @@ _FAMILY_KEYWORDS = [
     ("königsindisch", "Königsindisch"), ("koenigsindisch", "Königsindisch"),
     ("nimzo", "Nimzo-Indisch"),
     ("damenindisch", "Damenindisch"), ("bogo", "Damenindisch/Bogo"),
-    ("grünfeld", "Grünfeld"), ("grunfeld", "Grünfeld"),
+    ("grünfeld", "Grünfeld"), ("grunfeld", "Grünfeld"), ("gruenfeld", "Grünfeld"),
     ("slawisch", "Slawisch"), ("slav", "Slawisch"),
     ("damen-gambit", "Damengambit"), ("damengambit", "Damengambit"),
     ("katalan", "Katalanisch"), ("catalan", "Katalanisch"),
@@ -206,6 +206,26 @@ _FAMILY_KEYWORDS = [
     ("budapest", "Budapester Gambit"), ("schmetterling", "Schmetterlingsindisch"),
     ("englisch", "Englisch"), ("english", "Englisch"),
 ]
+
+# Die Zugerkennung (opening_id.identify_opening) benennt Familien ausführlicher als die
+# Stichwortliste oben. Damit ein Kapitel nicht je nach Schreibweise seines Namens in zwei
+# verschiedenen Bibliotheks-Gruppen landet (»Grünfeld« / »Grünfeld-Verteidigung«), werden
+# ihre Namen auf dieselben Gruppennamen abgebildet.
+_FAMILY_FROM_MOVES = {
+    "Aljechin-Verteidigung": "Aljechin",
+    "Benko-Gambit": "Benoni/Benkö",
+    "Benoni": "Benoni/Benkö",
+    "Grünfeld-Verteidigung": "Grünfeld",
+    "Englische Eröffnung": "Englisch",
+    "Moderne Verteidigung": "Pirc/Modern",
+    "Pirc-Verteidigung": "Pirc/Modern",
+    "Russische Verteidigung (Petrow)": "Russisch (Petrow)",
+    "Ruy López": "Spanisch (Ruy López)",
+    "Slawische Verteidigung": "Slawisch",
+    "Semi-Slawisch": "Slawisch",
+    "Damengambit Abgelehnt": "Damengambit",
+    "Damengambit Angenommen": "Damengambit",
+}
 
 # Englische Anzeigenamen der Eröffnungsfamilien (für den Englisch-Modus).
 _FAMILY_EN = {
@@ -1147,8 +1167,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _editor_refresh_combo(self) -> None:
         self.editor_tree_combo.blockSignals(True)
         self.editor_tree_combo.clear()
-        for tree in self.tree_store.all():
-            self.editor_tree_combo.addItem(self._tname_unique(tree.name) or t("(ohne Namen)", "(unnamed)"), tree.id)
+        from opening_trainer.catalog import picker_entries
+        items = [(self._tname_unique(tree.name) or t("(ohne Namen)", "(unnamed)"), tree.id)
+                 for tree in self.tree_store.all()]
+        for text, tid in picker_entries(items):     # nach ECO sortiert, keine zwei gleichen Zeilen
+            self.editor_tree_combo.addItem(text, tid)
         if self.editor_tree is not None:
             idx = self.editor_tree_combo.findData(self.editor_tree.id)
             if idx >= 0:
@@ -5954,6 +5977,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return t(family, _FAMILY_EN.get(family, family))
         from opening_trainer.opening_id import identify_opening
         family = identify_opening(getattr(line, "moves_uci", None) or [])   # Kapitelname nichtssagend → Züge
+        family = _FAMILY_FROM_MOVES.get(family, family)
         if family:
             return t(family, _FAMILY_EN.get(family, family))
         return t("Sonstige", "Other")
