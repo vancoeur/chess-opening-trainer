@@ -101,6 +101,16 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-05 abends:** main = GitHub = Doku-Commit „screenshots and manual show the evaluation bar" + diese Notiz
+(kein Programmcode geändert; `/Applications` unverändert = Bundle aus `b2fbfa3`). Alle Doku-Bilder (README + Handbuch inkl.
+Kap. 16) zeigen jetzt den Bewertungsbalken; Render-Werkzeuge warten auf den Hintergrund-Stockfish. **Repertoire (Schwarz) fertig:**
+Caro-Kann-Kapitel „White's Perspective #8" + Schmetterlingsindisch entfernt; Gruppe C + KID (Nimzo 5…d5, KID 9…Ng4, Pirc A3 8…e5,
+A1 8…Qa5); 15 Lücken hinter den 28 Korrekturen geschlossen (eine Runde — Grundsatz: NICHT endlos Lücken nachschließen).
+**Zwischenspeicher in Produktion** (6497 Analysen, 6309 Meisterabfragen; Sicherung
+`~/Documents/OpeningTrainer-Produktionssicherung_2026-12-05_vor_Zwischenspeicher/`). Unterlagen:
+`~/Documents/OpeningTrainer-Befunde_2026-12-03/` (Fassung 8 = aktuell). Offen: Editor-Auswahlliste kürzt lange Namen; Grünfeld in der
+Bibliothek doppelt gruppiert; CHANGELOG `[Unreleased]` beim nächsten Release umbenennen.
+
 **Stand 2026-12-04 abends:** main = GitHub = `b2fbfa3` + diese Notiz. `/Applications` = Bundle aus `b2fbfa3` (Selbsttest
 14/14, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-04_vor_b2fbfa3/`).
 Heute: Schwarz-Lücken (673) geschlossen + eingesetzt; ECO-Code + Name überall (`067f4a5` Bibliothek, `b62e340` alle Seiten,
