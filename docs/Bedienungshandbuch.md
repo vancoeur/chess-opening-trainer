@@ -117,6 +117,9 @@ Eröffnung**, wie viel fällig bzw. neu ist — jeweils mit eigenem „üben"-Kn
 Alles auf einem Bildschirm, kein Hin- und Herspringen:
 
 - **Brett** links — du bist am Zug. Zieh den vorgesehenen Zug.
+- **Bewertungsbalken** links am Brett — beim Üben bleibt er **grau**, solange deine
+  Antwort noch offen ist (sonst würde er sie verraten), und zeigt die Stockfish-Bewertung,
+  sobald sie feststeht. Der runde **⇅-Knopf** unter dem Brett dreht es von Hand.
 - **Linien-Kontext** (z. B. „1.e4 …?") — zeigt, *wo* in der Linie du bist.
 - **„Idee"** zur Stellung — falls in deiner PGN ein Kommentar steht.
 - **Feedback** — z. B. „✓ Sitzt — nächste Wiederholung in 4 Tagen".
@@ -285,8 +288,17 @@ Editor gebaute Bäume erscheinen als eigene Sektion.
 
 Im Menü **Ansicht**: **Erscheinungsbild** (**Hell/Dunkel** — die Oberfläche schaltet
 sofort um und merkt sich die Wahl; im Dunkelmodus stellt sie automatisch ein passendes
-Brett ein), **Brettfarbe** (Grün/Holz/Blau/Grau) und **Sprache** (Deutsch/English,
-sofort umschaltbar).
+Brett ein), **Brettfarbe** (Grün/Holz/Blau/Grau), **Sprache** (Deutsch/English,
+sofort umschaltbar) und **»Bewertungsbalken zeigen«**.
+
+**Bewertungsbalken und Drehknopf an jedem Brett:** Alle Bretter (Editor, Üben,
+Repertoire-Baum, Gegen Stockfish, Explorer, Partie-Betrachter, Theorieanalyse) haben links
+einen Stockfish-Balken und darunter einen runden **⇅-Knopf** zum Drehen. Der helle Teil
+steht für Weiß, der dunkle für Schwarz; die Zahl am Balken ist die Bewertung in Bauern
+(Plus = Weiß steht besser). Bereits analysierte Stellungen (Theorieanalyse) erscheinen sofort, sonst
+rechnet Stockfish kurz im Hintergrund — immer nur für das gerade sichtbare Brett. Beim Üben
+bleibt der Balken grau, bis deine Antwort feststeht; im Blitz ist er aus. Ein von Hand
+gedrehtes Brett bleibt so bis zur nächsten Linie bzw. Übungsstellung.
 
 ---
 

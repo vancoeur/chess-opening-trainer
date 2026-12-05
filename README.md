@@ -107,8 +107,10 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
     Each finding is clickable to train.
   - **“Was my move good?”** — when you deviate while practising, the engine
     tells you whether your move was equal, slightly worse, or a mistake.
-  - **Evaluation bar** beside the analysis boards (repertoire check, game
-    viewer) when Stockfish is present.
+  - **Evaluation bar on every board** (left of the board, turns with it), plus a
+    round **⇅ flip button** under every board. While practising the bar stays grey
+    until your answer is settled; in Blitz it is off. Can be switched off under
+    View → “Show evaluation bar”.
   - **Sparring** — play the opening position out against Stockfish (three
     strengths), with take-back and a blunder hint.
 - **Lichess opening explorer** — see what is actually played in each position

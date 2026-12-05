@@ -110,8 +110,10 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
     einprägst. Jeder Fund ist anklickbar zum Üben.
   - **„War mein Zug gut?"** — weichst du beim Üben vom Repertoire-Zug ab, sagt
     die Engine, ob dein Zug gleichwertig, ungenau oder ein Fehler war.
-  - **Bewertungs-Leiste** neben den Analyse-Brettern (Repertoire-Prüfung,
-    Partie-Betrachter), sofern Stockfish vorhanden ist.
+  - **Bewertungsbalken an jedem Brett** (links neben dem Brett, dreht mit), dazu
+    ein runder **⇅-Drehknopf** unter jedem Brett. Beim Üben bleibt der Balken grau,
+    bis deine Antwort feststeht; im Blitz ist er aus. Abschaltbar unter
+    Ansicht → »Bewertungsbalken zeigen«.
   - **Sparring** — die Eröffnungsstellung gegen Stockfish ausspielen (drei
     Stärken), mit „Zug zurück" und Patzer-Hinweis.
 - **Lichess-Eröffnungsexplorer** — sehen, was in jeder Stellung tatsächlich

@@ -75,8 +75,25 @@ ev(["e2e4", "d7d5", "e4d5"], "Qxd5", "Qxd5", True)
 win.resize(1120, 720)
 
 
+def _wait_for_eval(timeout_s=8.0):
+    """Bewertungsbalken rechnen im Hintergrund — warten, bis Stockfish fertig ist,
+    sonst zeigt das Bild nur den grauen Platzhalter."""
+    import time
+    svc = win.eval_service
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        app.processEvents()
+        pending = any(p._timer.isActive() for p in svc._panels if hasattr(p, "_timer"))
+        if not pending and not svc._busy and svc._wanted is None:
+            break
+        time.sleep(0.05)
+
+
 def shot(name):
     for _ in range(5):                  # Fenster erst fertig aufbauen lassen, dann fotografieren
+        app.processEvents()
+    _wait_for_eval()
+    for _ in range(3):
         app.processEvents()
     from qt_app.ui_audit import text_overflows
     for p in text_overflows(win):

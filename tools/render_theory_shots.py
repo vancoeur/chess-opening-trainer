@@ -64,6 +64,18 @@ side_scroll = next(s for s in page.findChildren(QtWidgets.QScrollArea) if s is n
 def settle():
     for _ in range(5):
         app.processEvents()
+    # Bewertungsbalken rechnen im Hintergrund — warten, bis Stockfish fertig ist (max. 8 s).
+    import time
+    svc = win.eval_service
+    end = time.monotonic() + 8.0
+    while time.monotonic() < end:
+        app.processEvents()
+        pending = any(p._timer.isActive() for p in svc._panels if hasattr(p, "_timer"))
+        if not pending and not svc._busy and svc._wanted is None:
+            break
+        time.sleep(0.05)
+    for _ in range(3):
+        app.processEvents()
 
 
 def shot(name, widget=None):
