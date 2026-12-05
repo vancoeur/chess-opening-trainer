@@ -22,3 +22,11 @@ def language() -> str:
 def t(de: str, en: str) -> str:
     """Gibt je nach aktueller Sprache den deutschen oder englischen Text zurück."""
     return en if _LANG == "en" else de
+
+
+def n_(n: int, de_one: str, de_many: str, en_one: str, en_many: str) -> str:
+    """Zahl mit passendem Wort in der aktuellen Sprache: ``n_(1, "Stellung",
+    "Stellungen", "position", "positions")`` → »1 Stellung«, bei 3 → »3 Stellungen«."""
+    one = n == 1
+    word = (de_one if one else de_many) if _LANG == "de" else (en_one if one else en_many)
+    return f"{n} {word}"

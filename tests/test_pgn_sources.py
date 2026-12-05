@@ -64,8 +64,12 @@ def test_clear_repertoire_empties_sources(tmp_path, monkeypatch):
     win._add_pgn_source(str(SAMPLE))
     assert len(win._catalog()) == 3
     # _reset_repertoire fragt nach; den Dialog mit „Yes" beantworten
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
-                        staticmethod(lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes))
+    def fake_exec(box):
+        for b in box.buttons():
+            if box.buttonRole(b) == QtWidgets.QMessageBox.ButtonRole.DestructiveRole:
+                b.click()
+        return 0
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", fake_exec)
     win._reset_repertoire()
     assert win._catalog() == []
     assert win.settings_store.settings.pgn_sources == ()

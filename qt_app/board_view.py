@@ -65,10 +65,17 @@ class BoardView(QtWidgets.QWidget):
     moveRequested = QtCore.Signal(int, int)  # from_square, to_square
     positionChanged = QtCore.Signal()        # neue Stellung gesetzt (für den Bewertungsbalken)
     flippedChanged = QtCore.Signal(bool)     # tatsächliche Ausrichtung (True = Schwarz unten)
+    squareSizeChanged = QtCore.Signal(int)   # Feldgröße hat sich geändert (Fenster größer/kleiner)
 
-    def __init__(self, square_size: int = 74, margin: int = 22) -> None:
+    def __init__(self, square_size: int = 74, margin: int = 22, min_square: int | None = None) -> None:
+        """``square_size`` = gewünschte Feldgröße. Das Brett passt sich dem Platz an:
+        es schrumpft bis ``min_square`` (Standard ≈ 62 %), wenn das Fenster klein ist,
+        und lässt sich über ``set_preferred_square`` größer stellen."""
         super().__init__()
         self._geo = BoardGeometry(square_size=square_size, margin=margin)
+        self._pref_square = square_size
+        self._min_square = min(square_size, min_square or max(32, int(square_size * 0.62)))
+        self._piece_cache: dict = {}
         self._auto_flipped = False   # Ausrichtung, die die Seite vorgibt (Repertoire-Seite)
         self._user_flip = False      # von Hand gedreht (Drehknopf) — kehrt die Vorgabe um
         self.board = chess.Board()
@@ -88,9 +95,58 @@ class BoardView(QtWidgets.QWidget):
         self._anim_skip: int | None = None
         self._anim_pm = None
         self._anim_xy: tuple[int, int] | None = None
-        self._pieces = self._load_pieces(square_size)
+        self._pieces = self._pieces_for(square_size)
+        lo = self._canvas(self._min_square)
+        self.setMinimumSize(lo, lo)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Maximum)
         side = self._geo.canvas_size
-        self.setFixedSize(side, side)
+        self.resize(side, side)
+
+    # --- Größe: passt sich dem verfügbaren Platz an ---------------------------
+    def _canvas(self, square: int) -> int:
+        return square * 8 + 2 * self._geo.margin
+
+    def sizeHint(self) -> QtCore.QSize:
+        side = self._canvas(self._pref_square)
+        return QtCore.QSize(side, side)
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        side = self._canvas(self._min_square)
+        return QtCore.QSize(side, side)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return width
+
+    def preferred_square(self) -> int:
+        return self._pref_square
+
+    def set_preferred_square(self, square: int) -> None:
+        """Gewünschte Feldgröße (z. B. aus der Fensterhöhe); nie unter das Minimum."""
+        square = max(self._min_square, int(square))
+        if square != self._pref_square:
+            self._pref_square = square
+            self.updateGeometry()
+
+    def _pieces_for(self, size: int) -> dict:
+        if size not in self._piece_cache:
+            if len(self._piece_cache) > 6:
+                self._piece_cache.clear()
+            self._piece_cache[size] = self._load_pieces(size)
+        return self._piece_cache[size]
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        side = min(self.width(), self.height())
+        square = max(self._min_square, (side - 2 * self._geo.margin) // 8)
+        if square != self._geo.square_size:
+            self._geo = BoardGeometry(square_size=square, margin=self._geo.margin,
+                                      flipped=self._geo.flipped)
+            self._pieces = self._pieces_for(square)
+            self._cancel_anim()
+            self.squareSizeChanged.emit(square)
+        super().resizeEvent(event)
 
     def board_pixels(self) -> int:
         """Kantenlänge des eigentlichen 8×8-Spielfelds (ohne Koordinatenrand)."""
@@ -418,6 +474,18 @@ class EvalBar(QtWidgets.QWidget):
     def __init__(self, height: int, width: int = 28) -> None:
         super().__init__()
         self.setFixedSize(width, height)
+        self._hint_h = height
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(self.width(), self._hint_h)
+
+    def set_board_height(self, height: int, min_height: int | None = None) -> None:
+        """Höhe folgt dem Brett (das sich dem Fenster anpasst). ``min_height`` = kleinste
+        Brett-Höhe, damit der Balken das Schrumpfen des Bretts nicht blockiert."""
+        self._hint_h = height
+        self.setMinimumHeight(min(height, min_height if min_height is not None else height))
+        self.setMaximumHeight(height)
+        self.updateGeometry()
         self._cp = 0          # Centibauern aus Weiß-Sicht
         self._mate = 0        # signiert: + = Weiß setzt matt, 0 = kein Matt
         self._flipped = False

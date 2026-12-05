@@ -37,7 +37,7 @@ from qt_app.board_view import (
 from qt_app import i18n
 from qt_app.board_panel import BoardPanel, EvalService
 from qt_app import ui_style
-from qt_app.i18n import t
+from qt_app.i18n import n_, t
 from opening_trainer.mastery import mastery_bucket, summarize_mastery
 from opening_trainer.explorer import parse_explorer_response, percent
 from opening_trainer.game_review import review_game
@@ -125,11 +125,12 @@ QPushButton#seg:checked {{ background: {t['accent']}; border: 1px solid {t['acce
 
 /* Seitenleiste (feste Navigation links) */
 QWidget#sidebar {{ background: {t['side']}; border-right: 1px solid {t['border']}; }}
+QScrollArea#sidebarscroll, QScrollArea#sidebarscroll > QWidget > QWidget {{ background: {t['side']}; border: none; }}
 QLabel#brand {{ font-size: 17px; font-weight: 800; color: {t['text']}; padding: 2px 6px 2px 6px; }}
-QLabel#navgroup {{ color: {t['accent']}; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 16px 8px 5px 8px; }}
-QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: {R}px; padding: 9px 12px; color: {t['text']}; font-size: 14px; font-weight: 500; }}
+QLabel#navgroup {{ color: {t['accent']}; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 13px 8px 4px 8px; }}
+QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['text']}; font-size: 14px; font-weight: 500; }}
 QPushButton#nav:hover {{ background: {t['sel']}; }}
-QPushButton#navon {{ text-align: left; background: {t['accent']}; border: none; border-radius: {R}px; padding: 9px 12px; color: {t['on_accent']}; font-size: 14px; font-weight: 700; }}
+QPushButton#navon {{ text-align: left; background: {t['accent']}; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['on_accent']}; font-size: 14px; font-weight: 700; }}
 
 /* Dashboard-Karten der Startseite */
 QFrame#hero {{ background: {t['herotint']}; border: 1px solid {t['accent']}; border-radius: 16px; }}
@@ -1080,6 +1081,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         row = QtWidgets.QHBoxLayout()
         self.editor_tree_combo = ui_style.Combo()
+        self.editor_tree_combo.setMinimumWidth(470)   # lange ECO-Namen lesbar; das Brett gibt Platz ab
         self.editor_tree_combo.currentIndexChanged.connect(self._editor_combo_changed)
         new_btn = QtWidgets.QPushButton(t("＋ Neuer Baum", "＋ New tree"))
         new_btn.setObjectName("more")
@@ -1587,8 +1589,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_back_btn.clicked.connect(self._go_back)   # zur vorigen Seite
         side.addWidget(self.drill_back_btn, 0, QtCore.Qt.AlignLeft)
 
+        # Tasten beim Üben (nur auf dieser Seite): L = Lösung zeigen,
+        # Enter = »Verstanden, weiter« (wenn eine neue Stellung gezeigt wird).
+        sol.setToolTip(t("Taste L", "Key L"))
+        self.drill_learned_btn.setToolTip(t("Taste Enter", "Key Enter"))
+        for keys, slot in (("L", self._tree_drill_solution),
+                           ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key)):
+            sc = QtGui.QShortcut(QtGui.QKeySequence(keys), page)
+            sc.setContext(QtCore.Qt.WidgetWithChildrenShortcut)
+            sc.activated.connect(slot)
+
         layout.addLayout(side, 1)
         return page
+
+    def _drill_enter_key(self) -> None:
+        """Enter beim Üben: eine gerade gezeigte neue Stellung abhaken."""
+        if self.drill_learned_btn.isVisible() and self.drill_learned_btn.isEnabled():
+            self.drill_learned_btn.click()
 
     def _open_tree_drill(self) -> None:
         """Menü-Einstieg „Bäume üben": einen Baum wählen und drillen."""
@@ -2461,8 +2478,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # Knopf-Zahl selbsterklärend machen: fällige Wiederholungen + neue Stellungen.
         due_part = min(fc["today"], total)
         new_part = total - due_part
-        round_de = f"\nHeutige Runde: {due_part} Wiederholungen + {new_part} neue Stellungen." if total else ""
-        round_en = f"\nToday's round: {due_part} reviews + {new_part} new positions." if total else ""
+        _rd = n_(due_part, "Wiederholung", "Wiederholungen", "review", "reviews")
+        _nw = n_(new_part, "neue Stellung", "neue Stellungen", "new position", "new positions")
+        round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
+        round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
         self.home_forecast.setText(t(
             f"heute {fc['today']} fällig   ·   diese Woche {week_cum}   ·   noch nie geübt {fc['new']}" + round_de,
             f"today {fc['today']} due   ·   this week {week_cum}   ·   never trained {fc['new']}" + round_en))
@@ -2489,11 +2508,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"{weak} Stellungen wackeln noch — diese Runde übst du die "
                 f"{this_round} hartnäckigsten.",
                 f"{weak} positions still shaky — this round drills the "
-                f"{this_round} most stubborn."))
+                f"{this_round} most stubborn."))          # weak > Limit: immer Mehrzahl
         else:
             self.home_weak_label.setText(t(
-                f"{weak} Stellungen hast du zuletzt daneben gehabt — die wackligsten zuerst.",
-                f"{weak} positions you got wrong last time — the shakiest first."))
+                (f"{weak} Stellungen hast du zuletzt daneben gehabt — die wackligsten zuerst."
+                 if weak != 1 else "1 Stellung hast du zuletzt daneben gehabt."),
+                (f"{weak} positions you got wrong last time — the shakiest first."
+                 if weak != 1 else "1 position you got wrong last time.")))
         self.home_weak_btn.setText(t(
             f"▶  Schwächen üben  ({this_round})", f"▶  Drill weak spots  ({this_round})"))
         # Sichtbarkeit: Dashboard bei vorhandenem Repertoire, sonst Leer-Zustand.
@@ -2523,6 +2544,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_queue = list(items)
         self._due_total = len(self._due_queue)
         self._due_kind = kind
+        self._session_replay = (list(items), eyebrow, kind)   # für »Neu«: dieselbe Übung
         self._due_passed = self._due_wobbled = self._due_learned = 0
         self._hide_session_summary()
         self._due_session = True
@@ -2892,9 +2914,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"New — position {done + 1} of {self._due_total}. The move here is {san}. "
                 "Memorise it, then »Got it«."))
         else:
+            title_de, title_en = {"due": ("Heute fällig", "Due today"),
+                                  "weak": ("Schwächen", "Weak spots")}.get(self._due_kind, ("Übung", "Drill"))
             self.tree_drill_status.setText(t(
-                f"Heute fällig — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
-                f"Due today — position {done + 1} of {self._due_total}. Your move."))
+                f"{title_de} — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
+                f"{title_en} — position {done + 1} of {self._due_total}. Your move."))
         self._drill_update_context()
         self._drill_sync_eval()
 
@@ -2916,18 +2940,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tree_drill_line.setText("")
             self.tree_drill_note.setVisible(False)
             return
-        start = chess.Board(tr.tree.start_fen) if tr.tree.start_fen else chess.Board()
-        parts = []
-        b = start
-        for mv in tr.board.move_stack:
-            num = b.fullmove_number
-            dots = "." if b.turn == chess.WHITE else "…"
-            san = b.san(mv)                  # immer englische Notation (Entscheidung 2026-12-01)
-            parts.append(f"{num}{dots}{san}")
-            b.push(mv)
-        line = "  ".join(parts)
+        # Zugfolge »wie im Buch«: 1.e4 c6 2.d4 d5 (englische Notation, Entscheidung 2026-12-01)
+        from opening_trainer.catalog import mainline_text
+        moves = [mv.uci() for mv in tr.board.move_stack]
+        line = mainline_text(moves, max_plies=len(moves), start_fen=tr.tree.start_fen or None)
         if tr.is_user_turn() and not tr.is_finished():
-            line = (line + "   …?") if line else t("Du bist am Zug …?", "Your move …?")
+            line = (line + "  …?") if line else t("Du bist am Zug …?", "Your move …?")
         self.tree_drill_line.setText(line)
         # Idee = Kommentar des ersten vorgesehenen Zuges an dieser Stellung.
         # Rohe PGN-Zeichen-Anweisungen ([%cal]/[%csl]/…) raus — nur lesbarer Text.
@@ -3103,14 +3121,23 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"✓ Got it — next review in {x} {unit}."))
         else:
             self.tree_drill_feedback.setText(t(
-                "✓ Richtig (mit Hilfe) — kommt heute nochmal dran.",
-                "✓ Correct (with help) — comes up again today."))
+                "✓ Richtig (mit Hilfe) — bleibt fällig und kommt bald wieder.",
+                "✓ Correct (with help) — stays due and comes back soon."))
 
     def _tree_drill_restart(self) -> None:
         if self._blitz:
             self._start_blitz_session()          # »Neu« = neue Blitz-Runde
         elif self._due_session:
-            self._start_due_session()
+            # »Neu« startet DIESELBE Art Übung neu: Tagessitzung/Schwächen frisch
+            # berechnet, eine gezielte Auswahl (Kapitel, Stellung, Fehler) mit
+            # denselben Stellungen — früher sprang jede Übung in »Heute fällig«.
+            items, eyebrow, kind = getattr(self, "_session_replay", (None, None, "due"))
+            if kind == "due" or not items:
+                self._start_due_session()
+            elif kind == "weak":
+                self._start_weak_session()
+            else:
+                self._run_position_session(items, eyebrow, kind=kind)
         elif self._drill_tree is not None:
             self._start_tree_drill(self._drill_tree)
 
@@ -3220,6 +3247,27 @@ class MainWindow(QtWidgets.QMainWindow):
         if geo is not None:
             self.restoreGeometry(geo)
         self._fit_to_screen()
+
+    # Bretter wachsen mit dem Fenster (Grundgröße = Entwurfsgröße, Obergrenze je Seite).
+    _BOARD_GROWTH = (("tree_drill_board", 70, 88), ("spar_board", 74, 88), ("viewer_board", 70, 88),
+                     ("editor_board", 62, 72), ("explorer_board", 62, 72), ("reptree_board", 58, 68))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_boards()
+
+    def _fit_boards(self) -> None:
+        """Gewünschte Feldgröße der Bretter aus der Höhe des Inhaltsbereichs: auf einem
+        großen Bildschirm größer, nie unter der Entwurfsgröße (kleiner wird ein Brett nur,
+        wenn der Platz fehlt — das regelt das Layout)."""
+        stack = getattr(self, "stack", None)
+        if stack is None:
+            return
+        by_height = (stack.height() - 52 - 44 - 40) // 8     # Seitenränder, Koordinatenrand, Drehknopf
+        for attr, base, cap in self._BOARD_GROWTH:
+            board = getattr(self, attr, None)
+            if board is not None:
+                board.set_preferred_square(max(base, min(cap, by_height)))
 
     def _fit_to_screen(self) -> None:
         """Fenster nie größer als der sichtbare Bildschirm (auch nicht durch eine früher
@@ -3774,16 +3822,36 @@ class MainWindow(QtWidgets.QMainWindow):
         dlg.exec()
 
     def _reset_repertoire(self) -> None:
-        if QtWidgets.QMessageBox.question(
-            self, t("Repertoire leeren", "Clear repertoire"),
-            t("Alles aus der App entfernen — geladene PGN-Quellen UND alle "
-              "Repertoire-Bäume (auch selbst gebaute/importierte)? Deine PGN-Dateien "
-              "auf der Platte bleiben unberührt; nur der Inhalt der App wird geleert.",
-              "Remove everything from the app — loaded PGN sources AND all repertoire "
-              "trees (including ones you built/imported)? Your PGN files on disk stay "
-              "untouched; only the app's content is cleared."),
-        ) != QtWidgets.QMessageBox.StandardButton.Yes:
+        own = sum(1 for tr in self.tree_store.all() if "_auto" not in tr.headers)
+        warn_de = (f"\n\nAchtung: {n_(own, 'selbst gebautes oder bearbeitetes Kapitel', 'selbst gebaute oder bearbeitete Kapitel', '', '')} "
+                   "gibt es nur in der App — sie werden mit gelöscht." if own else "")
+        warn_en = (f"\n\nNote: {n_(own, '', '', 'chapter you built or edited exists', 'chapters you built or edited exist')} "
+                   "only in the app — they are deleted too." if own else "")
+        box = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Icon.Warning, t("Repertoire leeren?", "Clear repertoire?"),
+            t("Alles aus der App entfernen — geladene PGN-Quellen UND alle Repertoire-Bäume? "
+              "Deine PGN-Dateien auf der Platte bleiben unberührt; nur der Inhalt der App wird geleert. "
+              "Eine Sicherung der Bäume bleibt im Datenordner liegen." + warn_de,
+              "Remove everything from the app — loaded PGN sources AND all repertoire trees? "
+              "Your PGN files on disk stay untouched; only the app's content is cleared. "
+              "A backup of the trees is kept in the data folder." + warn_en),
+            QtWidgets.QMessageBox.StandardButton.NoButton, self)
+        clear_btn = box.addButton(t("Alles leeren", "Clear everything"),
+                                  QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+        cancel_btn = box.addButton(t("Abbrechen", "Cancel"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_btn)            # Enter leert NICHT
+        box.exec()
+        if box.clickedButton() is not clear_btn:
             return
+        if self.trees_path.exists():                # Sicherung: auch selbst gebaute Bäume rettbar
+            import shutil
+            from datetime import datetime
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            try:
+                shutil.copyfile(self.trees_path,
+                                self.trees_path.with_name(f"{self.trees_path.name}.vor-leeren-{stamp}"))
+            except OSError:
+                pass
         self.settings_store.update(pgn_sources=(), last_pgn_path="", last_pgn_folder="", last_pgn_kind="")
         self.settings_store.save(self.settings_path)
         # ALLE Bäume leeren (auch Nicht-Auto): sonst überleben alte/verwaiste Bäume
@@ -3889,7 +3957,16 @@ class MainWindow(QtWidgets.QMainWindow):
         root = QtWidgets.QHBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        root.addWidget(self._build_sidebar())
+        # Seitenleiste in einem rahmenlosen Rollbereich: auf kleinen Bildschirmen
+        # (MacBook 1280×800) erzwingt sie keine Mindesthöhe, sondern rollt notfalls.
+        side_scroll = QtWidgets.QScrollArea()
+        side_scroll.setObjectName("sidebarscroll")
+        side_scroll.setWidget(self._build_sidebar())
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        side_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        side_scroll.setFixedWidth(244)
+        root.addWidget(side_scroll)
         # Orientierungs-Label bleibt (unsichtbar) erhalten, damit Fenstertitel-Code
         # weiterläuft — die eigentliche Überschrift steht jetzt je Seite im Inhalt.
         self.page_head = QtWidgets.QLabel("")
@@ -4983,8 +5060,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if show_neu:
             for r in (r for r in rows if r["bucket"] == "neu"):
                 self._add_progress_row(r["tree"], t(
-                    f"⚪ neu · noch nie geübt · {r['positions_total']} Stellungen",
-                    f"⚪ new · never trained · {r['positions_total']} positions"))
+                    f"⚪ neu · noch nie geübt · " + n_(r['positions_total'], "Stellung", "Stellungen", "position", "positions"),
+                    f"⚪ new · never trained · " + n_(r['positions_total'], "Stellung", "Stellungen", "position", "positions")))
                 shown += 1
         if show_sitzt:
             for r in sorted((r for r in rows if r["bucket"] == "sitzt"), key=lambda r: -r["accuracy"]):
@@ -5955,8 +6032,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stats_list.setVisible(True)
 
         text = t(
-            f"Trefferquote gesamt {round(overview.accuracy * 100)} %      {overview.attempts} Züge geübt",
-            f"Overall accuracy {round(overview.accuracy * 100)}%      {overview.attempts} moves trained",
+            f"Trefferquote gesamt {round(overview.accuracy * 100)} %      "
+            + n_(overview.attempts, "Zug", "Züge", "move", "moves") + " geübt",
+            f"Overall accuracy {round(overview.accuracy * 100)}%      "
+            + n_(overview.attempts, "Zug", "Züge", "move", "moves") + " trained",
         )
         if overview.session_count >= 2 and overview.first_accuracy is not None and overview.last_accuracy is not None:
             if overview.last_accuracy > overview.first_accuracy:
@@ -5979,8 +6058,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stats_drill_all.setVisible(False)
             return
         self.stats_sub.setText(t(
-            f"Diese {len(problems)} Stellungen sitzen noch nicht — klick eine an, um sie gezielt zu üben:",
-            f"These {len(problems)} positions aren't solid yet — click one to drill it:",
+            (f"Diese {len(problems)} Stellungen sitzen noch nicht — klick eine an, um sie gezielt zu üben:"
+             if len(problems) != 1 else "Diese Stellung sitzt noch nicht — klick sie an, um sie gezielt zu üben:"),
+            (f"These {len(problems)} positions aren't solid yet — click one to drill it:"
+             if len(problems) != 1 else "This position isn't solid yet — click it to drill it:"),
         ))
         this_round = min(len(problems), WEAK_SESSION_LIMIT)
         self.stats_drill_all.setText(t(
@@ -6332,7 +6413,8 @@ class MainWindow(QtWidgets.QMainWindow):
         trainable = [l for l in self._filtered_lines() if l.moves_uci]
         if key in ("white", "black"):
             side = t("Weiß", "White") if key == "white" else t("Schwarz", "Black")
-            self.lib_sub.setText(t(f"{len(trainable)} Eröffnungen in deinem {side}-Repertoire.", f"{len(trainable)} openings in your {side} repertoire."))
+            _cnt = n_(len(trainable), "Eröffnung", "Eröffnungen", "opening", "openings")
+            self.lib_sub.setText(t(f"{_cnt} in deinem {side}-Repertoire.", f"{_cnt} in your {side} repertoire."))
         elif key == "none":
             self.lib_sub.setText(t(
                 "Noch keinem Repertoire zugeordnet. Wähle eine aus und ordne sie unten zu.",
@@ -6500,8 +6582,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._ask_and_assign_side(Path(path).name)
         self._open_library()                 # Ergebnis sichtbar machen (Feedback am richtigen Ort)
         self.lib_sub.setText(t(
-            f"{added} Eröffnungen hinzugefügt — {len(self._catalog())} insgesamt. Klick eine an, um sie im Repertoire-Baum zu öffnen.",
-            f"Added {added} openings — {len(self._catalog())} in total. Click one to open it in the repertoire tree."))
+            n_(added, "Eröffnung", "Eröffnungen", "", "") + f" hinzugefügt — {len(self._catalog())} insgesamt. Klick eine an, um sie im Repertoire-Baum zu öffnen.",
+            "Added " + n_(added, "", "", "opening", "openings") + f" — {len(self._catalog())} in total. Click one to open it in the repertoire tree."))
         errs = self._pgn_issues_for([path])
         if errs:
             self.lib_sub.setText(self.lib_sub.text() + "   ⚠ " + self._pgn_issue_summary(errs) + t(
@@ -6522,12 +6604,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 continue
             if st["branches"] > 0:
                 parts.append(t(
-                    f"{label}: {st['lines']} Linien → 1 Baum mit {st['branches']} Verzweigungen.",
-                    f"{label}: {st['lines']} lines → 1 tree with {st['branches']} branches."))
+                    f"{label}: " + n_(st['lines'], "Linie", "Linien", "line", "lines") + " → 1 Baum mit "
+                    + n_(st['branches'], "Verzweigung", "Verzweigungen", "branch", "branches") + ".",
+                    f"{label}: " + n_(st['lines'], "Linie", "Linien", "line", "lines") + " → 1 tree with "
+                    + n_(st['branches'], "Verzweigung", "Verzweigungen", "branch", "branches") + "."))
             else:
                 parts.append(t(
-                    f"{label}: {st['lines']} Linien — rein linear, keine Verzweigungen.",
-                    f"{label}: {st['lines']} lines — purely linear, no branches."))
+                    f"{label}: " + n_(st['lines'], "Linie", "Linien", "line", "lines") + " — rein linear, keine Verzweigungen.",
+                    f"{label}: " + n_(st['lines'], "Linie", "Linien", "line", "lines") + " — purely linear, no branches."))
         return parts
 
     def _show_tree_report(self, source: str | None = None) -> None:
@@ -6605,8 +6689,8 @@ class MainWindow(QtWidgets.QMainWindow):
         assigned = self._auto_fill_sides_by_filename()   # je Datei aus dem Namen (Weiss…/Schwarz…)
         catalog = self._catalog()
         unassigned = sum(1 for l in catalog if self._side_of_line(l) is None)
-        msg_de = f"{added} Eröffnungen aus dem Ordner hinzugefügt — {len(catalog)} insgesamt."
-        msg_en = f"Added {added} openings from the folder — {len(catalog)} in total."
+        msg_de = n_(added, "Eröffnung", "Eröffnungen", "", "") + f" aus dem Ordner hinzugefügt — {len(catalog)} insgesamt."
+        msg_en = "Added " + n_(added, "", "", "opening", "openings") + f" from the folder — {len(catalog)} in total."
         if assigned:
             msg_de += f" {assigned} automatisch zugeordnet."
             msg_en += f" {assigned} auto-assigned."

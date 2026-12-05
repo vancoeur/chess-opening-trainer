@@ -314,9 +314,15 @@ class BoardPanel(QtWidgets.QWidget):
         col.addStretch(1)
         lay.addLayout(col)
         lay.addWidget(board, 0, QtCore.Qt.AlignTop)
-        # Feste Größe: Balken sitzt überall gleich dicht am Brett, auch wenn die
-        # Seite dem Rahmen mehr Platz gibt.
-        self.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+        # Rahmen nimmt höchstens so viel Platz wie das Brett will (Balken bleibt dicht
+        # am Brett), darf aber schrumpfen, wenn das Fenster klein ist.
+        self.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Maximum)
+        # Balkenhöhe folgt dem Brett (auch beim eigenen Balken von »Gegen Stockfish«).
+        min_px = board.minimumSizeHint().height() - 2 * board.board_offset()
+        if hasattr(self.bar, "set_board_height"):
+            self.bar.set_board_height(board.board_pixels(), min_px)
+            board.squareSizeChanged.connect(
+                lambda _s: self.bar.set_board_height(board.board_pixels(), min_px))
         # Ohne Balken soll das Brett nicht seitlich springen: Platz bleibt reserviert.
         sp = self.bar.sizePolicy()
         sp.setRetainSizeWhenHidden(True)

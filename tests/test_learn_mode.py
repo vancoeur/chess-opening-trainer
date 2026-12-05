@@ -95,3 +95,19 @@ def test_manual_checkbox_stays_in_sync_after_due_session(tmp_path, monkeypatch):
     win._start_due_session()                         # Tagessitzung setzt _drill_manual intern auf False
     win._start_tree_drill(_sided_tree(win))          # zurück in den Baum-Drill
     assert win._drill_manual == win.drill_manual_check.isChecked()   # Häkchen ist maßgeblich, kein Widerspruch
+
+
+def test_line_context_reads_like_a_book(tmp_path, monkeypatch):
+    """Zugfolge beim Üben »wie im Buch«: 1.e4 e5 2.Nf3 — nicht »1.e4 1…e5 2.Nf3«."""
+    import re
+    win = _win(tmp_path, monkeypatch)
+    win._drill_learn_new = False
+    win._start_due_session()
+    tr = win._tree_trainer
+    while len(tr.board.move_stack) < 2 and not tr.is_finished():   # mind. ein Zugpaar
+        sol = tr.expected_solution()
+        tr.play_user_move_uci(sol.uci)
+    win._drill_update_context()
+    txt = win.tree_drill_line.text()
+    assert re.search(r"\d…", txt) is None or txt.startswith("1…"), txt
+    assert "  " not in txt.replace("  …?", ""), txt
