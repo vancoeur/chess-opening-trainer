@@ -23,8 +23,17 @@ def _start_board(tree: RepertoireTree) -> chess.Board:
 
 class PositionTrainer:
     def __init__(self, tree: RepertoireTree, side: chess.Color, start_node_id: str | None = None,
-                 opponent_pick=None, auto_opponent: bool = True) -> None:
+                 opponent_pick=None, auto_opponent: bool = True,
+                 alt_book: dict | None = None, alt_trees: dict | None = None) -> None:
         self.tree = tree
+        # Zugumstellung: dieselbe Stellung kann in einem ANDEREN Kapitel eine andere
+        # (ebenfalls eigene) Fortsetzung haben. ``alt_book`` = Stellungsbuch aller
+        # Kapitel dieser Seite (position_book.build_position_book), ``alt_trees`` =
+        # Knoten-ID -> Kapitel. Ein dort vorgesehener Zug gilt als richtig; geübt wird
+        # dann in jenem Kapitel weiter.
+        self._alt_book = alt_book or {}
+        self._alt_trees = alt_trees or {}
+        self.switched_chapter: str | None = None   # Name, wenn zuletzt ins andere Kapitel gewechselt
         self.side = side
         # auto_opponent=True: Gegnerzüge werden automatisch gespielt (Standard).
         # False: der Nutzer spielt die Gegnerzüge selbst (muss ein vorbereiteter Ast sein).
@@ -129,6 +138,23 @@ class PositionTrainer:
         self.last_move_uci = move_uci
         return True
 
+    def _switch_to_other_chapter(self, move_uci: str) -> bool:
+        """Steht ``move_uci`` in DIESER Stellung in einem anderen Kapitel derselben
+        Seite, dorthin wechseln (gleiche Stellung, anderer Knoten). True bei Erfolg."""
+        entry = self._alt_book.get(self.board.epd())
+        if entry is None or move_uci not in entry.moves:
+            return False
+        for nid in sorted(entry.node_ids.get(move_uci, ())):
+            tree = self._alt_trees.get(nid)
+            node = tree.nodes.get(nid) if tree is not None else None
+            if node is None or node.parent_id is None:
+                continue
+            self.tree = tree
+            self.node = tree.nodes[node.parent_id]
+            self.switched_chapter = tree.name
+            return True
+        return False
+
     # --- Spielen --------------------------------------------------------
     def play_user_move_uci(self, move_uci: str) -> MoveResult:
         self.last_wrong_uci = None
@@ -153,7 +179,10 @@ class PositionTrainer:
 
         played_san = self.board.san(played)
         sol = self.expected_solution()
-        if played.uci() not in self.expected_moves():
+        self.switched_chapter = None
+        if played.uci() not in self.expected_moves() and self._switch_to_other_chapter(played.uci()):
+            pass                                   # richtig — steht in einem anderen Kapitel
+        elif played.uci() not in self.expected_moves():
             self.last_wrong_uci = played.uci()
             return MoveResult("wrong", "Falscher Zug.",
                               expected_san=sol.san if sol else None,
@@ -169,7 +198,9 @@ class PositionTrainer:
         replies = self._auto_advance()
         auto_san, auto_uci = (replies[-1] if replies else (None, None))
 
-        if self.is_finished():
+        if self.switched_chapter:
+            message = f"Richtig — so steht es im Kapitel »{self.switched_chapter}«."
+        elif self.is_finished():
             message = "Richtig. Linie abgeschlossen."
         elif auto_san:
             message = f"Richtig. Programm spielt: {auto_san}"

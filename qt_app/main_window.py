@@ -1636,7 +1636,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # Gegner wählt an Verzweigungen zufällig -> über mehrere Durchläufe werden
         # ALLE vorbereiteten Äste geübt. Im manuellen Modus spielt der Nutzer Weiß selbst.
         self._tree_trainer = PositionTrainer(
-            tree, side, opponent_pick=random.choice, auto_opponent=not self._drill_manual)
+            tree, side, opponent_pick=random.choice, auto_opponent=not self._drill_manual,
+            **self._transposition_book(side))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
         self.tree_drill_board.train_color = side
@@ -1740,7 +1741,7 @@ class MainWindow(QtWidgets.QMainWindow):
         rows: list = []
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
         for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-            trees = self.tree_store.by_side(side_name)
+            trees = self._trainable_trees(side_name)
             rows += due_breakdown(trees, color, self.position_schedule, today)
             f = due_forecast(trees, color, self.position_schedule, today)
             for k in fc:
@@ -1774,6 +1775,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.due_overview_list.setItemWidget(item, row)
                 self._fit_row(item, row)
 
+    def _trainable_trees(self, side_name: str) -> list:
+        """Kapitel einer Seite für »Heute fällig« und dessen Zahlen — OHNE Lehrmaterial
+        (Musterpartien, Mittelspielpläne, Einführungen …). Diese bleiben im Repertoire-
+        Baum sichtbar und lassen sich dort gezielt üben, landen aber nicht im täglichen
+        Lernplan. Stellungen, die zugleich in einem echten Eröffnungskapitel stehen,
+        bleiben über jenes Kapitel fällig."""
+        from opening_trainer.comments import is_instructional
+        return [tr for tr in self.tree_store.by_side(side_name) if not is_instructional(tr.name)]
+
     def _due_items(self, only_tree=None, only_side=None) -> list:
         """Heute fällige/neue eigene Stellungen — über das ganze Repertoire (beide
         Seiten), oder nur für eine Eröffnung (``only_tree``) bzw. eine Seite
@@ -1790,7 +1800,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if only_side in ("white", "black"):
             sides = ((only_side, chess.WHITE if only_side == "white" else chess.BLACK),)
         for side_name, color in sides:
-            trees = self.tree_store.by_side(side_name)
+            trees = self._trainable_trees(side_name)
             for tree, node_id in due_drill_items(trees, color, self.position_schedule, today):
                 items.append((tree, node_id, color))
         return items
@@ -2433,7 +2443,7 @@ class MainWindow(QtWidgets.QMainWindow):
         today = date.today()
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
         for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-            f = due_forecast(self.tree_store.by_side(side_name), color, self.position_schedule, today)
+            f = due_forecast(self._trainable_trees(side_name), color, self.position_schedule, today)
             for k in fc:
                 fc[k] += f[k]
         has_rep = bool(self.tree_store.all())
@@ -2642,7 +2652,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._due_queue = self._blitz_shuffled()
         tree, node_id, color = self._due_queue[0]
         from opening_trainer.position_training import PositionTrainer
-        self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True)
+        self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True,
+                                             **self._transposition_book(color))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
         self._drill_learn_active = False
@@ -2739,7 +2750,7 @@ class MainWindow(QtWidgets.QMainWindow):
         today = date.today()
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
         for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-            f = due_forecast(self.tree_store.by_side(side_name), color, self.position_schedule, today)
+            f = due_forecast(self._trainable_trees(side_name), color, self.position_schedule, today)
             for k in fc:
                 fc[k] += f.get(k, 0)
         return fc
@@ -2845,7 +2856,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         tree, node_id, color = self._due_queue[0]
         from opening_trainer.position_training import PositionTrainer
-        self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True)
+        self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True,
+                                             **self._transposition_book(color))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
         self.tree_drill_board.edit_mode = False
@@ -3040,6 +3052,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.position_schedule.set_card(epd_before, new_card)
             self.position_schedule.save(self.position_schedule_path)
             self._show_next_review(new_card, passed)
+            if tr.switched_chapter:                 # Zugumstellung: richtig, anderes Kapitel
+                chap = self._tname(tr.switched_chapter)
+                note = (t(f"Dein Zug steht im Kapitel »{chap}«.", f"Your move is in the chapter »{chap}«.")
+                        if self._due_session else
+                        t(f"Dein Zug steht im Kapitel »{chap}« — dort geht es weiter.",
+                          f"Your move is in the chapter »{chap}« — continuing there."))
+                self.tree_drill_feedback.setText(self.tree_drill_feedback.text() + "\n" + note)
             # Bei »mit Hilfe« (passed=False) den zuvor gespielten FALSCHEN Zug
             # protokollieren, nicht den jetzt korrekten — sonst zeigt die Statistik
             # als »du spieltest« immer den richtigen Zug.
@@ -3057,6 +3076,21 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._due_present_current()
             else:
                 self._tree_drill_present()
+
+    def _transposition_book(self, color) -> dict:
+        """Stellungsbuch ALLER Kapitel einer Seite für den Trainer (Zugumstellung:
+        ein Zug aus einem anderen Kapitel zählt als richtig). Zwischengespeichert,
+        neu gebaut, sobald sich Kapitel oder Züge ändern."""
+        from opening_trainer.position_book import build_position_book
+        trees = self.tree_store.by_side("white" if color == chess.WHITE else "black")
+        sig = (color, id(self.tree_store), hash(tuple(
+            (t.id, nid, n.move_uci, n.parent_id) for t in trees for nid, n in t.nodes.items())))
+        cache = getattr(self, "_transpo_cache", None)
+        if cache is None or cache[0] != sig:
+            node_tree = {nid: tr for tr in trees for nid in tr.nodes}
+            cache = (sig, {"alt_book": build_position_book(trees, color), "alt_trees": node_tree})
+            self._transpo_cache = cache
+        return cache[1]
 
     def _show_next_review(self, card, passed: bool) -> None:
         """Macht die Spaced-Repetition-Mechanik sichtbar: wann die Stellung wieder
