@@ -123,7 +123,7 @@ Alles auf einem Bildschirm, kein Hin- und Herspringen:
 - **Linien-Kontext** (z. B. „1.e4 …?") — zeigt, *wo* in der Linie du bist.
 - **„Idee"** zur Stellung — falls in deiner PGN ein Kommentar steht.
 - **Feedback** — z. B. „✓ Sitzt — nächste Wiederholung in 4 Tagen".
-- Knöpfe: **Lösung zeigen** (Taste **L**), **Neu** (dieselbe Übung von vorn); bei einer neuen Stellung
+- Knöpfe: **Lösung zeigen** (Taste **L**, bei englischer Oberfläche **S**), **Neu** (dieselbe Übung von vorn); bei einer neuen Stellung
   **„Verstanden, weiter"** (Taste **Enter**).
 
 Richtig → der Gegnerzug kommt automatisch, nächste Stellung. Falsch → kurzer
@@ -319,7 +319,7 @@ gedrehtes Brett bleibt so bis zur nächsten Linie bzw. Übungsstellung.
 | ⌘E | Repertoire-Editor |
 | ⌘D | Heute fällig |
 | ⌘T | Baum frei durchspielen |
-| L / Enter | (beim Üben) Lösung zeigen / neue Stellung »Verstanden, weiter« |
+| L (englisch: S) / Enter | (beim Üben) Lösung zeigen / neue Stellung »Verstanden, weiter« |
 | ⌘Z | (im Editor) letzte Änderung rückgängig |
 
 ---

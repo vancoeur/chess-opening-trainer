@@ -890,6 +890,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
         self._restore_pages_after_rebuild(theory_snap, tuv_was_running, viewer_was_analysing, tuv_shown_sig)
+        self._editor_update_undo()          # neuer »Rückgängig«-Knopf: Zustand der Historie zeigen
 
     def _restore_pages_after_rebuild(self, theory_snap, tuv_was_running: bool, viewer_was_analysing: bool,
                                      tuv_shown_sig=None) -> None:
@@ -1151,9 +1152,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_undo_btn.setObjectName("more")
         self.editor_undo_btn.setEnabled(False)
         self.editor_undo_btn.clicked.connect(self._editor_undo)
-        undo_sc = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Undo, page)   # ⌘Z, nur auf dieser Seite
-        undo_sc.setContext(QtCore.Qt.WidgetWithChildrenShortcut)
-        undo_sc.activated.connect(self._editor_undo)
+        self._page_shortcut(page, QtGui.QKeySequence.StandardKey.Undo, self._editor_undo)   # ⌘Z
         nav.addWidget(self.editor_undo_btn)
         nav.addWidget(start_btn)
         nav.addWidget(export_btn)
@@ -1577,6 +1576,7 @@ class MainWindow(QtWidgets.QMainWindow):
         btns.setContentsMargins(0, 0, 0, 0)
         sol = QtWidgets.QPushButton(t("Lösung zeigen", "Show solution"))
         sol.clicked.connect(self._tree_drill_solution)
+        self.drill_solution_btn = sol          # im Blitz ausgeblendet (würde den Zug verraten)
         again = QtWidgets.QPushButton(t("Neu", "Restart"))
         again.clicked.connect(self._tree_drill_restart)
         btns.addWidget(sol)
@@ -1589,18 +1589,44 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_back_btn.clicked.connect(self._go_back)   # zur vorigen Seite
         side.addWidget(self.drill_back_btn, 0, QtCore.Qt.AlignLeft)
 
-        # Tasten beim Üben (nur auf dieser Seite): L = Lösung zeigen,
-        # Enter = »Verstanden, weiter« (wenn eine neue Stellung gezeigt wird).
-        sol.setToolTip(t("Taste L", "Key L"))
+        # Tasten beim Üben (nur auf dieser Seite): Lösung zeigen = Anfangsbuchstabe in
+        # der Oberflächensprache (DE »L«ösung, EN »S«how solution; der Sprachwechsel baut
+        # die Seite neu, die Taste wechselt mit), Enter = »Verstanden, weiter«.
+        sol_key = self.drill_solution_key()
+        sol.setToolTip(t(f"Taste {sol_key}", f"Key {sol_key}"))
         self.drill_learned_btn.setToolTip(t("Taste Enter", "Key Enter"))
-        for keys, slot in (("L", self._tree_drill_solution),
+        for keys, slot in ((sol_key, self._tree_drill_solution),
                            ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key)):
-            sc = QtGui.QShortcut(QtGui.QKeySequence(keys), page)
-            sc.setContext(QtCore.Qt.WidgetWithChildrenShortcut)
-            sc.activated.connect(slot)
+            self._page_shortcut(page, keys, slot)
 
         layout.addLayout(side, 1)
         return page
+
+    def _page_shortcut(self, page: QtWidgets.QWidget, keys, slot) -> None:
+        """Tastenkürzel einer Seite, das im GANZEN Fenster gilt, solange die Seite sichtbar ist.
+
+        Auf dem Mac holen Knöpfe und das Brett beim Klicken keinen Tastaturfokus — er bleibt
+        in der Seitenleiste. Ein seitengebundenes Kürzel (WidgetWithChildren) feuerte dort
+        nie (Red-Team 2026-12-05). WindowShortcut am Seiten-Widget ist nur aktiv, solange die
+        Seite im Stapel sichtbar ist; beim Neuaufbau (Sprachwechsel) verschwindet es mit ihr.
+        In Textfeldern bleibt die Taste beim Textfeld (Buchstaben tippen, ⌘Z im Text)."""
+        sc = QtGui.QShortcut(QtGui.QKeySequence(keys), page)
+        sc.setContext(QtCore.Qt.WindowShortcut)
+
+        def fire() -> None:
+            if not page.isVisible():
+                return
+            fw = QtWidgets.QApplication.focusWidget()
+            if isinstance(fw, (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)) \
+                    and not fw.isReadOnly():
+                return
+            slot()
+        sc.activated.connect(fire)
+
+    @staticmethod
+    def drill_solution_key() -> str:
+        """Taste für »Lösung zeigen« in der aktuellen Sprache."""
+        return t("L", "S")
 
     def _drill_enter_key(self) -> None:
         """Enter beim Üben: eine gerade gezeigte neue Stellung abhaken."""
@@ -1934,12 +1960,16 @@ class MainWindow(QtWidgets.QMainWindow):
         names = "\n".join(f"  • {n}" for n in self._damaged_files)
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
-        box.setWindowTitle(t("Beschädigte Datei", "Damaged file"))
+        one = len(self._damaged_files) == 1
+        box.setWindowTitle(n_(len(self._damaged_files), "Beschädigte Datei", "Beschädigte Dateien",
+                              "Damaged file", "Damaged files"))
         box.setText(t(
-            "Beim Start war eine gespeicherte Datei beschädigt:\n" + names +
+            ("Beim Start war eine gespeicherte Datei beschädigt:\n" if one
+             else "Beim Start waren gespeicherte Dateien beschädigt:\n") + names +
             "\n\nAlles Lesbare wurde übernommen, nur kaputte Einträge wurden "
             "übersprungen. Das Original liegt unverändert als Kopie »….defekt« im Ordner:\n" + folder,
-            "A saved file was damaged at startup:\n" + names +
+            ("A saved file was damaged at startup:\n" if one
+             else "Saved files were damaged at startup:\n") + names +
             "\n\nEverything readable was kept; only broken entries were skipped. "
             "The original is kept unchanged as a »….defekt« copy in:\n" + folder))
         box.setAttribute(QtCore.Qt.WA_DeleteOnClose)
@@ -2649,6 +2679,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_manual_check.setVisible(False)
         self.drill_learn_check.setVisible(False)
         self.drill_learned_btn.setVisible(False)
+        self.drill_solution_btn.setVisible(False)  # Blitz: kein Zug-Verraten (Knopf + Taste)
         self.blitz_bar.setVisible(True)
         self._blitz_update_labels()
         self._due_queue = self._blitz_shuffled()
@@ -2713,6 +2744,7 @@ class MainWindow(QtWidgets.QMainWindow):
         »Lösung zeigen« die letzte Stellung noch farbig markieren kann."""
         self._blitz_timer.stop()
         self._blitz_over = True
+        self.drill_solution_btn.setVisible(True)   # nach Ablauf darf man nachsehen (zählt nicht mehr)
         self.tree_drill_status.setText(t(
             f"⏱ Zeit! Endstand: {self._blitz_score} Treffer. »Neu« startet eine neue Runde.",
             f"⏱ Time! Final score: {self._blitz_score}. »Restart« for another round."))
@@ -2724,6 +2756,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz = False
         self._blitz_over = False
         self.blitz_bar.setVisible(False)
+        self.drill_solution_btn.setVisible(True)
 
     def _drill_positions_for_fens(self, fens, eyebrow: str, kind: str = "targeted") -> None:
         """Lenkt die alten Einzelstellungs-Drills (Statistik-Fehler, »Fehler
@@ -3143,7 +3176,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _tree_drill_solution(self) -> None:
         tr = self._tree_trainer
-        if tr is None:
+        if tr is None or (self._blitz and not self._blitz_over):   # laufender Blitz: geschenkter Punkt
             return
         sol = tr.expected_solution()
         if sol is not None:
@@ -3160,7 +3193,7 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setText(t(
             "<b>So legst du los:</b>"
             "<ul>"
-            "<li><b>Eigenes Repertoire laden:</b> »Alle Eröffnungen ansehen …« → "
+            "<li><b>Eigenes Repertoire laden:</b> Seitenleiste »Alle Eröffnungen« → "
             "»PGN laden …« — z. B. eine als PGN exportierte Lichess-Studie. Oder "
             "probier zuerst die <b>Beispiel-Eröffnungen</b> auf dem Startbildschirm.</li>"
             "<li><b>Üben:</b> Spiel die richtigen Züge aufs Brett. Die App plant "
@@ -3172,7 +3205,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>Partien auswerten:</b> lade eine PGN deiner gespielten Partien und "
             "sieh, wo du vom Repertoire abgewichen bist und wo du gepatzt hast.</li>"
             "<li><b>Verzweigte Repertoires (Bäume):</b> wenn dein Gegner mehrere Antworten "
-            "hat, baust du im <b>Repertoire-Editor</b> (»Gehe zu → Repertoire-Editor«, ⌘E) "
+            "hat, baust du im <b>Repertoire-Editor</b> (Seitenleiste, ⌘E) "
             "eigene Varianten — oder lädst eine varianten-reiche PGN (z. B. Lichess-Studie); "
             "der Import übernimmt die Verzweigungen. Üben: »Heute üben« (Tagessitzung, ⌘D) "
             "oder im »Repertoire-Baum« (⌘R) eine Variante/Stellung markieren — der Knopf "
@@ -3181,7 +3214,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "</ul>",
             "<b>How to get started:</b>"
             "<ul>"
-            "<li><b>Load your own repertoire:</b> “Browse all openings …” → "
+            "<li><b>Load your own repertoire:</b> sidebar “All openings” → "
             "“Load PGN …” — e.g. a Lichess study exported as PGN. Or try the "
             "<b>sample openings</b> on the start screen first.</li>"
             "<li><b>Practice:</b> play the correct moves on the board. The app "
@@ -3194,7 +3227,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "where you left your repertoire and where you blundered.</li>"
             "<li><b>Branched repertoires (trees):</b> when your opponent has several "
             "replies, build your own variations in the <b>Repertoire editor</b> "
-            "(“Go → Repertoire editor”, ⌘E) — or load a variation-rich PGN (e.g. a Lichess "
+            "(sidebar, ⌘E) — or load a variation-rich PGN (e.g. a Lichess "
             "study); the import keeps the branches. Practise via “Train today” (daily "
             "session, ⌘D) or select a variation/position in the “Repertoire tree” (⌘R) "
             "— the button below trains exactly that.</li>"
@@ -4467,7 +4500,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tuv_start_btn.setEnabled(False)
         self.tuv_cancel_btn.setVisible(True)
         self._tuv_engine_note = self._engine_fallback_note()
-        self.tuv_status.setText(t(f"Starte Prüfung von {len(jobs)} Varianten …", f"Checking {len(jobs)} variations …")
+        self.tuv_status.setText(n_(len(jobs), "Starte Prüfung von 1 Variante …", f"Starte Prüfung von {len(jobs)} Varianten …",
+                                       "Checking 1 variation …", f"Checking {len(jobs)} variations …")
                                 + self._tuv_engine_note)
 
         self._tuv_thread = QtCore.QThread(self)
@@ -4539,8 +4573,10 @@ class MainWindow(QtWidgets.QMainWindow):
                         f"  ·  reused {reused} already checked positions") if reused else "")
         if incomplete:
             # Abgebrochen: NIE »sauber« melden — ungeprüfte Varianten sind ungeprüft.
-            found = (t(f" Bisher {len(results)} Varianten mit Auffälligkeiten.",
-                       f" So far {len(results)} variations with findings.") if results
+            found = (n_(len(results), " Bisher 1 Variante mit Auffälligkeiten.",
+                        f" Bisher {len(results)} Varianten mit Auffälligkeiten.",
+                        " So far 1 variation with findings.",
+                        f" So far {len(results)} variations with findings.") if results
                      else t(" Bisher keine Auffälligkeit.", " Nothing suspicious so far."))
             self.tuv_status.setText(t(
                 f"⏹ Abgebrochen — {checked} von {total} Varianten geprüft, "
@@ -4564,9 +4600,11 @@ class MainWindow(QtWidgets.QMainWindow):
             done = (t(f"✓ Vollständig geprüft ({total} von {total} Varianten) — ",
                       f"✓ Fully checked ({total} of {total} variations) — ") if total else "")
             self.tuv_status.setText(done + t(
-                f"{len(results)} Varianten mit Auffälligkeiten ({total_issues} insgesamt, "
+                f"{len(results)} {'Variante' if len(results) == 1 else 'Varianten'} mit Auffälligkeiten "
+                f"({total_issues} insgesamt, "
                 f"davon {patzer} Patzer). Klick eine Variante zum Üben.",
-                f"{len(results)} variations with findings ({total_issues} total, "
+                f"{len(results)} {'variation' if len(results) == 1 else 'variations'} with findings "
+                f"({total_issues} total, "
                 f"{patzer} blunders). Click a variation to train it.",
             ) + reused_txt + getattr(self, "_tuv_engine_note", ""))
         for r in results:
@@ -5020,11 +5058,14 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         counts = summarize_mastery([(r["attempts"], r["accuracy"]) for r in assigned])
         self.progress_bar.set_counts(counts["sitzt"], counts["wackelt"], counts["neu"])
+        n_ok, n_shaky, n_all = counts["sitzt"], counts["wackelt"], len(assigned)
         self.progress_counts.setText(t(
-            f"🟢 {counts['sitzt']} sitzen · 🟡 {counts['wackelt']} wackeln · "
-            f"⚪ {counts['neu']} neu   (von {len(assigned)} zugeordneten Eröffnungen)",
-            f"🟢 {counts['sitzt']} solid · 🟡 {counts['wackelt']} shaky · "
-            f"⚪ {counts['neu']} new   (of {len(assigned)} assigned openings)",
+            f"🟢 {n_ok} {'sitzt' if n_ok == 1 else 'sitzen'} · "
+            f"🟡 {n_shaky} {'wackelt' if n_shaky == 1 else 'wackeln'} · "
+            f"⚪ {counts['neu']} neu   (von {n_all} zugeordneten "
+            f"{'Eröffnung' if n_all == 1 else 'Eröffnungen'})",
+            f"🟢 {n_ok} solid · 🟡 {n_shaky} shaky · "
+            f"⚪ {counts['neu']} new   (of {n_all} assigned {'opening' if n_all == 1 else 'openings'})",
         ))
         self._render_progress_list()
 
@@ -5351,9 +5392,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         games = f"{total:,}".replace(",", ".")
         self.explorer_status.setText(t(
-            f"{games} Partien · Weiß {percent(result.white, total)} % · "
+            f"{games} {'Partie' if total == 1 else 'Partien'} · Weiß {percent(result.white, total)} % · "
             f"Remis {percent(result.draws, total)} % · Schwarz {percent(result.black, total)} %",
-            f"{games} games · White {percent(result.white, total)}% · "
+            f"{games} {'game' if total == 1 else 'games'} · White {percent(result.white, total)}% · "
             f"Draw {percent(result.draws, total)}% · Black {percent(result.black, total)}%",
         ))
         for m in result.moves:
@@ -5377,7 +5418,8 @@ class MainWindow(QtWidgets.QMainWindow):
         san.setFixedWidth(64)
         share = QtWidgets.QLabel(
             f"{percent(move.total, position_total)} %  ·  "
-            + t(f"{f'{move.total:,}'.replace(',', '.')} Partien", f"{move.total:,} games")
+            + n_(move.total, "1 Partie", f"{f'{move.total:,}'.replace(',', '.')} Partien",
+                 "1 game", f"{move.total:,} games")
         )
         share.setObjectName("rowsub")
         share.setWordWrap(True)          # schmales Fenster: umbrechen statt seitlich scrollen
@@ -5624,7 +5666,8 @@ class MainWindow(QtWidgets.QMainWindow):
         oob = [r for r in recognized if r["status"] == "out_of_book"]
         fol = [r for r in recognized if r["status"] == "followed"]
         if not recognized:
-            extra = (t(f" ({unknown} Partien ohne Namenstreffer)", f" ({unknown} games with no name match)")
+            extra = (n_(unknown, " (1 Partie ohne Namenstreffer)", f" ({unknown} Partien ohne Namenstreffer)",
+                        " (1 game with no name match)", f" ({unknown} games with no name match)")
                      if unknown else "")
             self.games_status.setText(t(
                 f"Keine Partie mit »{self._player_name}« gefunden{extra}. "
@@ -5634,9 +5677,11 @@ class MainWindow(QtWidgets.QMainWindow):
             ))
             return
         parts = [
-            t(f"{len(recognized)} Partien als {self._player_name}", f"{len(recognized)} games as {self._player_name}"),
+            n_(len(recognized), f"1 Partie als {self._player_name}", f"{len(recognized)} Partien als {self._player_name}",
+               f"1 game as {self._player_name}", f"{len(recognized)} games as {self._player_name}"),
             t(f"⚠ {len(dev)} abgewichen", f"⚠ {len(dev)} deviated"),
-            t(f"○ {len(oob)} Eröffnung ungedeckt", f"○ {len(oob)} opening uncovered"),
+            n_(len(oob), "○ 1 Eröffnung ungedeckt", f"○ {len(oob)} Eröffnungen ungedeckt",
+               "○ 1 opening uncovered", f"○ {len(oob)} openings uncovered"),
             t(f"✓ {len(fol)} gefolgt", f"✓ {len(fol)} followed"),
         ]
         if unknown:

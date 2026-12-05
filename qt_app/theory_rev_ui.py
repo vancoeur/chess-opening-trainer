@@ -238,7 +238,7 @@ class RevisionPanelMixin:
                 for x in c["results"]:
                     ev = x["eval"]
                     evs = "—" if not ev else (f"#{ev['mate_white']}" if ev["type"] == "mate" else f"{ev['cp_white'] / 100:+.2f}")
-                    L.append(f"    {x['san']}: {evs} (Tiefe {x['depth']}) · {_src(x.get('sources', []))}")
+                    L.append(f"    {x['san']}: {evs} ({t('Tiefe', 'depth')} {x['depth']}) · {_src(x.get('sources', []))}")
         for p in self.rev_state.proposals:
             if p.get("finding_id") == key:
                 L.append(t(f"Vorschlag ({_lbl(rc.STATUS_LABELS, p['status'])}): {_lbl(rc.KIND_LABELS, p['kind'])} — "
