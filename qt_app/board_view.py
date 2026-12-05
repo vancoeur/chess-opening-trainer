@@ -29,9 +29,15 @@ BOARD_THEMES: dict[str, tuple[str, str]] = {
 # set_board_theme() in-place geändert (alle Bretter teilen sie sich).
 LIGHT = QtGui.QColor("#ebecd0")
 DARK = QtGui.QColor("#779556")
-LAST = QtGui.QColor(245, 235, 90, 150)
-WRONG = QtGui.QColor(224, 102, 102, 150)
-SOLUTION = QtGui.QColor(120, 200, 120, 150)
+# Zugfarben (Achims Regel 2026-12-05: RICHTIG = GRÜN, FALSCH = ROT — kräftig und mit Rand,
+# damit sie sich auch auf dem grünen Brettmuster klar abheben). Letzter Zug = klar GELB
+# (deckender als früher, sonst wirkte er auf dunklen Feldern olivgrün wie »richtig«).
+LAST = QtGui.QColor(250, 225, 50, 185)
+WRONG = QtGui.QColor(220, 40, 40, 190)
+WRONG_EDGE = QtGui.QColor("#9e1515")
+SOLUTION = QtGui.QColor(40, 170, 70, 190)
+SOLUTION_EDGE = QtGui.QColor("#13662b")
+CORRECT = SOLUTION                      # richtig gespielter Zug = dasselbe Grün wie die Lösung
 COORD_LIGHT = QtGui.QColor("#ebecd0")
 COORD_DARK = QtGui.QColor("#779556")
 
@@ -84,6 +90,7 @@ class BoardView(QtWidgets.QWidget):
         self.last_move: tuple[int, int] | None = None
         self.wrong_square: int | None = None
         self.solution_squares: tuple[int, int] | None = None
+        self.correct_squares: tuple[int, int] | None = None
         self._drag_from: int | None = None
         self._drag_pos: QtCore.QPoint | None = None
         self._legal_targets: set[int] = set()
@@ -194,6 +201,7 @@ class BoardView(QtWidgets.QWidget):
         self.last_move = last_move
         self.wrong_square = None
         self.solution_squares = None
+        self.correct_squares = None
         self._selected = None
         self._legal_targets = set()
         self._press_square = None
@@ -294,8 +302,18 @@ class BoardView(QtWidgets.QWidget):
         self.wrong_square = None
         self.update()
 
+    def mark_wrong(self, square: int) -> None:
+        """Falsches Zielfeld ROT markieren, bis zum nächsten set_board (Blitz-Pause)."""
+        self.wrong_square = square
+        self.update()
+
     def show_solution(self, from_square: int, to_square: int) -> None:
         self.solution_squares = (from_square, to_square)
+        self.update()
+
+    def show_correct(self, from_square: int, to_square: int) -> None:
+        """Richtig gespielten Zug GRÜN markieren (bis zum nächsten set_board)."""
+        self.correct_squares = (from_square, to_square)
         self.update()
 
     # --- Zeichnen --------------------------------------------------------
@@ -310,14 +328,22 @@ class BoardView(QtWidgets.QWidget):
             x, y = self._geo.square_to_top_left(sq)
             p.fillRect(x, y, s, s, DARK if self._geo.is_dark_square(sq) else LIGHT)
 
-        for group, colour in ((self.last_move, LAST), (self.solution_squares, SOLUTION)):
-            if group:
-                for sq in group:
-                    x, y = self._geo.square_to_top_left(sq)
-                    p.fillRect(x, y, s, s, colour)
+        if self.last_move:
+            for sq in self.last_move:
+                x, y = self._geo.square_to_top_left(sq)
+                p.fillRect(x, y, s, s, LAST)
+        marks = [(sq, SOLUTION, SOLUTION_EDGE) for sq in (self.solution_squares or ())]
+        marks += [(sq, CORRECT, SOLUTION_EDGE) for sq in (getattr(self, "correct_squares", None) or ())]
         if self.wrong_square is not None:
-            x, y = self._geo.square_to_top_left(self.wrong_square)
-            p.fillRect(x, y, s, s, WRONG)
+            marks.append((self.wrong_square, WRONG, WRONG_EDGE))
+        edge_w = max(2.0, s / 22)
+        for sq, fill, edge in marks:
+            x, y = self._geo.square_to_top_left(sq)
+            p.fillRect(x, y, s, s, fill)
+            p.setPen(QtGui.QPen(edge, edge_w))
+            p.setBrush(QtCore.Qt.NoBrush)
+            p.drawRect(QtCore.QRectF(x + edge_w / 2, y + edge_w / 2, s - edge_w, s - edge_w))
+        p.setPen(QtCore.Qt.NoPen)
         highlight = self._drag_from if self._drag_from is not None else self._selected
         if highlight is not None:
             x, y = self._geo.square_to_top_left(highlight)

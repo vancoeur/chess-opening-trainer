@@ -77,8 +77,8 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
   a **position** or the **whole repertoire** and **one button trains exactly that** —
   no guesswork. **Gaps** (⚠ lines where it’s your move but no reply is stored yet)
   stand out at once, and one click takes you to that exact spot in the editor.
-- **Blitz refresh** — a **60-second sprint** across your whole repertoire: positions
-  come fast, one point per correct move. A pressure-free speed drill that
+- **Blitz refresh** — a **60-second sprint** over the positions you have already learned:
+  right = green, wrong = red (with the correct move shown), then straight on. A pressure-free speed drill that
   deliberately leaves your review schedule and mistake stats untouched.
 - **Weak-spots radar** — the positions you keep getting wrong surface as a
   **“Not solid yet”** card on the home screen (and on *Accuracy & mistakes*), so you

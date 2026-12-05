@@ -8,6 +8,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from _learned import learn_all  # noqa: E402
+
 import chess  # noqa: E402
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
@@ -210,6 +212,7 @@ def test_training_hides_eval_until_answer(tmp_path, monkeypatch):
 def test_blitz_has_no_eval_bar(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     assert win.drill_panel.state() == HIDDEN
     assert win.drill_panel.bar.isHidden()

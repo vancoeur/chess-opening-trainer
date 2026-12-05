@@ -165,16 +165,26 @@ Liste am Stück nehmen.
 ![Blitz-Auffrischung](handbuch/12_blitz.png)
 
 Einstieg: die Karte **„Blitz-Auffrischung"** auf der Startseite oder **Üben → ⏱ Blitz**
-in der Seitenleiste. Es läuft eine **Uhr (60 Sekunden)** und ein **Punktestand**:
-Stellungen aus deinem **ganzen Repertoire** kommen schnell nacheinander, jeder
-richtige Zug ist ein Punkt. Gehen die Aufgaben durch, mischt der Vorrat neu — in 60
-Sekunden geht dir nie etwas aus. Läuft die Zeit ab, siehst du deinen **Endstand**;
-**„Neu"** startet eine frische Runde.
+in der Seitenleiste. Abgefragt werden nur Stellungen, die du **schon gelernt** hast
+(im Lernplan, ohne Lehrmaterial); hast du noch keine, sagt die App es dir. Die erste
+Stellung steht bereit — erst **„▶ Los"** (oder **Enter**) startet die **Uhr (60 Sekunden)**.
+Oben steht, welche Farbe du spielst („Du spielst Schwarz · …"), daneben **✓ richtig**
+und **✗ falsch**.
 
-Der Blitz ist eine **lockere Tempo-Übung**: Er **zählt nur den Punktestand** und
-**rührt deinen Lernplan und die Fehler-Statistik nicht an** — schnelles Klicken
-verschiebt deine echten Wiederholungs-Termine also nicht. Ein Fehlzug blinkt kurz
-(ohne die Lösung zu verraten), du darfst es gleich nochmal versuchen.
+- **Richtiger Zug:** die beiden Felder leuchten kurz **grün**, „✓ Richtig", dann kommt
+  sofort die nächste Stellung.
+- **Falscher Zug:** dein Zielfeld wird **rot**, der richtige Zug **grün**, darunter
+  „✗ Falsch — richtig ist …". Der Fehler zählt, nach gut einer Sekunde geht es weiter —
+  kein Festhängen, kein Raten.
+- In den letzten 10 Sekunden wird die Uhr **rot**. Danach stehen **Endstand**
+  („14 richtig · 3 falsch") und **„Lösung zeigen"** für die letzte Stellung; **„Neu"**
+  startet eine frische Runde.
+
+Der Blitz ist eine **lockere Tempo-Übung**: Er **rührt deinen Lernplan und die
+Fehler-Statistik nicht an** — schnelles Klicken verschiebt deine echten
+Wiederholungs-Termine also nicht. Kommentare („💡 Idee") sind im Blitz ausgeblendet, sie
+würden den Zug oft verraten. Wechselst du mitten in der Runde die Seite, ist die Runde
+beendet; „Neu" startet eine neue.
 
 ---
 

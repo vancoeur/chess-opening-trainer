@@ -52,3 +52,21 @@ def test_blitz_pool_dedupes_per_position():
     # Beide Bäume haben dieselben 3 eigenen Stellungen (gleiche Zugfolge):
     # build_user_position_index dedupliziert pro EPD über beide Bäume.
     assert len(pool) == 3
+
+
+def test_blitz_pool_only_learned_positions():
+    """Achims Wahl 2026-12-05: Blitz fragt nur ab, was schon gelernt ist."""
+    from opening_trainer.position_schedule_store import PositionScheduleStore
+    from opening_trainer.scheduler import Card
+    from opening_trainer.tree_session import build_user_position_index
+    tr = RepertoireTree.new("Caro", "black")
+    p = tr.root_id
+    for u in ["e2e4", "c7c6", "d2d4", "d7d5"]:
+        p = tr.add_child(p, u).id
+    sched = PositionScheduleStore()
+    assert blitz_pool([], [tr], sched) == []                 # nichts gelernt -> leer
+    first = next(iter(build_user_position_index([tr], chess.BLACK)))
+    sched.set_card(first, Card(interval_days=3, due="2026-12-09", reps=1))
+    pool = blitz_pool([], [tr], sched)
+    assert len(pool) == 1 and pool[0][2] == chess.BLACK
+    assert len(blitz_pool([], [tr])) == 2                    # ohne Lernplan: alles

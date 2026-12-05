@@ -37,7 +37,7 @@ from qt_app.board_view import (
 from qt_app import i18n
 from qt_app.board_panel import BoardPanel, EvalService
 from qt_app import ui_style
-from qt_app.i18n import n_, t
+from qt_app.i18n import n_, plural_, t
 from opening_trainer.mastery import mastery_bucket, summarize_mastery
 from opening_trainer.explorer import parse_explorer_response, percent
 from opening_trainer.game_review import review_game
@@ -55,14 +55,14 @@ UI_THEMES = {
         text="#1d1f23", muted="#5b6470", border="#dfe3e9", neutral="#d5dae1",
         accent="#2c69ad", accent_h="#255b97", accent_dis="#c9d6e6", on_accent_dis="#ffffff",
         hover="#e8edf3", press="#dde4ec", sel="#e4edf8", scroll="#c3cbd5", herotint="#e8f0fa",
-        on_accent="#ffffff", ok="#276b43", okbg="#e3f2e8", name="light",
+        on_accent="#ffffff", ok="#276b43", okbg="#e3f2e8", bad="#b3261e", name="light",
     ),
     "dark": dict(
         bg="#1f2226", card="#2a2e33", side="#24282d", header="#24282d",
         text="#eceef1", muted="#9aa0a8", border="#3a3f46", neutral="#3a3f46",
         accent="#5b9be0", accent_h="#74abe6", accent_dis="#34495f", on_accent_dis="#9aa0a8",
         hover="#30353b", press="#363c43", sel="#212d3b", scroll="#4a5059", herotint="#26354a",
-        on_accent="#0f1720", ok="#7cc79a", okbg="#22352b", name="dark",
+        on_accent="#0f1720", ok="#7cc79a", okbg="#22352b", bad="#f08a7e", name="dark",
     ),
 }
 # Passende Brettfarbe je Oberflächen-Theme (klassisches Grün passt zu beiden).
@@ -88,6 +88,11 @@ def _base_style(t: dict, R: int) -> str:
 QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: {FONT_SANS}; font-size: 14px; }}
 QLabel#name, QLabel#brand, QLabel#heroT, QLabel#cardN, QLabel#cathead, QLabel#navgroup {{ font-family: {FONT_SERIF}; }}
 QLabel {{ background: transparent; color: {t['text']}; }}
+QLabel[tone="ok"] {{ color: {t['ok']}; font-weight: bold; }}
+QLabel[tone="bad"] {{ color: {t['bad']}; font-weight: bold; }}
+QLabel#heroT[tone="bad"] {{ color: {t['bad']}; }}
+QLabel#status[tone="ok"] {{ color: {t['ok']}; }}
+QLabel#status[tone="bad"] {{ color: {t['bad']}; }}
 QLabel#eyebrow {{ color: {t['accent']}; font-size: 12px; font-weight: 700; }}
 QLabel#pagehead {{ background: {t['header']}; color: {t['text']}; font-size: 15px; font-weight: 700; padding: 11px 20px; border-bottom: 1px solid {t['border']}; }}
 QLabel#name    {{ font-size: 27px; font-weight: 800; color: {t['text']}; }}
@@ -178,6 +183,8 @@ WEAK_SESSION_LIMIT = 15
 
 # Länge eines Blitz-Sprints in Sekunden (Tempo-Auffrischung).
 BLITZ_SECONDS = 60
+BLITZ_RIGHT_MS = 450      # Blitz: so lange bleibt ein richtiger Zug grün stehen
+BLITZ_WRONG_MS = 1500     # Blitz: so lange stehen Fehler (rot) + richtiger Zug (grün)
 
 # Stichwort -> Eröffnungs-Familie (erste passende Übereinstimmung gewinnt)
 _FAMILY_KEYWORDS = [
@@ -615,6 +622,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_pool: list = []    # voller Vorrat, aus dem die Runde nachfüllt
         self._blitz_remaining = 0
         self._blitz_over = False
+        self._blitz_wrong = 0          # Fehler dieser Runde (stehen im Endstand)
+        self._blitz_waiting = False    # Stellung steht, Uhr wartet auf »Los«
+        self._blitz_busy = False       # kurze Pause nach einem Zug (grün/rot zeigen)
+        self._blitz_round = 0          # entwertet verspätete Pausen-Timer alter Runden
+        self._blitz_ended = False      # Runde durch Seitenwechsel beendet (»Neu« = neue Runde)
         self._blitz_timer = QtCore.QTimer(self)
         self._blitz_timer.setInterval(1000)
         self._blitz_timer.timeout.connect(self._blitz_tick)
@@ -1495,6 +1507,12 @@ class MainWindow(QtWidgets.QMainWindow):
         bb.addStretch(1)
         self.blitz_bar.setVisible(False)
         side.addWidget(self.blitz_bar)
+        self.blitz_go_btn = QtWidgets.QPushButton(t("▶  Los", "▶  Go"))
+        self.blitz_go_btn.setObjectName("primary")
+        self.blitz_go_btn.setToolTip(t("Taste Enter", "Key Enter"))
+        self.blitz_go_btn.clicked.connect(self._blitz_go)
+        self.blitz_go_btn.setVisible(False)
+        side.addWidget(self.blitz_go_btn, 0, QtCore.Qt.AlignLeft)
         self.tree_drill_combo = ui_style.Combo()
         self.tree_drill_combo.currentIndexChanged.connect(self._drill_combo_changed)
         side.addWidget(self.tree_drill_combo)
@@ -1629,7 +1647,10 @@ class MainWindow(QtWidgets.QMainWindow):
         return t("L", "S")
 
     def _drill_enter_key(self) -> None:
-        """Enter beim Üben: eine gerade gezeigte neue Stellung abhaken."""
+        """Enter beim Üben: Blitz starten (»Los«) bzw. eine neue Stellung abhaken."""
+        if self._blitz and self._blitz_waiting:
+            self._blitz_go()
+            return
         if self.drill_learned_btn.isVisible() and self.drill_learned_btn.isEnabled():
             self.drill_learned_btn.click()
 
@@ -1961,7 +1982,7 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
         one = len(self._damaged_files) == 1
-        box.setWindowTitle(n_(len(self._damaged_files), "Beschädigte Datei", "Beschädigte Dateien",
+        box.setWindowTitle(plural_(len(self._damaged_files), "Beschädigte Datei", "Beschädigte Dateien",
                               "Damaged file", "Damaged files"))
         box.setText(t(
             ("Beim Start war eine gespeicherte Datei beschädigt:\n" if one
@@ -2652,11 +2673,18 @@ class MainWindow(QtWidgets.QMainWindow):
         die Uhr läuft, jeder Treffer ein Punkt. Lernplan und Fehler-Statistik
         bleiben dabei unberührt — reine Tempo-Übung."""
         from opening_trainer.tree_session import blitz_pool
-        pool = blitz_pool(self.tree_store.by_side("white"), self.tree_store.by_side("black"))
+        # Nur Stellungen, die schon gelernt sind (Achims Wahl 2026-12-05), ohne Lehrmaterial.
+        pool = blitz_pool(self._trainable_trees("white"), self._trainable_trees("black"),
+                          self.position_schedule)
         if not pool:
+            has_rep = bool(self.tree_store.by_side("white") or self.tree_store.by_side("black"))
             QtWidgets.QMessageBox.information(
                 self, t("Nichts zu üben", "Nothing to train"),
-                t("Lade zuerst ein Repertoire — dann gibt es Stellungen für den Blitz.",
+                t("Blitz fragt nur Stellungen ab, die du schon gelernt hast — davon gibt es noch keine. "
+                  "Übe zuerst »Heute fällig«." if has_rep else
+                  "Lade zuerst ein Repertoire — dann gibt es Stellungen für den Blitz.",
+                  "Blitz only asks positions you have already learned — there are none yet. "
+                  "Practise »Due today« first." if has_rep else
                   "Load a repertoire first — then there are positions to blitz."))
             return
         self._blitz_pool = pool
@@ -2666,14 +2694,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_over = False
         self._update_nav_active(self.stack.currentIndex())   # Leiste: richtige Übung markieren
         self._blitz_score = 0
+        self._blitz_wrong = 0
+        self._blitz_waiting = True                 # Uhr startet erst mit »Los« (Enter)
+        self._blitz_busy = False
+        self._blitz_ended = False
+        self._blitz_round += 1
         self._blitz_remaining = BLITZ_SECONDS
         self._drill_manual = False
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
         self.drill_eyebrow.setText(t("⏱ BLITZ", "⏱ BLITZ"))
-        self.tree_drill_feedback.setText(t(
-            "Tempo! So viele richtige Züge wie möglich, bis die Zeit abläuft.",
-            "Go! As many correct moves as you can before the clock runs out."))
+        n = len(pool)
+        self.tree_drill_feedback.setText(plural_(
+            n, f"{BLITZ_SECONDS} Sekunden, deine 1 gelernte Stellung gemischt. Richtig = grün, "
+               "falsch = rot (dann zeigt das Brett kurz den richtigen Zug).",
+            f"{BLITZ_SECONDS} Sekunden, deine {n} gelernten Stellungen gemischt. Richtig = grün, "
+            "falsch = rot (dann zeigt das Brett kurz den richtigen Zug).",
+            f"{BLITZ_SECONDS} seconds, your 1 learned position. Right = green, wrong = red "
+            "(the board then briefly shows the correct move).",
+            f"{BLITZ_SECONDS} seconds, your {n} learned positions shuffled. Right = green, wrong = red "
+            "(the board then briefly shows the correct move)."))
         # Normale Übe-Steuerung aus, Blitz-Anzeige an.
         self.tree_drill_combo.setVisible(False)
         self.drill_manual_check.setVisible(False)
@@ -2686,7 +2726,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_total = len(self._due_queue)
         self.stack.setCurrentIndex(10)
         self._blitz_present_current()
+        self.blitz_go_btn.setVisible(True)
+        self._drill_tone("")
+        self.tree_drill_status.setText(t("Bereit? »Los« (oder Enter) startet die Uhr.",
+                                         "Ready? »Go« (or Enter) starts the clock."))
+
+    def _blitz_go(self) -> None:
+        """»Los«: erst jetzt läuft die Uhr, erst jetzt sind Züge möglich."""
+        if not self._blitz or not self._blitz_waiting:
+            return
+        self._blitz_waiting = False
+        self.blitz_go_btn.setVisible(False)
+        self.tree_drill_status.setText(t("Du bist am Zug.", "Your move."))
+        self._blitz_update_labels()
         self._blitz_timer.start()
+
+    def _drill_tone(self, tone: str) -> None:
+        """Statuszeile einfärben: "ok" = grün (richtig), "bad" = rot (falsch), "" = normal."""
+        lab = self.tree_drill_status
+        if (lab.property("tone") or "") == tone:
+            return
+        lab.setProperty("tone", tone)
+        lab.style().unpolish(lab)
+        lab.style().polish(lab)
 
     def _blitz_shuffled(self) -> list:
         items = list(self._blitz_pool)
@@ -2695,8 +2757,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _blitz_update_labels(self) -> None:
         self.blitz_clock.setText(f"⏱ {self._blitz_remaining}")
-        self.blitz_score_label.setText(
-            t(f"Punkte: {self._blitz_score}", f"Score: {self._blitz_score}"))
+        # Letzte 10 Sekunden: Uhr rot (nur während die Uhr läuft).
+        low = (self._blitz and not self._blitz_waiting and not self._blitz_over
+               and self._blitz_remaining <= 10)
+        tone = "bad" if low else ""
+        if (self.blitz_clock.property("tone") or "") != tone:
+            self.blitz_clock.setProperty("tone", tone)
+            self.blitz_clock.style().unpolish(self.blitz_clock)
+            self.blitz_clock.style().polish(self.blitz_clock)
+        self.blitz_score_label.setText(t(f"✓ {self._blitz_score}   ✗ {self._blitz_wrong}",
+                                         f"✓ {self._blitz_score}   ✗ {self._blitz_wrong}"))
 
     def _blitz_present_current(self) -> None:
         """Zeigt die aktuelle Blitz-Stellung — ohne Learn-Modus, ohne »X von Y«.
@@ -2712,7 +2782,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_learn_active = False
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
-        self.tree_drill_name.setText(self._tname_unique(tree.name))
+        # Welche Farbe man spielt, steht oben (Weiß/Schwarz wechseln zufällig).
+        self.tree_drill_name.setText(
+            (t("Du spielst Weiß", "You play White") if color == chess.WHITE
+             else t("Du spielst Schwarz", "You play Black")) + " · " + self._tname_unique(tree.name))
+        self._drill_tone("")
         last = None
         if self._tree_trainer.last_move_uci:
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
@@ -2729,6 +2803,44 @@ class MainWindow(QtWidgets.QMainWindow):
             self._due_queue.pop(0)
         self._blitz_present_current()
 
+    def _blitz_after_pause(self, round_id: int) -> None:
+        """Nach der kurzen Grün-/Rot-Pause zur nächsten Stellung — nur wenn die Runde
+        noch dieselbe ist und läuft (Zeitablauf/Verlassen/Neu entwerten den Timer)."""
+        if round_id != self._blitz_round or not self._blitz or self._blitz_over:
+            return
+        self._blitz_busy = False
+        self._blitz_advance()
+
+    def _blitz_answer(self, right: bool, move: chess.Move, fen_before: str, expected_san: str | None) -> None:
+        """Blitz-Antwort zeigen: richtig = Zug GRÜN + »✓ Richtig«; falsch = Zielfeld ROT,
+        richtiger Zug GRÜN + »✗ Falsch — richtig: …«. Dann kurz warten und weiter.
+        Ein Fehler zählt (✗), Raten bis es passt gibt es nicht mehr."""
+        self._blitz_busy = True
+        board = self.tree_drill_board
+        if right:
+            self._blitz_score += 1
+            after = chess.Board(fen_before)
+            after.push(move)
+            board.set_board(after)
+            board.show_correct(move.from_square, move.to_square)
+            self._drill_tone("ok")
+            self.tree_drill_status.setText(t("✓ Richtig", "✓ Correct"))
+            pause = BLITZ_RIGHT_MS
+        else:
+            self._blitz_wrong += 1
+            board.mark_wrong(move.to_square)
+            sol = self._tree_trainer.expected_solution() if self._tree_trainer else None
+            if sol is not None:
+                m = chess.Move.from_uci(sol.uci)
+                board.show_solution(m.from_square, m.to_square)
+            san = self._reptree_germ(expected_san or (sol.san if sol else "")) or "—"
+            self._drill_tone("bad")
+            self.tree_drill_status.setText(t(f"✗ Falsch — richtig ist {san}", f"✗ Wrong — the move is {san}"))
+            pause = BLITZ_WRONG_MS
+        self._blitz_update_labels()
+        r = self._blitz_round
+        QtCore.QTimer.singleShot(pause, lambda: self._blitz_after_pause(r))
+
     def _blitz_tick(self) -> None:
         self._blitz_remaining -= 1
         if self._blitz_remaining <= 0:
@@ -2744,19 +2856,43 @@ class MainWindow(QtWidgets.QMainWindow):
         »Lösung zeigen« die letzte Stellung noch farbig markieren kann."""
         self._blitz_timer.stop()
         self._blitz_over = True
+        self._blitz_busy = False
+        self._blitz_update_labels()                # Uhr nicht mehr rot
         self.drill_solution_btn.setVisible(True)   # nach Ablauf darf man nachsehen (zählt nicht mehr)
-        self.tree_drill_status.setText(t(
-            f"⏱ Zeit! Endstand: {self._blitz_score} Treffer. »Neu« startet eine neue Runde.",
-            f"⏱ Time! Final score: {self._blitz_score}. »Restart« for another round."))
+        self._drill_tone("")
+        self.tree_drill_status.setText(self._blitz_result_text(t("⏱ Zeit!", "⏱ Time!")))
         self.tree_drill_feedback.setText("")
 
-    def _blitz_stop(self) -> None:
-        """Blitz verlassen (z. B. Seitenwechsel): Uhr stoppen, Anzeige und Modus aus."""
+    def _blitz_result_text(self, head: str) -> str:
+        return head + " " + t(
+            f"{self._blitz_score} richtig · {self._blitz_wrong} falsch. »Neu« startet eine neue Runde.",
+            f"{self._blitz_score} correct · {self._blitz_wrong} wrong. »Restart« for another round.")
+
+    def _blitz_stop(self, left_page: bool = False) -> None:
+        """Blitz beenden: Uhr stoppen, Anzeige und Modus aus.
+
+        ``left_page``: die Übe-Seite wurde mitten in der Runde verlassen. Dann wird die
+        Seite in einen ruhenden »Runde beendet«-Zustand gesetzt (kein Trainer mehr) —
+        sonst stand nach »Zurück« ein scheinbares Blitz-Brett da, dessen Züge in Lernplan
+        und Statistik landeten (Red-Team 2026-12-05)."""
+        was_running = self._blitz
         self._blitz_timer.stop()
+        self._blitz_round += 1                    # offene Pausen-Timer entwerten
         self._blitz = False
         self._blitz_over = False
+        self._blitz_waiting = False
+        self._blitz_busy = False
         self.blitz_bar.setVisible(False)
+        self.blitz_go_btn.setVisible(False)
         self.drill_solution_btn.setVisible(True)
+        self._blitz_ended = bool(left_page and was_running)
+        if self._blitz_ended:
+            self._tree_trainer = None
+            self._drill_tone("")
+            self.tree_drill_status.setText(self._blitz_result_text(t("Blitz-Runde beendet:", "Blitz round ended:")))
+            self.tree_drill_feedback.setText("")
+            self.tree_drill_line.setText("")
+            self.tree_drill_note.setVisible(False)
 
     def _drill_positions_for_fens(self, fens, eyebrow: str, kind: str = "targeted") -> None:
         """Lenkt die alten Einzelstellungs-Drills (Statistik-Fehler, »Fehler
@@ -2905,6 +3041,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_weak_session()
 
     def _due_present_current(self) -> None:
+        self._drill_tone("")
         if not self._due_queue:
             self._tree_trainer = None
             self._show_session_summary()
@@ -2985,7 +3122,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from opening_trainer.comments import clean_comment_text
         note = ""
         kids = tr.tree.children_of(tr.node.id)
-        if kids and kids[0].comment:
+        if kids and kids[0].comment and not self._blitz:   # Blitz: Kommentar verriete den Zug
             note = clean_comment_text(kids[0].comment)
         self.tree_drill_note.setText(t("💡 Idee: ", "💡 Idea: ") + note if note else "")
         self.tree_drill_note.setVisible(bool(note))
@@ -2994,6 +3131,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self._tree_trainer
         if tr is None:
             return
+        self._drill_tone("")
         last = None
         if tr.last_move_uci:
             m = chess.Move.from_uci(tr.last_move_uci)
@@ -3047,6 +3185,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _tree_drill_on_move(self, from_square: int, to_square: int) -> None:
         if self._blitz_over:                    # Zeit abgelaufen: keine Züge mehr
             return
+        if self._blitz and (self._blitz_waiting or self._blitz_busy):   # vor »Los« / in der Pause
+            return
         tr = self._tree_trainer
         if tr is None or tr.is_finished() or self._drill_learn_active:
             return
@@ -3069,7 +3209,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         fen_before = tr.board.fen()
         epd_before = tr.board.epd()
+        self._drill_tone("")                     # Farbe der letzten Antwort weg
         result = tr.play_user_move_uci(move.uci())
+
+        if result.kind == "wrong" and self._blitz:
+            self._blitz_answer(False, move, fen_before, result.expected_san)
+            return
 
         if result.kind == "wrong":
             self._tree_drill_wrong = True
@@ -3079,15 +3224,14 @@ class MainWindow(QtWidgets.QMainWindow):
             hint = ""
             if not self._blitz and result.expected_san:
                 hint = "  " + t("Richtig wäre:", "Correct would be:") + " " + self._reptree_germ(result.expected_san)
-            self.tree_drill_status.setText(t("Noch nicht.", "Not yet.") + hint)
+            self._drill_tone("bad")
+            self.tree_drill_status.setText(t("✗ Noch nicht.", "✗ Not yet.") + hint)
             self._drill_sync_eval()          # Antwort steht fest (falsch) -> Balken zeigen
             return
 
         if result.kind == "correct":
-            if self._blitz:                      # Tempo-Modus: Punkt, dann weiter —
-                self._blitz_score += 1           # Lernplan/Statistik bleiben unberührt
-                self._blitz_update_labels()
-                self._blitz_advance()
+            if self._blitz:                      # Tempo-Modus: grün zeigen, Punkt, weiter —
+                self._blitz_answer(True, move, fen_before, None)   # Lernplan/Statistik unberührt
                 return
             passed = not self._tree_drill_wrong
             if self._due_session:
@@ -3158,7 +3302,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "✓ Correct (with help) — stays due and comes back soon."))
 
     def _tree_drill_restart(self) -> None:
-        if self._blitz:
+        if self._blitz or self._blitz_ended:
             self._start_blitz_session()          # »Neu« = neue Blitz-Runde
         elif self._due_session:
             # »Neu« startet DIESELBE Art Übung neu: Tagessitzung/Schwächen frisch
@@ -3183,7 +3327,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._tree_drill_wrong = True       # Lösung gezeigt => zählt als nicht bestanden
             move = chess.Move.from_uci(sol.uci)
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
-            self.tree_drill_status.setText(t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san))
+            text = t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san)
+            if self._blitz_over:                 # Endstand bleibt stehen, Lösung darunter
+                self.tree_drill_feedback.setText(text)
+            else:
+                self._drill_tone("")
+                self.tree_drill_status.setText(text)
             self._drill_sync_eval()
 
     def _show_getting_started(self) -> None:
@@ -4046,7 +4195,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.page_head.setText(self._page_name(new))
         self._update_nav_active(new)             # aktive Seite in der Leiste markieren
         if new != 10 and self._blitz:            # Drill-Seite verlassen -> Blitz beenden
-            self._blitz_stop()
+            self._blitz_stop(left_page=True)
         # Jede daten-abgeleitete Seite bei ANKUNFT frisch aufbauen — so heilt sie sich
         # selbst, egal welche Änderung woanders (Editor, Dialog, Laden) sie veraltet hat.
         # (Früher nur Home/Fällig; Bibliothek/Statistik/Repertoire-Baum blieben stehen.)
@@ -4136,7 +4285,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Welcher Navigations-Eintrag wird für diese Seite hervorgehoben?
         Seiten ohne eigenen Eintrag spiegeln auf den passenden zurück."""
         if page == 10:                       # Drill-Seite: je nach laufender Übung
-            if getattr(self, "_blitz", False):
+            if getattr(self, "_blitz", False) or getattr(self, "_blitz_ended", False):
                 return NAV_BLITZ
             if getattr(self, "_due_session", False):
                 kind = getattr(self, "_due_kind", "due")
@@ -4500,7 +4649,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tuv_start_btn.setEnabled(False)
         self.tuv_cancel_btn.setVisible(True)
         self._tuv_engine_note = self._engine_fallback_note()
-        self.tuv_status.setText(n_(len(jobs), "Starte Prüfung von 1 Variante …", f"Starte Prüfung von {len(jobs)} Varianten …",
+        self.tuv_status.setText(plural_(len(jobs), "Starte Prüfung von 1 Variante …", f"Starte Prüfung von {len(jobs)} Varianten …",
                                        "Checking 1 variation …", f"Checking {len(jobs)} variations …")
                                 + self._tuv_engine_note)
 
@@ -4573,7 +4722,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         f"  ·  reused {reused} already checked positions") if reused else "")
         if incomplete:
             # Abgebrochen: NIE »sauber« melden — ungeprüfte Varianten sind ungeprüft.
-            found = (n_(len(results), " Bisher 1 Variante mit Auffälligkeiten.",
+            found = (plural_(len(results), " Bisher 1 Variante mit Auffälligkeiten.",
                         f" Bisher {len(results)} Varianten mit Auffälligkeiten.",
                         " So far 1 variation with findings.",
                         f" So far {len(results)} variations with findings.") if results
@@ -5418,7 +5567,7 @@ class MainWindow(QtWidgets.QMainWindow):
         san.setFixedWidth(64)
         share = QtWidgets.QLabel(
             f"{percent(move.total, position_total)} %  ·  "
-            + n_(move.total, "1 Partie", f"{f'{move.total:,}'.replace(',', '.')} Partien",
+            + plural_(move.total, "1 Partie", f"{f'{move.total:,}'.replace(',', '.')} Partien",
                  "1 game", f"{move.total:,} games")
         )
         share.setObjectName("rowsub")
@@ -5666,7 +5815,7 @@ class MainWindow(QtWidgets.QMainWindow):
         oob = [r for r in recognized if r["status"] == "out_of_book"]
         fol = [r for r in recognized if r["status"] == "followed"]
         if not recognized:
-            extra = (n_(unknown, " (1 Partie ohne Namenstreffer)", f" ({unknown} Partien ohne Namenstreffer)",
+            extra = (plural_(unknown, " (1 Partie ohne Namenstreffer)", f" ({unknown} Partien ohne Namenstreffer)",
                         " (1 game with no name match)", f" ({unknown} games with no name match)")
                      if unknown else "")
             self.games_status.setText(t(
@@ -5677,10 +5826,10 @@ class MainWindow(QtWidgets.QMainWindow):
             ))
             return
         parts = [
-            n_(len(recognized), f"1 Partie als {self._player_name}", f"{len(recognized)} Partien als {self._player_name}",
+            plural_(len(recognized), f"1 Partie als {self._player_name}", f"{len(recognized)} Partien als {self._player_name}",
                f"1 game as {self._player_name}", f"{len(recognized)} games as {self._player_name}"),
             t(f"⚠ {len(dev)} abgewichen", f"⚠ {len(dev)} deviated"),
-            n_(len(oob), "○ 1 Eröffnung ungedeckt", f"○ {len(oob)} Eröffnungen ungedeckt",
+            plural_(len(oob), "○ 1 Eröffnung ungedeckt", f"○ {len(oob)} Eröffnungen ungedeckt",
                "○ 1 opening uncovered", f"○ {len(oob)} openings uncovered"),
             t(f"✓ {len(fol)} gefolgt", f"✓ {len(fol)} followed"),
         ]

@@ -30,3 +30,10 @@ def n_(n: int, de_one: str, de_many: str, en_one: str, en_many: str) -> str:
     one = n == 1
     word = (de_one if one else de_many) if _LANG == "de" else (en_one if one else en_many)
     return f"{n} {word}"
+
+
+def plural_(n: int, de_one: str, de_many: str, en_one: str, en_many: str) -> str:
+    """Wie ``n_``, aber OHNE vorangestellte Zahl — für ganze Sätze, die die Zahl selbst
+    enthalten: ``plural_(k, "1 Partie", f"{k} Partien", "1 game", f"{k} games")``."""
+    one = n == 1
+    return (de_one if one else de_many) if _LANG == "de" else (en_one if one else en_many)

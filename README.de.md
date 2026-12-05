@@ -80,8 +80,8 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
   das** — kein Rätselraten. **Lücken** (⚠ Linien, in denen du am Zug bist, aber keine
   Antwort hinterlegt ist) fallen sofort auf, und ein Klick bringt dich an genau die
   Stelle im Editor.
-- **Blitz-Auffrischung** — ein **60-Sekunden-Sprint** über dein ganzes Repertoire:
-  Stellungen kommen schnell, jeder richtige Zug ein Punkt. Eine lockere
+- **Blitz-Auffrischung** — ein **60-Sekunden-Sprint** über die Stellungen, die du schon
+  gelernt hast: richtig = grün, falsch = rot (mit dem richtigen Zug), dann sofort weiter. Eine lockere
   Tempo-Übung, die Lernplan und Fehler-Statistik bewusst NICHT anrührt.
 - **Schwächen-Radar** — die Stellungen, die du immer wieder falsch hast, erscheinen
   als Karte **„Das sitzt noch nicht"** auf der Startseite (und unter *Trefferquote &

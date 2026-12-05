@@ -6,6 +6,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from _learned import learn_all  # noqa: E402
+
 import chess  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
 
@@ -33,6 +35,8 @@ def _black_caro(win):
 
 def _play_correct(win):
     """Spielt den vorgesehenen Zug der aktuell gezeigten Blitz-Stellung."""
+    if win._blitz_waiting:
+        win._blitz_go()                           # Uhr starten (»Los«)
     tr = win._tree_trainer
     sol = tr.expected_solution()
     m = chess.Move.from_uci(sol.uci)
@@ -42,6 +46,7 @@ def _play_correct(win):
 def test_blitz_start_sets_up_session(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     assert win._blitz is True
     assert win.stack.currentIndex() == 10
@@ -53,15 +58,16 @@ def test_blitz_start_sets_up_session(tmp_path, monkeypatch):
 
 
 def test_blitz_correct_scores_without_touching_schedule(tmp_path, monkeypatch):
-    from opening_trainer.scheduler import is_new
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     epd = win._tree_trainer.board.epd()
+    before = win.position_schedule.card_for(epd)
     _play_correct(win)
     assert win._blitz_score == 1                  # Treffer gezählt
-    # Lernplan unberührt: die Karte ist weiterhin »neu«.
-    assert is_new(win.position_schedule.card_for(epd))
+    # Lernplan unberührt: die Karte ist dieselbe wie vorher.
+    assert win.position_schedule.card_for(epd) == before
     # Statistik unberührt: kein Ereignis geschrieben.
     assert win.stats_store.events == []
     win._blitz_stop()
@@ -70,6 +76,7 @@ def test_blitz_correct_scores_without_touching_schedule(tmp_path, monkeypatch):
 def test_blitz_timeout_locks_board(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     win._blitz_remaining = 1
     win._blitz_tick()                             # 1 -> 0 -> Ablauf
@@ -85,6 +92,7 @@ def test_blitz_timeout_locks_board(tmp_path, monkeypatch):
 def test_blitz_pool_refills_when_empty(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     win._due_queue = []                           # Vorrat künstlich leeren
     win._blitz_present_current()                  # muss neu mischen, nicht abbrechen
@@ -96,6 +104,7 @@ def test_blitz_pool_refills_when_empty(tmp_path, monkeypatch):
 def test_show_solution_marks_board_after_timeout(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
     win._blitz_remaining = 1
     win._blitz_tick()                             # Zeit abgelaufen
@@ -114,6 +123,7 @@ def test_idea_text_has_no_raw_markup(tmp_path, monkeypatch):
     # Schwarz-Zug mit Lichess-Pfeil-Markup als Kommentar:
     tr.add_child(n1, "c7c6", comment="[%csl Ga5][%cal Gc6a5]")
     win.tree_store.add(tr)
+    learn_all(win)
     win._start_blitz_session()
     # Es muss die Caro-Stellung sein (nur eine eigene Stellung im Baum).
     txt = win.tree_drill_note.text()
@@ -124,7 +134,9 @@ def test_idea_text_has_no_raw_markup(tmp_path, monkeypatch):
 def test_leaving_page_stops_blitz(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)
+    learn_all(win)
     win._start_blitz_session()
+    win._blitz_go()
     assert win._blitz_timer.isActive()
     win._open_home()                              # Seitenwechsel -> Blitz beenden
     assert win._blitz is False

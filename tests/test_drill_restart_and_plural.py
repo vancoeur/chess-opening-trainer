@@ -8,6 +8,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from _learned import learn_all  # noqa: E402
+
 import chess  # noqa: E402
 import pytest  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
@@ -182,6 +184,7 @@ def test_blitz_never_reveals_the_solution(win):
     a = _tree("A")
     win.tree_store.add(a)
     win.show()
+    learn_all(win)
     win._start_blitz_session()
     _app.processEvents()
     assert not win.drill_solution_btn.isVisible()
@@ -217,6 +220,7 @@ def test_blitz_solution_allowed_after_time_is_up(win):
     a = _tree("A")
     win.tree_store.add(a)
     win.show()
+    learn_all(win)
     win._start_blitz_session()
     win._blitz_remaining = 1
     win._blitz_tick()
@@ -224,3 +228,21 @@ def test_blitz_solution_allowed_after_time_is_up(win):
     win._tree_drill_solution()
     assert win.tree_drill_board.solution_squares is not None
     win._blitz_stop()
+
+
+def test_n_is_never_given_whole_sentences():
+    """``n_`` setzt die Zahl SELBST davor. Ganze Sätze mit eigener Zahl gehören zu
+    ``plural_`` — sonst entsteht »1 1 Partie als …« / »256 60 Sekunden …« (2026-12-05)."""
+    import pathlib
+    import re
+    from qt_app.i18n import n_, plural_
+    assert n_(1, "Partie", "Partien", "game", "games") == "1 Partie"
+    assert plural_(2, "1 Partie", "2 Partien", "1 game", "2 games") == "2 Partien"
+    root = pathlib.Path(__file__).resolve().parents[1] / "qt_app"
+    bad = []
+    for f in root.glob("*.py"):
+        for m in re.finditer(r"(?<![\w.])n_\(\s*[^,]+,\s*f?(['\"])(.*?)\1", f.read_text(encoding="utf-8")):
+            first = m.group(2)
+            if "{" in first or re.match(r"[\s\d(○⚠✓]", first):
+                bad.append(f"{f.name}: {first[:40]}")
+    assert bad == []

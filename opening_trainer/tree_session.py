@@ -586,14 +586,17 @@ def weak_position_fens(white_trees, black_trees, stats_store, limit=None) -> lis
     return fens[:limit] if limit is not None else fens
 
 
-def blitz_pool(white_trees, black_trees) -> list[tuple]:
-    """Alle eigenen Stellungen BEIDER Seiten als ``(tree, node_id, color)`` —
-    der Vorrat für den Blitz-Sprint. Feste Reihenfolge (Weiß zuerst, dann in
-    Index-Reihenfolge); das Mischen macht die Oberfläche. Pro EPD genau eine
-    Stelle (Transpositionen zählen einmal). Unabhängig vom Lernplan."""
+def blitz_pool(white_trees, black_trees, schedule=None) -> list[tuple]:
+    """Eigene Stellungen BEIDER Seiten als ``(tree, node_id, color)`` — der Vorrat
+    für den Blitz-Sprint. Feste Reihenfolge (Weiß zuerst, dann in Index-Reihenfolge);
+    das Mischen macht die Oberfläche. Pro EPD genau eine Stelle (Transpositionen
+    zählen einmal). Mit ``schedule`` nur Stellungen, die schon gelernt sind (Karte
+    im Lernplan, nicht »neu«) — Blitz frischt Gelerntes auf (Achims Wahl 2026-12-05)."""
     out: list[tuple] = []
     for trees, color in ((white_trees, chess.WHITE), (black_trees, chess.BLACK)):
-        for tree, node_id in build_user_position_index(trees, color).values():
+        for epd, (tree, node_id) in build_user_position_index(trees, color).items():
+            if schedule is not None and is_new(schedule.card_for(epd)):
+                continue
             out.append((tree, node_id, color))
     return out
 

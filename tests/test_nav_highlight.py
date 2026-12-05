@@ -4,6 +4,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from _learned import learn_all  # noqa: E402
+
 from PySide6 import QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -34,6 +36,7 @@ def test_sidebar_marks_the_running_practice(tmp_path, monkeypatch):
     win._start_due_session()
     _app.processEvents()
     assert _active(win) == [11]                      # Heute fällig
+    learn_all(win)
     win._start_blitz_session()
     _app.processEvents()
     assert _active(win) == [mw.NAV_BLITZ]            # Blitz

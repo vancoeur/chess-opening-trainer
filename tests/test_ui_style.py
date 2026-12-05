@@ -159,7 +159,8 @@ def test_explorer_rows_are_not_clipped_and_never_scroll_sideways(tmp_path, monke
 _PAIRS = [("text", "bg"), ("text", "card"), ("text", "sel"), ("text", "hover"), ("text", "press"),
           ("text", "herotint"), ("text", "side"), ("text", "header"), ("muted", "bg"), ("muted", "card"),
           ("muted", "header"), ("on_accent", "accent"), ("on_accent", "accent_h"), ("accent", "bg"),
-          ("accent", "card"), ("accent", "side"), ("accent", "sel"), ("ok", "okbg")]
+          ("accent", "card"), ("accent", "side"), ("accent", "sel"), ("ok", "okbg"),
+          ("ok", "bg"), ("ok", "card"), ("bad", "bg"), ("bad", "card")]
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
