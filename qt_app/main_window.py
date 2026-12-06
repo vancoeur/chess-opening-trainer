@@ -1258,6 +1258,23 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.editor_tree is None:
             return
         name = self._tname(self.editor_tree.name) or t("(ohne Namen)", "(unnamed)")
+        if self.editor_tree.headers.get("_auto") == "1":
+            # Kapitel aus einer PGN-Datei: Löschen in der App wäre nur scheinbar — beim
+            # nächsten Start liest die Datei es wieder ein (Entscheidung 2026-12-06: klar sagen).
+            src = self.editor_tree.headers.get("_source") or t("einer PGN-Datei", "a PGN file")
+            QtWidgets.QMessageBox.information(
+                self, t("Kapitel kommt aus einer Datei", "Chapter comes from a file"),
+                t(f"»{name}« stammt aus der Datei »{src}« und wird bei jedem Start neu daraus "
+                  "gelesen. Hier löschen hätte deshalb keine dauerhafte Wirkung.\n\n"
+                  "So wirst du es los:\n"
+                  "• das Kapitel in der PGN-Datei entfernen, oder\n"
+                  "• die ganze Datei ausladen: Datei → Geladene Repertoires verwalten.",
+                  f"»{name}« comes from the file »{src}« and is read from it again at every "
+                  "start, so deleting it here would have no lasting effect.\n\n"
+                  "To get rid of it:\n"
+                  "• remove the chapter from the PGN file, or\n"
+                  "• unload the whole file: File → Manage loaded repertoires."))
+            return
         if QtWidgets.QMessageBox.warning(
             self, t("Baum löschen?", "Delete tree?"),
             t(f"Den ganzen Baum »{name}« löschen?\n\nDas entfernt alle seine Varianten "
