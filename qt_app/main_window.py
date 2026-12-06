@@ -1987,7 +1987,15 @@ class MainWindow(QtWidgets.QMainWindow):
             (self.tree_store, self.trees_path),
             (self.position_schedule, self.position_schedule_path),
         ]
-        return [path.name for store, path in stores if getattr(store, "damaged", False)]
+        names = [path.name for store, path in stores if getattr(store, "damaged", False)]
+        # Stockfish-Zwischenspeicher: nur schnelle Prüfung (Datei ist groß); beim
+        # Erkennen sofort laden -> legt die Sicherungskopie »….defekt« an.
+        from opening_trainer.analysis_cache import AnalysisCache
+        cache_path = self.analysis_cache_path
+        if AnalysisCache.looks_truncated(cache_path):
+            AnalysisCache.load(cache_path)
+            names.append(cache_path.name)
+        return names
 
     def _warn_damaged_files(self) -> None:
         """Nicht-blockierender Hinweis: welche Datei beschädigt war, was übernommen
@@ -4116,11 +4124,30 @@ class MainWindow(QtWidgets.QMainWindow):
             self.opening_sides.sides = keep
             self.opening_sides.save(self.sides_path)
 
+    def _prune_sides_of_removed(self, src: str, remaining: list) -> None:
+        """Nur die Seiten-Zuordnungen der TATSÄCHLICH entfernten Quelle verwerfen.
+        Eine gerade nicht erreichbare andere Quelle (iCloud, umbenannter Ordner)
+        darf ihre Zuordnungen dabei nicht verlieren."""
+        from opening_trainer.tree_sync import pgn_files_of_source
+        p = Path(src)
+        removed = {f.name for f in pgn_files_of_source(src)}
+        if not removed and p.suffix.lower() == ".pgn":
+            removed = {p.name}               # Datei fehlt schon: wenigstens ihr Name
+        still = {f.name for s in remaining for f in pgn_files_of_source(s)}
+        drop = removed - still
+        if not drop:
+            return
+        sides = self.opening_sides.sides
+        keep = {k: v for k, v in sides.items() if k.split("\t", 1)[0] not in drop}
+        if len(keep) != len(sides):
+            self.opening_sides.sides = keep
+            self.opening_sides.save(self.sides_path)
+
     def _remove_pgn_source(self, src: str) -> None:
         srcs = [s for s in self._effective_sources() if s != src]
         self.settings_store.update(pgn_sources=tuple(srcs))
         self.settings_store.save(self.settings_path)
-        self._prune_orphan_sides()
+        self._prune_sides_of_removed(src, srcs)
         self._sync_auto_trees()
         self._refresh_all_views()
 

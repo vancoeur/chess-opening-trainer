@@ -159,6 +159,22 @@ class AnalysisCache:
         cache._trim()
         return cache
 
+    damaged = False      # True, wenn die Datei beim Laden unlesbar war
+
+    @staticmethod
+    def looks_truncated(path: str | Path) -> bool:
+        """Schnelle Startprüfung ohne die (große) Datei zu parsen: eine abgeschnittene
+        JSON-Datei endet nicht mit »}«."""
+        p = Path(path)
+        try:
+            if not p.exists() or p.stat().st_size == 0:
+                return p.exists()
+            with open(p, "rb") as fh:
+                fh.seek(max(0, p.stat().st_size - 64))
+                return not fh.read().rstrip().endswith(b"}")
+        except OSError:
+            return False
+
     @classmethod
     def load(cls, path: str | Path) -> "AnalysisCache":
         """Ein kaputter, alter oder fehlender Zwischenspeicher ist kein Problem:
@@ -169,7 +185,16 @@ class AnalysisCache:
         try:
             return cls.from_dict(json.loads(p.read_text(encoding="utf-8")))
         except (OSError, ValueError, UnicodeDecodeError):
-            return cls()
+            # Unlesbar: vorher eine Kopie »….defekt« ablegen — sonst überschreibt das
+            # nächste Speichern Stunden an Rechenarbeit ersatzlos.
+            from opening_trainer.atomic_io import keep_damaged_copy
+            try:
+                keep_damaged_copy(p)
+            except OSError:
+                pass
+            cache = cls()
+            cache.damaged = True
+            return cache
 
     def save(self, path: str | Path) -> None:
         """Speichert atomar und FÜHRT ZUSAMMEN: was ein anderer gleichzeitiger Lauf
