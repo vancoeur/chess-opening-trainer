@@ -934,6 +934,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 was_thinking = self._spar_thinking
                 self._spar_thinking = False          # die alte Engine-Anfrage ist mit dem Neuaufbau weg
                 self._update_spar_level_buttons()
+                self._update_spar_color_buttons()
                 self._spar_update_status()
                 self._update_spar_buttons()
                 if was_thinking and not self._spar_board.is_game_over() \
@@ -5030,6 +5031,19 @@ class MainWindow(QtWidgets.QMainWindow):
             self._spar_level_buttons[key] = btn
         level_row.addStretch(1)
 
+        # Farbwahl (Entscheidung 2026-12-06): startet eine neue Partie mit dieser Farbe.
+        color_row = QtWidgets.QHBoxLayout()
+        self._spar_color_buttons = {}
+        for col, label in ((chess.WHITE, t("Ich spiele Weiß", "I play White")),
+                           (chess.BLACK, t("Ich spiele Schwarz", "I play Black"))):
+            btn = QtWidgets.QPushButton(label)
+            btn.setObjectName("seg")
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _=False, c=col: self._spar_choose_color(c))
+            color_row.addWidget(btn)
+            self._spar_color_buttons[col] = btn
+        color_row.addStretch(1)
+
         self.spar_status = QtWidgets.QLabel("")
         self.spar_status.setObjectName("status")
         self.spar_status.setWordWrap(True)
@@ -5055,6 +5069,8 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addSpacing(6)
         side.addWidget(QtWidgets.QLabel(t("Stärke:", "Strength:")))
         side.addLayout(level_row)
+        side.addWidget(QtWidgets.QLabel(t("Farbe:", "Colour:")))
+        side.addLayout(color_row)
         side.addWidget(self.spar_status)
         side.addStretch(1)
         side.addLayout(action_row)
@@ -5066,15 +5082,43 @@ class MainWindow(QtWidgets.QMainWindow):
         return page
 
     def _open_sparring(self) -> None:
-        # Auch ohne laufendes Training nutzbar (Menü-Einstieg): dann ab Grundstellung.
-        if self.training is not None:
-            self._spar_board = self.training.board.copy()
-            self._spar_color = (
-                self._train_color_for(self.current_line) if self.current_line else chess.WHITE
-            )
-        else:
-            self._spar_board = chess.Board()
-            self._spar_color = chess.WHITE
+        """Seite öffnen. Eine laufende Partie bleibt erhalten (früher ging sie bei
+        jedem Seitenwechsel verloren); neu begonnen wird nur über »Neu ab Eröffnung«
+        oder die Farbwahl."""
+        if self._spar_board is not None:
+            self._spar_resume()
+            return
+        self._spar_new_game(getattr(self, "_spar_color_pref", chess.WHITE))
+
+    def _spar_choose_color(self, color) -> None:
+        self._spar_color_pref = color
+        self._spar_new_game(color)
+
+    def _update_spar_color_buttons(self) -> None:
+        for col, btn in getattr(self, "_spar_color_buttons", {}).items():
+            btn.setChecked(col == self._spar_color)
+
+    def _spar_resume(self) -> None:
+        """Zur laufenden Partie zurück: Brett wie verlassen; war Stockfish am Zug
+        (sein Zug wurde beim Verlassen verworfen), rechnet er jetzt neu."""
+        self.spar_board.train_color = self._spar_color
+        self.spar_board.set_flipped(self._spar_color == chess.BLACK)
+        self.spar_eval.set_flipped(self._spar_color == chess.BLACK)
+        st = self._spar_board.move_stack
+        last = (st[-1].from_square, st[-1].to_square) if st else None
+        self.spar_board.set_board(self._spar_board, last_move=last)
+        self._update_spar_level_buttons()
+        self._update_spar_color_buttons()
+        self.stack.setCurrentIndex(4)
+        self._spar_update_status()
+        self._update_spar_buttons()
+        if (not self._spar_board.is_game_over() and self._spar_board.turn != self._spar_color
+                and not self._spar_thinking):
+            self._spar_engine_move()
+
+    def _spar_new_game(self, color) -> None:
+        self._spar_board = chess.Board()
+        self._spar_color = color
         self.spar_board.train_color = self._spar_color
         self.spar_board.set_flipped(self._spar_color == chess.BLACK)
         self.spar_eval.set_flipped(self._spar_color == chess.BLACK)
@@ -5086,6 +5130,7 @@ class MainWindow(QtWidgets.QMainWindow):
         engine_first = self._spar_board.turn != self._spar_color
         self._spar_floor_plies = len(self._spar_board.move_stack) + (1 if engine_first else 0)
         self._update_spar_level_buttons()
+        self._update_spar_color_buttons()
         self.stack.setCurrentIndex(4)
         self._spar_update_status()
         self._update_spar_buttons()
@@ -5242,7 +5287,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.spar_status.setText(t(f"Fehler: {msg}", f"Error: {msg}"))
 
     def _spar_reset(self) -> None:
-        self._open_sparring()
+        self._spar_new_game(self._spar_color)
 
     def _spar_update_status(self) -> None:
         board = self._spar_board
