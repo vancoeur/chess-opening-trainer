@@ -4866,7 +4866,12 @@ class MainWindow(QtWidgets.QMainWindow):
             mark = (t("⛔ Patzer", "⛔ Blunder") if it.severity == "patzer"
                     else t("⚠ Ungenau", "⚠ Inaccuracy"))
             best = it.best_san
-        return mark, best, self._fmt_eval(it.eval_after_cp, mate_after)
+        # Die Prüfung rechnet aus Sicht des Ziehenden; angezeigt wird (wie überall,
+        # siehe Tooltip) aus Sicht von Weiß -> bei Schwarz-Zügen Vorzeichen drehen.
+        cp = it.eval_after_cp
+        if cp is not None and getattr(it, "ply", 0) % 2 == 1:
+            cp = -cp
+        return mark, best, self._fmt_eval(cp, mate_after)
 
     def _train_from_tuv(self, item: QtWidgets.QListWidgetItem) -> None:
         path = item.data(QtCore.Qt.UserRole)
@@ -5567,7 +5572,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 elif err == QtNetwork.QNetworkReply.NetworkError.OperationCanceledError:
                     pass                       # von uns abgebrochen (neue Anfrage läuft) -> keine Meldung
                 else:
-                    detail = f"{err_text}" + (f" (HTTP {http})" if http else f" [{int(err)}]")
+                    detail = f"{err_text}" + (f" (HTTP {http})" if http else f" [{getattr(err, 'value', err)}]")
                     self.explorer_status.setText(t(f"Lichess nicht erreichbar: {detail}", f"Lichess not reachable: {detail}"))
             return
         try:

@@ -510,6 +510,10 @@ class EvalBar(QtWidgets.QWidget):
         super().__init__()
         self.setFixedSize(width, height)
         self._hint_h = height
+        self._cp = 0          # Centibauern aus Weiß-Sicht
+        self._mate = 0        # signiert: + = Weiß setzt matt, 0 = kein Matt
+        self._flipped = False
+        self._has_value = False
 
     def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.width(), self._hint_h)
@@ -521,10 +525,6 @@ class EvalBar(QtWidgets.QWidget):
         self.setMinimumHeight(min(height, min_height if min_height is not None else height))
         self.setMaximumHeight(height)
         self.updateGeometry()
-        self._cp = 0          # Centibauern aus Weiß-Sicht
-        self._mate = 0        # signiert: + = Weiß setzt matt, 0 = kein Matt
-        self._flipped = False
-        self._has_value = False
 
     def set_flipped(self, flipped: bool) -> None:
         self._flipped = flipped

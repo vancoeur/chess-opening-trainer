@@ -28,7 +28,14 @@ def tree_to_game(tree: RepertoireTree) -> chess.pgn.Game:
     if tree.start_fen:
         game.setup(chess.Board(tree.start_fen))
     for key, value in tree.headers.items():
-        game.headers[key] = value
+        if key.startswith("_"):          # interne Kennzeichen (_auto, _source, …) gehören nicht ins PGN
+            continue
+        try:
+            game.headers[key] = str(value)
+        except ValueError:               # vom PGN-Format nicht erlaubter Kopfname -> weglassen
+            continue
+    if tree.name and game.headers.get("Event", "?") in ("", "?"):
+        game.headers["Event"] = tree.name   # Kapitelname bleibt beim Export erhalten
     if tree.root.comment:
         game.comment = tree.root.comment      # Kapitel-Intro zurückschreiben
     _build(game, tree, tree.root)
