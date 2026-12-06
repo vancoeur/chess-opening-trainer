@@ -598,6 +598,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_tree = None        # aktuell bearbeiteter RepertoireTree
         from opening_trainer.editor_history import EditHistory
         self._editor_history = EditHistory()   # Rückgängig im Editor (⌘Z)
+        # B6 Zurückschreiben: Stand je Kapitel vor der ersten Änderung, Sicherung je Datei 1× pro Sitzung
+        self._wb_state: dict = {}
+        self._wb_backed_up: set = set()
+        self._wb_backup_of: dict = {}
         self.editor_node = None        # aktueller Knoten (ID) im Editor
         self._editor_pos = chess.Board()
         self._tree_trainer = None      # PositionTrainer für das Baum-Üben
@@ -1156,6 +1160,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_hint.setObjectName("hint")
         self.editor_hint.setWordWrap(True)
         side.addWidget(self.editor_hint)
+        # Ergebnis des Zurückschreibens in die PGN-Datei (B6) — Hinweiszeile statt Fenster
+        self.editor_file_note = self._plain_label("")
+        self.editor_file_note.setObjectName("hint")
+        self.editor_file_note.setWordWrap(True)
+        self.editor_file_note.setVisible(False)
+        side.addWidget(self.editor_file_note)
 
         from qt_app.move_text import MoveTextView
         self.editor_moves = MoveTextView(show_heads=False)
@@ -1229,6 +1239,8 @@ class MainWindow(QtWidgets.QMainWindow):
         tid = self.editor_tree_combo.currentData()
         tree = self.tree_store.get(tid) if tid else None
         if tree is not None:
+            if tree is not self.editor_tree:
+                self._editor_note("")            # Datei-Hinweis gehört zum vorigen Kapitel
             self.editor_tree = tree
             self._editor_goto_node(tree.root_id)
 
@@ -1352,16 +1364,96 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_render_list()
 
     def _editor_make_permanent(self) -> None:
-        """Bearbeiten eines Auto-Baums macht ihn zu einem dauerhaften Editor-Baum:
-        Auto-Marke weg (sonst würfe ihn der nächste Sync in Schritt 1 weg), Editor-
-        Marke setzen (schützt vor dem Pruner) und die Herkunfts-Quelle merken, damit
-        der Sync für dieses Kapitel KEINEN frischen Auto-Baum daneben stellt."""
+        """Vor der ersten Änderung eines Kapitels aus einer PGN-Datei den Stand merken.
+
+        Entscheidung Achim 2026-12-06 (B6): **die PGN-Datei hat Vorrang** — das Kapitel
+        bleibt mit seiner Datei verbunden; ``_editor_save`` schreibt die Änderung in die
+        Datei zurück. Nur wenn das nicht sicher geht, wird es wie früher abgekoppelt
+        (``_editor_decouple``)."""
         tr = self.editor_tree
-        if tr is not None and tr.headers.pop("_auto", None) is not None:
+        if tr is None or tr.headers.get("_auto") != "1":
+            return
+        from opening_trainer.pgn_writeback import _comments
+        from opening_trainer.tree_sync import tree_move_paths
+        if tr.id not in self._wb_state:
+            self._wb_state[tr.id] = (tree_move_paths(tr), _comments(tr))
+
+    def _editor_decouple(self, tr) -> None:
+        """Altes Verhalten: Auto-Baum wird dauerhafter Editor-Baum (Auto-Marke weg,
+        Editor-Marke + Herkunft merken, damit der Sync ihn nicht doppelt baut)."""
+        if tr.headers.pop("_auto", None) is not None:
             tr.headers["_edited"] = "1"
-            src = tr.headers.pop("_source", None)     # von der Quelle lösen (Quelle-Entfernen betrifft ihn nicht)
+            src = tr.headers.pop("_source", None)
             if src is not None:
-                tr.headers["_from_source"] = src      # ... aber Kapitel-Abgleich im Sync bleibt möglich
+                tr.headers["_from_source"] = src
+        self._wb_state.pop(tr.id, None)
+
+    def _source_file_for(self, source_name: str):
+        """Die geladene PGN-Datei mit diesem Dateinamen — nur bei GENAU einem Treffer."""
+        from opening_trainer.tree_sync import pgn_files_of_source
+        found = set()
+        for src in self._effective_sources():
+            for f in pgn_files_of_source(src):
+                if f.name == source_name:
+                    try:
+                        found.add(f.resolve())
+                    except OSError:
+                        found.add(f)
+        return next(iter(found)) if len(found) == 1 else None
+
+    def _editor_note(self, text: str) -> None:
+        note = getattr(self, "editor_file_note", None)
+        if note is not None:
+            note.setText(text)
+            note.setVisible(bool(text))
+
+    def _editor_writeback(self) -> None:
+        """Geändertes Datei-Kapitel in seine PGN-Datei zurückschreiben (B6)."""
+        tr = self.editor_tree
+        if tr is None or tr.id not in self._wb_state or tr.headers.get("_auto") != "1":
+            return
+        from opening_trainer.pgn_writeback import WritebackError, _comments, write_chapter_back
+        from opening_trainer.tree_sync import tree_move_paths
+        src_name = tr.headers.get("_source") or ""
+        # Seite steht nicht in der Datei, sondern in der Seiten-Zuordnung je Kapitel
+        if tr.side in ("white", "black", "none") and \
+                self.opening_sides.side_of(src_name, tr.name) != tr.side:
+            self.opening_sides.set_side(src_name, tr.name, tr.side)
+            self.opening_sides.save(self.sides_path)
+        before_paths, before_comments = self._wb_state[tr.id]
+        after = (tree_move_paths(tr), _comments(tr))
+        if after == (before_paths, before_comments):
+            return                                   # Züge + Kommentare unverändert
+        path = self._source_file_for(src_name)
+        try:
+            if path is None:
+                raise WritebackError(t(f"die Datei »{src_name}« ist nicht (eindeutig) geladen",
+                                       f"the file »{src_name}« is not (uniquely) loaded"))
+            first = path not in self._wb_backed_up
+            res = write_chapter_back(path, before_paths, tr, data_dir() / "PGN-Sicherungen",
+                                     make_backup=first)
+        except (WritebackError, OSError) as exc:
+            self._editor_decouple(tr)
+            self.tree_store.save(self.trees_path)
+            self._editor_note(t(
+                f"⚠ Nur in der App gespeichert — nicht in die Datei »{src_name}« "
+                f"geschrieben ({exc}). Die Datei bleibt unverändert.",
+                f"⚠ Saved in the app only — not written to the file »{src_name}« "
+                f"({exc}). The file is unchanged."))
+            return
+        self._wb_state[tr.id] = after
+        if first:
+            self._wb_backed_up.add(path)
+            self._wb_backup_of[path] = res.get("backup")
+        backup = self._wb_backup_of.get(path)
+        bname = Path(backup).name if backup else ""
+        self._editor_note(t(
+            f"✓ In der Datei »{path.name}« gespeichert."
+            + (f" Die alte Fassung ist gesichert: »{bname}« im Ordner »PGN-Sicherungen« "
+               "des Datenordners." if backup else ""),
+            f"✓ Saved in the file »{path.name}«."
+            + (f" The old version is backed up: »{bname}« in the folder »PGN-Sicherungen« "
+               "of the data folder." if backup else "")))
 
     def _editor_on_move(self, from_square: int, to_square: int) -> None:
         if self.editor_tree is None or self.editor_node is None:
@@ -1454,8 +1546,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         tree = RepertoireTree.from_dict(snap.tree_data)
         self.tree_store.trees[tree.id] = tree
+        self.editor_tree = tree                  # vor dem Speichern: Zurückschreiben nimmt das aktuelle Kapitel
         self._editor_save()
-        self.editor_tree = tree
         self._editor_refresh_combo()
         node = snap.node_id if snap.node_id in tree.nodes else tree.root_id
         self._editor_goto_node(node)
@@ -1495,6 +1587,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _editor_save(self) -> None:
         self.tree_store.save(self.trees_path)
+        self._editor_writeback()
 
     def _editor_render_list(self) -> None:
         """Zugtext »wie im Buch« (derselbe Baustein wie im Repertoire-Baum): gerade

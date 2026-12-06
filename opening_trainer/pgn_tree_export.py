@@ -34,8 +34,8 @@ def tree_to_game(tree: RepertoireTree) -> chess.pgn.Game:
             game.headers[key] = str(value)
         except ValueError:               # vom PGN-Format nicht erlaubter Kopfname -> weglassen
             continue
-    if tree.name and game.headers.get("Event", "?") in ("", "?"):
-        game.headers["Event"] = tree.name   # Kapitelname bleibt beim Export erhalten
+    if tree.name and "Event" not in tree.headers:
+        game.headers["Event"] = tree.name   # Kapitelname bleibt beim Export erhalten (nur ohne eigenen Kopf)
     if tree.root.comment:
         game.comment = tree.root.comment      # Kapitel-Intro zurückschreiben
     _build(game, tree, tree.root)
