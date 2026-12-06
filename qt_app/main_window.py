@@ -603,6 +603,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tree_trainer = None      # PositionTrainer für das Baum-Üben
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
         self._drill_tree = None        # aktuell geübter Baum
         self._drill_manual = False     # True: Gegnerzüge selbst spielen
         self._drill_learn_new = True   # neue Stellungen erst zeigen (Learn-Modus)
@@ -1719,6 +1720,7 @@ class MainWindow(QtWidgets.QMainWindow):
             **self._transposition_book(side))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
         self.tree_drill_board.train_color = side
         self.tree_drill_board.edit_mode = self._drill_manual   # manuell: beide Farben ziehbar
         self.tree_drill_board.reset_user_flip()                # neue Linie: eigene Seite unten
@@ -2727,6 +2729,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_manual = False
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
         self.drill_eyebrow.setText(t("⏱ BLITZ", "⏱ BLITZ"))
         n = len(pool)
         self.tree_drill_feedback.setText(plural_(
@@ -2803,6 +2806,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                              **self._transposition_book(color))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
         self._drill_learn_active = False
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
@@ -3104,6 +3108,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                              **self._transposition_book(color))
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
         done = self._due_total - len(self._due_queue)
@@ -3276,6 +3281,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if result.kind == "wrong":
             self._tree_drill_wrong = True
             self._tree_wrong_played_san = result.played_san   # den TATSÄCHLICHEN Fehlzug merken
+            # Sofort speichern (einmal je Stellung) — sonst geht der Fehler verloren,
+            # wenn man danach abbricht, die Seite oder die Sprache wechselt.
+            self._log_drill_miss(tr, fen_before, result.expected_san, result.played_san)
             self.tree_drill_board.flash_wrong(to_square, from_square)
             # Im Blitz keinen verratenden Hinweis zeigen — nur »nochmal«.
             hint = ""
@@ -3314,20 +3322,32 @@ class MainWindow(QtWidgets.QMainWindow):
             # Bei »mit Hilfe« (passed=False) den zuvor gespielten FALSCHEN Zug
             # protokollieren, nicht den jetzt korrekten — sonst zeigt die Statistik
             # als »du spieltest« immer den richtigen Zug.
-            played_for_stats = result.played_san if passed else (
-                self._tree_wrong_played_san or result.played_san)
-            self.stats_store.add_event(
-                source_name="", line_name=tr.tree.name, fen_before=fen_before,
-                expected_san=result.expected_san, played_san=played_for_stats, correct=passed)
-            self.stats_store.save(self.stats_path)
+            if passed or not self._tree_wrong_logged:
+                self.stats_store.add_event(
+                    source_name="", line_name=tr.tree.name, fen_before=fen_before,
+                    expected_san=result.expected_san,
+                    played_san=result.played_san if passed else self._tree_wrong_played_san,
+                    correct=passed)
+                self.stats_store.save(self.stats_path)
             self._tree_drill_wrong = False
             self._tree_wrong_played_san = None
+            self._tree_wrong_logged = False
             if self._due_session:
                 if self._due_queue:
                     self._due_queue.pop(0)        # erledigte Stellung abhaken
                 self._due_present_current()
             else:
                 self._tree_drill_present()
+
+    def _log_drill_miss(self, tr, fen_before: str, expected_san, played_san) -> None:
+        """Fehlschlag in der aktuellen Stellung einmal in die Statistik schreiben."""
+        if self._tree_wrong_logged:
+            return
+        self.stats_store.add_event(
+            source_name="", line_name=tr.tree.name, fen_before=fen_before,
+            expected_san=expected_san, played_san=played_san, correct=False)
+        self.stats_store.save(self.stats_path)
+        self._tree_wrong_logged = True
 
     def _transposition_book(self, color) -> dict:
         """Stellungsbuch ALLER Kapitel einer Seite für den Trainer (Zugumstellung:
@@ -3382,6 +3402,9 @@ class MainWindow(QtWidgets.QMainWindow):
         sol = tr.expected_solution()
         if sol is not None:
             self._tree_drill_wrong = True       # Lösung gezeigt => zählt als nicht bestanden
+            if not self._blitz:                 # Blitz rührt die Statistik nie an
+                # ohne gespielten Zug = »Lösung angesehen« (nicht »du spieltest <Lösung>«)
+                self._log_drill_miss(tr, tr.board.fen(), sol.san, None)
             move = chess.Move.from_uci(sol.uci)
             self.tree_drill_board._clear_wrong()     # nie Rot und Grün zugleich
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
@@ -6264,11 +6287,15 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setSpacing(2)
         name = self._plain_label(self._tname(problem["name"]))
         name.setObjectName("rowname")
-        played = problem.get("played") or "?"
+        played = problem.get("played")
         count = problem["count"]
+        if not played or played == problem["expected_san"]:
+            what = t("Lösung angesehen", "looked at the solution")
+        else:
+            what = t(f"du spieltest: {played}", f"you played: {played}")
         sub = QtWidgets.QLabel(t(
-            f"richtig wäre: {problem['expected_san']}    ·    du spieltest: {played}    ·    {count}× verpasst",
-            f"correct: {problem['expected_san']}    ·    you played: {played}    ·    missed {count}×",
+            f"richtig wäre: {problem['expected_san']}    ·    {what}    ·    {count}× verpasst",
+            f"correct: {problem['expected_san']}    ·    {what}    ·    missed {count}×",
         ))
         sub.setObjectName("rowsub")
         box.addWidget(name)
