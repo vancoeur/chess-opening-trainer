@@ -101,6 +101,19 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-06 Sitzungsende:** main = GitHub = `25f97dd` + diese Notiz. `/Applications` = Bundle aus `25f97dd` (Selbsttest 14/14,
+Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-06_vor_25f97dd/`). Teil A (14 Korrekturen) + Teil B
+(B1–B9) fertig, u. a. B6: Editor schreibt geänderte Datei-Kapitel in ihre PGN zurück (`opening_trainer/pgn_writeback.py`, Sicherung
+nach `<Datenordner>/PGN-Sicherungen`). Quellen in Produktion nur noch `~/Schach-Repertoire` (288 Kapitel nach B3/B4).
+**Einstellungen-Domain BERICHTIGT:** echte App-Einstellungen (Sprache, Theme, Brett, Balken, Lichess-Token) liegen in
+`com.openingtrainer.OpeningTrainer`; `com.local.openingtrainer` = nur Dateidialog. Bei Installation BEIDE per `defaults export`
+sichern; Prüfwert = `defaults export com.openingtrainer.OpeningTrainer - | md5`.
+**Pfade verschoben:** Befunde_2026-12-02, Prüfpakete, Design-Review, Testdaten (inkl. `werkzeuge/`) liegen jetzt in
+`~/Documents/OpeningTrainer-Archiv/` (ältere Notizen unten nennen noch die alten Pfade).
+**Als Nächstes:** Achim gibt die Abnahme-Liste frei (`~/Documents/OpeningTrainer-Befunde_2026-12-03/Abnahme-Liste_Entwurf_2026-12-06.md`)
+→ 🤖-Sätze als Tests → Achim prüft 👤-Sätze → Release 1.7 via `./tools/release.sh` → 2 Wochen nur üben. Die 11 alten
+Produktionssicherungen erst danach (mit OK) in den Papierkorb.
+
 **Stand 2026-12-05 abends:** main = GitHub = Doku-Commit „screenshots and manual show the evaluation bar" + diese Notiz
 (kein Programmcode geändert; `/Applications` unverändert = Bundle aus `b2fbfa3`). Alle Doku-Bilder (README + Handbuch inkl.
 Kap. 16) zeigen jetzt den Bewertungsbalken; Render-Werkzeuge warten auf den Hintergrund-Stockfish. **Repertoire (Schwarz) fertig:**
