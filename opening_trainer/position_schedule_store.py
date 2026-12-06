@@ -35,15 +35,21 @@ class PositionScheduleStore:
         (z. B. ``position_book.build_position_book(...)``)."""
         reviews: list[tuple[str, str]] = []
         news: list[str] = []
+        introduced_today = 0
+        stamp = today.isoformat()
         for epd in book:
             card = self.card_for(epd)
             if is_new(card):
                 news.append(epd)
-            elif is_due(card, today):
-                reviews.append((card.due, epd))
+            else:
+                if card.introduced == stamp:
+                    introduced_today += 1       # heute schon neu gelernt (zählt gegen das Tageslimit)
+                if is_due(card, today):
+                    reviews.append((card.due, epd))
         reviews.sort(key=lambda item: item[0])
         ordered = [epd for _, epd in reviews]
-        ordered.extend(news[: max(0, new_limit)])
+        # Limit gilt je TAG (Entscheidung 2026-12-06), nicht je Übungsrunde.
+        ordered.extend(news[: max(0, new_limit - introduced_today)])
         return ordered
 
     def to_dict(self) -> dict:
@@ -56,6 +62,7 @@ class PositionScheduleStore:
                     "due": card.due,
                     "reps": card.reps,
                     "last_reviewed": card.last_reviewed,
+                    **({"introduced": card.introduced} if card.introduced else {}),
                 }
                 for epd, card in self.cards.items()
             ]

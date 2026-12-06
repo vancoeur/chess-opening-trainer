@@ -23,6 +23,7 @@ class Card:
     due: str = ""
     reps: int = 0
     last_reviewed: str = ""
+    introduced: str = ""      # Tag der ersten Wiederholung (für das Tageslimit neuer Karten)
 
 
 def card_from_raw(raw: dict) -> Card:
@@ -44,6 +45,7 @@ def card_from_raw(raw: dict) -> Card:
         due=str(raw.get("due", "")),
         reps=max(0, reps),
         last_reviewed=str(raw.get("last_reviewed", "")),
+        introduced=str(raw.get("introduced", "")),
     )
 
 
@@ -116,4 +118,5 @@ def review(card: Card, passed: bool, today: date) -> Card:
         due=due,
         reps=reps,
         last_reviewed=today.isoformat(),
+        introduced=card.introduced or (today.isoformat() if is_new(card) else ""),
     )
