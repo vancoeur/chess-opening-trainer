@@ -124,6 +124,24 @@ def tactical_evidence(row) -> dict | None:
             "best_pv_san": list(best.pv_san[:10]), "move_pv_san": []}
 
 
+def tactical_reason(row, tac) -> str:
+    """Begründungstext zu einem gravierenden Bewertungsverlust (Klasse A)."""
+    has_own_line = any(c.move_uci == row.move_uci for c in (row.candidates or ()))
+    if tac is None and not has_own_line:
+        # Ohne berechnete Variante des Repertoirezugs ist nichts geprüft — dann nicht
+        # »keine Ursache« behaupten (Prüfung 2026-12-05, Lasker-Falle 6.Bxb4??).
+        return ("taktische Ursache nicht geprüft (die Variante nach dem Repertoirezug wurde "
+                "nicht berechnet; nur die des besten Zugs)")
+    if tac is None:
+        return ("keine taktische Ursache nachgewiesen (beide Hauptvarianten zeigen keinen "
+                f"Materialunterschied ≥ {TACTICAL_MATERIAL} Bauerneinheiten)")
+    if tac["kind"] == "missed_win":
+        return (f"taktisch belegt: verpasster Materialgewinn ({tac['material_diff']} Bauerneinheiten; "
+                f"{' '.join(tac['best_pv_san'][:6])} …)")
+    return (f"taktisch belegt: Materialverlust nach {row.move_san} ({tac['material_diff']} Bauerneinheiten; "
+            f"{' '.join(tac['move_pv_san'][:6])} …)")
+
+
 # --- Bearbeitungsstatus -------------------------------------------------------------------------
 STATUSES = {
     "offen": ("Offen", "Open"), "in_untersuchung": ("In Untersuchung", "Under investigation"),
@@ -207,15 +225,7 @@ def build_findings(report: th.TheoryReport, state: "RevisionState | None" = None
                 rules.append(Rule("A", P_MATE, f"{r.move_san}: {'Matt verpasst' if r.verdict == ee.MISSED_MATE else 'läuft ins Matt'}", src))
             elif r.loss_cp is not None and r.loss_cp >= TACTICAL_LOSS_CP:
                 tac = tactical_evidence(r)
-                if tac is None:
-                    why = ("keine taktische Ursache nachgewiesen (Hauptvarianten zeigen keinen Materialunterschied "
-                           f"≥ {TACTICAL_MATERIAL} Bauerneinheiten)")
-                elif tac["kind"] == "missed_win":
-                    why = (f"taktisch belegt: verpasster Materialgewinn ({tac['material_diff']} Bauerneinheiten; "
-                           f"{' '.join(tac['best_pv_san'][:6])} …)")
-                else:
-                    why = (f"taktisch belegt: Materialverlust nach {r.move_san} ({tac['material_diff']} Bauerneinheiten; "
-                           f"{' '.join(tac['move_pv_san'][:6])} …)")
+                why = tactical_reason(r, tac)
                 rules.append(Rule("A", P_URGENT, f"{r.move_san}: gravierender Bewertungsverlust {r.loss_cp} cp "
                                                  f"≥ {TACTICAL_LOSS_CP} cp gegenüber {r.best_san} — {why}",
                                   {**src, "tactical": tac is not None,

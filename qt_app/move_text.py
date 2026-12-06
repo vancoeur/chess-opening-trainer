@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import html
 
+from opening_trainer.comments import clean_comment_text
+
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from opening_trainer.tree_session import book_move_text, outline_segments
@@ -199,8 +201,9 @@ class MoveTextView(QtWidgets.QTextBrowser):
                 pieces.append(f'&nbsp;<span class="gap">{warn}&nbsp;{t("Lücke", "gap")}</span>')
             if len(m["children"]) > 1 and i == len(seg["moves"]) - 1:
                 pieces.append('&nbsp;<span class="fork">⎇</span>')
-            if m.get("comment"):
-                short = m["comment"] if len(m["comment"]) <= 140 else m["comment"][:137] + "…"
+            cmt = clean_comment_text(m.get("comment") or "")   # [%csl]/[%cal]-Codes raus
+            if cmt:
+                short = cmt if len(cmt) <= 140 else cmt[:137] + "…"
                 comments.append(f"{txt}: {html.escape(short)}")
         parts.append(f'<p style="margin:1px 0 1px {indent}px; line-height:150%;">{" ".join(pieces)}</p>')
         for cm in comments:

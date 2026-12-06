@@ -407,3 +407,16 @@ def test_final_status_is_exported_and_schema_valid():
                                      "finally_revised")] == ["erfuellt", "offen", "entfaellt", "offen"]
     md = tx.revision_markdown(doc)
     assert "Abschlussstatus" in md and "Repertoire abschließend revidiert: **✗ offen**" in md
+
+
+
+def test_reason_text_is_honest_when_own_line_was_not_computed():
+    """Prüfung 2026-12-05 (Lasker-Falle): Ohne Variante des Repertoirezugs darf der
+    Text nicht »keine taktische Ursache« behaupten, sondern »nicht geprüft«."""
+    fen = chess.STARTING_FEN
+    row = _own_row(fen, ["e2e4", "e7e5", "g1f3"], ["g2g4", "d7d5", "f1g2"], 40, -320)
+    only_best = replace(row, candidates=row.candidates[:1])
+    assert rv.tactical_evidence(only_best) is None
+    assert "nicht geprüft" in rv.tactical_reason(only_best, None)
+    # mit berechneter eigener Variante bleibt es bei »keine Ursache nachgewiesen«
+    assert "keine taktische Ursache" in rv.tactical_reason(row, None)

@@ -161,10 +161,25 @@ class EvalService(QtCore.QObject):
 
     # --- Bretter ------------------------------------------------------------
     def register(self, panel) -> None:
+        self._panels = self._live_panels()     # Bretter einer alten Oberfläche (Sprachwechsel) abmelden
         self._panels.append(panel)
+
+    def _live_panels(self) -> list:
+        """Nur Bretter, deren Qt-Objekt noch existiert — nach einem Sprachwechsel
+        sind die alten gelöscht; ein Aufruf auf sie bräche die Verteilung ab."""
+        from shiboken6 import isValid
+        out = []
+        for p in self._panels:
+            try:
+                if isValid(p) and (getattr(p, "bar", None) is None or isValid(p.bar)):
+                    out.append(p)
+            except TypeError:
+                out.append(p)                  # kein Qt-Objekt (Tests) -> behalten
+        return out
 
     def set_enabled(self, on: bool) -> None:
         self.enabled = bool(on)
+        self._panels = self._live_panels()
         for p in self._panels:
             p.refresh()
 
@@ -257,6 +272,7 @@ class EvalService(QtCore.QObject):
             pass
 
     def _deliver(self, key: str, cp: int, mate: int) -> None:
+        self._panels = self._live_panels()
         for p in self._panels:
             p.receive(key, cp, mate)
 

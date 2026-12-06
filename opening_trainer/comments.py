@@ -21,6 +21,17 @@ def clean_comment_text(comment: str) -> str:
     return re.sub(r"\s+", " ", without).strip()
 
 
+# Arbeitsnotizen aus der Repertoire-Pflege — gehören nie in die »Idee« beim Üben.
+_WORK_NOTE = re.compile(r"Lücke geschlossen \d{4}-\d{2}-\d{2}(?:\s*\([^)]*\))?\.?", re.IGNORECASE)
+
+
+def idea_text(comment: str) -> str:
+    """Lesbarer Kommentar für die »💡 Idee« beim Üben: ohne ``[%…]``-Codes und
+    ohne Arbeitsnotizen wie »Lücke geschlossen 2026-12-04 (…)«."""
+    text = _WORK_NOTE.sub("", clean_comment_text(comment))
+    return re.sub(r"\s+", " ", text).strip(" ·;,-–")
+
+
 # Studien-Lärm vor dem eigentlichen Variantennamen (Lichess-Kapitel).
 _CHAPTER_PREFIX = re.compile(
     r"^\s*(chapter\s*#?\d+|quickstarter guide|quickstarter|introduction)[\s\-–:]*",

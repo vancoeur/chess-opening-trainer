@@ -875,7 +875,9 @@ class MainWindow(QtWidgets.QMainWindow):
         keep_family = fam_combo.currentData() if fam_combo is not None else None
         side_combo = getattr(self, "reptree_side_combo", None)
         keep_side = side_combo.currentData() if side_combo is not None else None
-        self._nav_history.clear()           # Historie verweist auf alte Oberfläche
+        # Seiten-Indizes bleiben beim Neuaufbau gleich -> Zurück-Verlauf behalten
+        # (früher geleert: dann führte »‹ Zurück« auf die leere Platzhalterseite 0).
+        keep_history = [i for i in self._nav_history if i != 0]
         # Hintergrund-Worker stoppen (sie verweisen auf die alten Widgets); sie
         # werden bei Bedarf neu erzeugt.
         self._stop_all_threads()
@@ -906,6 +908,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
         self._restore_pages_after_rebuild(theory_snap, tuv_was_running, viewer_was_analysing, tuv_shown_sig)
         self._editor_update_undo()          # neuer »Rückgängig«-Knopf: Zustand der Historie zeigen
+        self._nav_history[:] = keep_history
+        self._nav_current = self.stack.currentIndex()
 
     def _restore_pages_after_rebuild(self, theory_snap, tuv_was_running: bool, viewer_was_analysing: bool,
                                      tuv_shown_sig=None) -> None:
@@ -1685,6 +1689,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_tree_drill(tree)
 
     def _start_tree_drill(self, tree=None) -> None:
+        self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         tree = tree if tree is not None else (self._drill_tree or self.editor_tree)
         if tree is None:
             return
@@ -2645,6 +2650,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _train_trees(self, trees, eyebrow: str) -> bool:
         """Übt genau diese Bäume: fällige/neue Stellungen zuerst, sonst alle.
         Gibt zurück, ob etwas zu üben war."""
+        self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         from opening_trainer.tree_session import due_drill_items, build_user_position_index
         today = date.today()
         items = []
@@ -2669,6 +2675,7 @@ class MainWindow(QtWidgets.QMainWindow):
                   "This file has no trainable positions (yet) — is a side assigned to it?"))
 
     def _start_due_session(self, only_tree=None, only_side=None) -> None:
+        self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         self._run_position_session(
             self._due_items(only_tree, only_side), t("HEUTE FÄLLIG", "DUE TODAY"), kind="due")
 
@@ -2688,6 +2695,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Übt gezielt nur die wackligen Stellungen (offene Fehler), häufigste
         zuerst und auf eine Runde gedeckelt — nutzt dieselbe Sitzungs-Maschinerie
         wie »Heute fällig«."""
+        self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         self._drill_positions_for_fens(
             self._weak_fens(limit=WEAK_SESSION_LIMIT), t("SCHWÄCHEN", "WEAK SPOTS"), kind="weak")
 
@@ -2697,6 +2705,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Startet einen Blitz-Sprint: gemischter Vorrat aller eigenen Stellungen,
         die Uhr läuft, jeder Treffer ein Punkt. Lernplan und Fehler-Statistik
         bleiben dabei unberührt — reine Tempo-Übung."""
+        self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         from opening_trainer.tree_session import blitz_pool
         # Nur Stellungen, die schon gelernt sind (Achims Wahl 2026-12-05), ohne Lehrmaterial.
         pool = blitz_pool(self._trainable_trees("white"), self._trainable_trees("black"),
@@ -3179,14 +3188,10 @@ class MainWindow(QtWidgets.QMainWindow):
         if tr.is_user_turn() and not tr.is_finished():
             line = (line + "  …?") if line else t("Du bist am Zug …?", "Your move …?")
         self.tree_drill_line.setText(line)
-        # Idee = Kommentar des ersten vorgesehenen Zuges an dieser Stellung.
-        # Rohe PGN-Zeichen-Anweisungen ([%cal]/[%csl]/…) raus — nur lesbarer Text.
-        from opening_trainer.comments import clean_comment_text
-        note = ""
-        kids = tr.tree.children_of(tr.node.id)
-        if kids and kids[0].comment and not self._blitz:   # Blitz: Kommentar verriete den Zug
-            note = clean_comment_text(kids[0].comment)
-        self.tree_drill_note.setText(t("💡 Idee: ", "💡 Idea: ") + note if note else "")
+        # Idee = Kommentar zu DEINEM eben beantworteten Zug — erst NACH der Antwort,
+        # sonst verrät der Kommentar den gesuchten Zug (Prüfung 2026-12-05: ~100 Fälle).
+        note = "" if self._blitz else (getattr(self, "_drill_idea", "") or "")
+        self.tree_drill_note.setText(note)
         self.tree_drill_note.setVisible(bool(note))
 
     def _tree_drill_present(self) -> None:
@@ -3272,7 +3277,13 @@ class MainWindow(QtWidgets.QMainWindow):
         fen_before = tr.board.fen()
         epd_before = tr.board.epd()
         self._drill_tone("")                     # Farbe der letzten Antwort weg
+        self._drill_idea = ""                    # alte Idee weg — die neue kommt erst mit der Antwort
+        kids_before = tr.tree.children_of(tr.node.id)
+        board_before = tr.board.copy()
         result = tr.play_user_move_uci(move.uci())
+        if result.kind == "correct":
+            hit = next((k for k in kids_before if k.move_uci == move.uci()), None)
+            self._set_drill_idea(board_before, hit)
 
         if result.kind == "wrong" and self._blitz:
             self._blitz_answer(False, move, fen_before, result.expected_san)
@@ -3338,6 +3349,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._due_present_current()
             else:
                 self._tree_drill_present()
+
+    def _set_drill_idea(self, board_before, node) -> None:
+        """Merkt die »💡 Idee« zum eben beantworteten Zug (Kommentar ohne Codes und
+        ohne Arbeitsnotizen), angezeigt unter der nächsten Stellung."""
+        from opening_trainer.comments import idea_text
+        self._drill_idea = ""
+        if node is None or self._blitz or not node.comment:
+            return
+        text = idea_text(node.comment)
+        if not text:
+            return
+        try:
+            mv = chess.Move.from_uci(node.move_uci)
+            num = board_before.fullmove_number
+            san = (f"{num}." if board_before.turn == chess.WHITE else f"{num}…") + board_before.san(mv)
+        except ValueError:
+            san = ""
+        self._drill_idea = (t(f"💡 Idee zu {san}: ", f"💡 Idea behind {san}: ") if san
+                            else t("💡 Idee: ", "💡 Idea: ")) + text
 
     def _log_drill_miss(self, tr, fen_before: str, expected_san, played_san) -> None:
         """Fehlschlag in der aktuellen Stellung einmal in die Statistik schreiben."""
@@ -3406,6 +3436,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 # ohne gespielten Zug = »Lösung angesehen« (nicht »du spieltest <Lösung>«)
                 self._log_drill_miss(tr, tr.board.fen(), sol.san, None)
             move = chess.Move.from_uci(sol.uci)
+            hit = next((k for k in tr.tree.children_of(tr.node.id) if k.move_uci == sol.uci), None)
+            self._set_drill_idea(tr.board.copy(), hit)
+            self._drill_update_context()
             self.tree_drill_board._clear_wrong()     # nie Rot und Grün zugleich
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
             text = t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san)
@@ -4288,7 +4321,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_page_changed(self, new: int) -> None:
         if self._nav_suppress:
             self._nav_suppress = False
-        elif self._nav_current is not None and self._nav_current != new:
+        elif self._nav_current not in (None, 0) and self._nav_current != new:   # 0 = leerer Platzhalter
             self._nav_history.append(self._nav_current)
             del self._nav_history[:-50]          # nicht unbegrenzt wachsen lassen
         self._nav_current = new
