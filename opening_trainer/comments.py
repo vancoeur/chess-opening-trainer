@@ -22,7 +22,7 @@ def clean_comment_text(comment: str) -> str:
 
 
 # Arbeitsnotizen aus der Repertoire-Pflege — gehören nie in die »Idee« beim Üben.
-_WORK_NOTE = re.compile(r"Lücke geschlossen \d{4}-\d{2}-\d{2}(?:\s*\([^)]*\))?\.?", re.IGNORECASE)
+_WORK_NOTE = re.compile(r"(?:Lücke geschlossen|Korrektur) \d{4}-\d{2}-\d{2}(?:\s*\([^)]*\))?\.?", re.IGNORECASE)
 
 
 def idea_text(comment: str) -> str:

@@ -63,3 +63,9 @@ def test_move_text_hides_markup():
     v.expand_all()
     html = v.toHtml()
     assert "[%" not in html and "Gute Idee" in html
+
+
+def test_correction_note_is_not_shown_as_idea():
+    from opening_trainer.comments import idea_text
+    c = "Der Bauer b4 ist ungedeckt. Korrektur 2026-12-06 (Stockfish Tiefe 22, statt 10…Ne7)."
+    assert idea_text(c) == "Der Bauer b4 ist ungedeckt."
