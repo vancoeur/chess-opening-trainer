@@ -5247,10 +5247,12 @@ class MainWindow(QtWidgets.QMainWindow):
         outer.addWidget(title)
 
         sub = QtWidgets.QLabel(t(
-            "So steht dein Repertoire: 🟢 sitzt (Trefferquote ≥ 85 %) · "
-            "🟡 wackelt · ⚪ noch nie geübt. Klick eine Eröffnung zum Üben.",
-            "How your repertoire stands: 🟢 solid (accuracy ≥ 85%) · "
-            "🟡 shaky · ⚪ never trained. Click an opening to train it.",
+            "So steht dein Repertoire: 🟢 sitzt (Trefferquote ≥ 85 % und mindestens drei Viertel "
+            "der Stellungen geübt) · 🟡 wackelt · ⚪ noch kaum geübt (weniger als ein Viertel). "
+            "Klick eine Eröffnung zum Üben.",
+            "How your repertoire stands: 🟢 solid (accuracy ≥ 85% and at least three quarters "
+            "of the positions trained) · 🟡 shaky · ⚪ hardly trained (less than a quarter). "
+            "Click an opening to train it.",
         ))
         sub.setObjectName("hint")
         sub.setWordWrap(True)
@@ -5299,7 +5301,9 @@ class MainWindow(QtWidgets.QMainWindow):
         for color, side_name in ((chess.WHITE, "white"), (chess.BLACK, "black")):
             for r in tree_progress_rows(self.tree_store.by_side(side_name), color, self.stats_store):
                 r = dict(r)
-                r["bucket"] = mastery_bucket(r["attempts"], r["accuracy"])
+                r["coverage"] = (r["positions_trained"] / r["positions_total"]
+                                 if r["positions_total"] else 0.0)
+                r["bucket"] = mastery_bucket(r["attempts"], r["accuracy"], r["coverage"])
                 self._progress_rows.append(r)
         assigned = self._progress_rows
         # Ohne zugeordnete Eröffnungen bleibt der Balken ein leerer grauer Streifen.
@@ -5312,7 +5316,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "under »All openings«."))
             self._render_progress_list()
             return
-        counts = summarize_mastery([(r["attempts"], r["accuracy"]) for r in assigned])
+        counts = summarize_mastery([(r["attempts"], r["accuracy"], r["coverage"]) for r in assigned])
         self.progress_bar.set_counts(counts["sitzt"], counts["wackelt"], counts["neu"])
         n_ok, n_shaky, n_all = counts["sitzt"], counts["wackelt"], len(assigned)
         self.progress_counts.setText(t(
@@ -5357,8 +5361,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if show_neu:
             for r in (r for r in rows if r["bucket"] == "neu"):
                 self._add_progress_row(r["tree"], t(
-                    f"⚪ neu · noch nie geübt · " + n_(r['positions_total'], "Stellung", "Stellungen", "position", "positions"),
-                    f"⚪ new · never trained · " + n_(r['positions_total'], "Stellung", "Stellungen", "position", "positions")))
+                    f"⚪ neu · {r['positions_trained']}/{r['positions_total']} Stellungen geübt",
+                    f"⚪ new · {r['positions_trained']}/{r['positions_total']} positions trained"))
                 shown += 1
         if show_sitzt:
             for r in sorted((r for r in rows if r["bucket"] == "sitzt"), key=lambda r: -r["accuracy"]):

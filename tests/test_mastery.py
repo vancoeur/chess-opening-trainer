@@ -29,3 +29,15 @@ def test_summarize_counts_each_bucket():
 
 def test_summarize_empty():
     assert summarize_mastery([]) == {"sitzt": 0, "wackelt": 0, "neu": 0}
+
+
+def test_coverage_decides_new_and_solid():
+    from opening_trainer.mastery import mastery_bucket
+    # nur die ersten, geteilten Züge geübt (3 von 30): noch »neu«, auch bei 100 %
+    assert mastery_bucket(10, 1.0, 3 / 30) == "neu"
+    # halb geübt, gute Quote: noch nicht »sitzt«
+    assert mastery_bucket(40, 0.95, 0.5) == "wackelt"
+    # fast alles geübt, gute Quote: »sitzt«
+    assert mastery_bucket(80, 0.9, 0.8) == "sitzt"
+    # ohne Abdeckungsangabe verhält es sich wie früher
+    assert mastery_bucket(5, 0.9) == "sitzt"
