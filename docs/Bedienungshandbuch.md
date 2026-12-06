@@ -155,6 +155,8 @@ häufigsten Fehler zuerst. Das ist bewusst etwas anderes als „Heute fällig": 
 Stellung kann laut Lernplan **nicht** dran sein, dir aber **trotzdem** jedes Mal
 durchrutschen — genau die holt dich hier ab. Eine Runde ist auf die hartnäckigsten
 gedeckelt, damit sie kurz bleibt; der Rest kommt in der nächsten Runde.
+Eine Stellung verschwindet aus der Liste, sobald du sie **zweimal hintereinander
+richtig** gespielt hast — egal, wie oft sie vorher danebenging.
 
 Dieselbe Liste findest du auch unter **Auswerten → Trefferquote & Fehler** (⌘3): dort
 kannst du eine einzelne Stellung anklicken **oder** mit **„Schwächen üben"** die ganze

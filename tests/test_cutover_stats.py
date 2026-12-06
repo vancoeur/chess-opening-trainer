@@ -87,7 +87,9 @@ def test_open_error_surfaces_then_clears():
     assert p["name"] == "ital"
     assert p["count"] == 1
 
-    _add(store, ["e2e4", "e7e5"], "Nf3", "Nf3", True)           # ausgebügelt
+    _add(store, ["e2e4", "e7e5"], "Nf3", "Nf3", True)
+    assert len(open_error_positions([t], chess.WHITE, store)) == 1   # 1× richtig reicht nicht
+    _add(store, ["e2e4", "e7e5"], "Nf3", "Nf3", True)           # 2× in Folge = ausgebügelt
     assert open_error_positions([t], chess.WHITE, store) == []
 
 

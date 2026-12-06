@@ -887,6 +887,17 @@ def test_stats_store_correct_retry_reduces_active_error_position():
         correct=True,
         timestamp="2026-05-23T10:01:00+00:00",
     )
+    # Regel 2026-12-06: erst ZWEIMAL hintereinander richtig tilgt die Schwäche
+    assert len(store.error_positions_for_line(source_name="London.pgn", line_name="London A1")) == 1
+    store.add_event(
+        source_name="London.pgn",
+        line_name="London A1",
+        fen_before="fen-one",
+        expected_san="d4",
+        played_san="d4",
+        correct=True,
+        timestamp="2026-05-23T10:01:30+00:00",
+    )
 
     positions = store.error_positions_for_line(source_name="London.pgn", line_name="London A1")
     position = store.most_common_error_position(source_name="London.pgn", line_name="London A1")
@@ -931,7 +942,7 @@ def test_stats_store_correct_retry_partly_reduces_repeated_error_position():
     assert len(positions) == 1
     assert positions[0].fen_before == "fen-one"
     assert positions[0].expected_san == "d4"
-    assert positions[0].wrong_count == 1
+    assert positions[0].wrong_count == 2   # ein Richtig allein tilgt nichts (Regel 2× in Folge)
     assert positions[0].last_played_san == "c4"
 
 
@@ -1019,7 +1030,7 @@ def test_stats_store_correct_retry_only_reduces_existing_open_error():
     positions = store.error_positions_for_line(source_name="Italian.pgn", line_name="Italian A1")
 
     assert len(positions) == 1
-    assert positions[0].wrong_count == 1
+    assert positions[0].wrong_count == 2   # falsch, richtig, falsch: Zählung nicht getilgt
     assert positions[0].last_played_san == "Bd3"
 
 

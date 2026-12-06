@@ -74,8 +74,9 @@ def test_weakness_clears_with_the_other_prescribed_move():
     stats.add_event(source_name="", line_name=tree.name, fen_before=fen,
                     expected_san="Nf3", played_san="d4", correct=False)
     assert len(ts.weak_position_fens([tree], [], stats)) == 1
-    stats.add_event(source_name="", line_name=tree.name, fen_before=fen,
-                    expected_san="Bc4", played_san="Bc4", correct=True)
+    for _ in range(2):                              # 2× in Folge richtig
+        stats.add_event(source_name="", line_name=tree.name, fen_before=fen,
+                        expected_san="Bc4", played_san="Bc4", correct=True)
     assert ts.weak_position_fens([tree], [], stats) == []
 
 
@@ -87,8 +88,9 @@ def test_weakness_clears_via_transposition_with_other_move_counters():
     stats = StatsStore()
     stats.add_event(source_name="", line_name="x", fen_before=a,
                     expected_san="Nc3", played_san="Nf3", correct=False)
-    stats.add_event(source_name="", line_name="x", fen_before=b,
-                    expected_san="Nc3", played_san="Nc3", correct=True)
+    for _ in range(2):                              # 2× in Folge richtig
+        stats.add_event(source_name="", line_name="x", fen_before=b,
+                        expected_san="Nc3", played_san="Nc3", correct=True)
     assert ts.weak_position_fens([tree], [], stats) == []
 
 
@@ -103,7 +105,10 @@ def test_weakness_stays_open_until_solved_and_counts_per_position():
     assert len(probs) == 1 and probs[0]["count"] == 2 and probs[0]["expected_san"] == "Nf3"
     stats.add_event(source_name="", line_name=tree.name, fen_before=fen,
                     expected_san="Nf3", played_san="Nf3", correct=True)
-    assert ts.open_error_positions([tree], chess.WHITE, stats)[0]["count"] == 1
+    assert ts.open_error_positions([tree], chess.WHITE, stats)[0]["count"] == 2   # noch offen
+    stats.add_event(source_name="", line_name=tree.name, fen_before=fen,
+                    expected_san="Nf3", played_san="Nf3", correct=True)
+    assert ts.open_error_positions([tree], chess.WHITE, stats) == []             # 2× in Folge
 
 
 # --- 3) beschädigte Dateien ----------------------------------------------

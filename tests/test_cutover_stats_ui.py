@@ -83,6 +83,7 @@ def test_stats_error_problems_from_positions(tmp_path, monkeypatch):
     assert p["played"] == "e5"
     # ausgebügelt -> verschwindet
     _seed(win, ["e2e4"], "d5", "d5", True)
+    _seed(win, ["e2e4"], "d5", "d5", True)        # 2× in Folge richtig
     assert win._collect_error_problems() == []
 
 

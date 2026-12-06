@@ -79,6 +79,9 @@ def _epd_of_fen(fen: str) -> str:
     return " ".join(fen.split(" ")[:4])
 
 
+CLEARED_AFTER_RIGHT_IN_A_ROW = 2   # so oft hintereinander richtig = Schwäche erledigt
+
+
 class StatsStore:
     """Speichert Trainingsereignisse und berechnet einfache Variantenstatistik."""
 
@@ -257,7 +260,11 @@ class StatsStore:
 
         positions: list[ErrorPosition] = []
         for (fen_before, expected_san), evs in grouped.items():
+            # Regel (Achims Entscheidung 2026-12-06): eine Schwäche gilt als erledigt,
+            # sobald sie ZWEIMAL HINTEREINANDER richtig gespielt wurde — egal wie oft
+            # sie vorher falsch war. Ein neuer Fehler startet die Zählung von vorn.
             open_wrong_count = 0
+            right_in_a_row = 0
             last_wrong_event: TrainingEvent | None = None
             last_relevant_timestamp: str | None = None
 
@@ -265,9 +272,13 @@ class StatsStore:
                 last_relevant_timestamp = event.timestamp
                 if event.correct:
                     if open_wrong_count > 0:
-                        open_wrong_count -= 1
+                        right_in_a_row += 1
+                        if right_in_a_row >= CLEARED_AFTER_RIGHT_IN_A_ROW:
+                            open_wrong_count = 0
+                            right_in_a_row = 0
                 else:
                     open_wrong_count += 1
+                    right_in_a_row = 0
                     last_wrong_event = event
 
             if open_wrong_count <= 0 or last_wrong_event is None:
