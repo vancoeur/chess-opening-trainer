@@ -25,12 +25,15 @@ def test_back_after_language_switch(tmp_path, monkeypatch):
     win._set_language("de")
 
 
-def test_eval_service_forgets_deleted_boards(tmp_path, monkeypatch):
-    win, _ = _win(tmp_path, monkeypatch)
-    svc = win.eval_service if hasattr(win, "eval_service") else win._eval_service
+def test_eval_service_forgets_deleted_boards():
+    import shiboken6
+    from qt_app.board_panel import EvalService, BoardPanel
+    from qt_app.board_view import BoardView
+    svc = EvalService(None, cache_path=None, enabled=False)
+    keep = BoardPanel(BoardView(), svc)
+    gone = BoardPanel(BoardView(), svc)
     n = len(svc._live_panels())
-    win._set_language("en"); _app.processEvents()
-    win._set_language("de"); _app.processEvents()
-    QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
-    assert len(svc._live_panels()) == n
-    svc._deliver("x", 10, 0)            # darf nicht an gelöschten Brettern scheitern
+    shiboken6.delete(gone)                    # wie die Bretter der alten Oberfläche
+    assert len(svc._live_panels()) == n - 1
+    svc._deliver("x", 10, 0)                  # darf nicht an gelöschten Brettern scheitern
+    assert keep in svc._panels
