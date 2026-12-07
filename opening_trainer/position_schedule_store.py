@@ -16,6 +16,10 @@ from opening_trainer.atomic_io import atomic_write_text, entry_list, finish_load
 from opening_trainer.scheduler import Card, card_from_raw, is_due, is_new, new_card
 
 
+# Höchstens so viele NEUE Stellungen je Seite und Tag (Achim 2026-12-07: 5; vorher 10).
+NEW_PER_DAY = 5
+
+
 class PositionScheduleStore:
     damaged = False   # beim Laden war etwas kaputt (siehe finish_load)
     skipped = 0
@@ -29,7 +33,7 @@ class PositionScheduleStore:
     def set_card(self, epd: str, card: Card) -> None:
         self.cards[epd] = card
 
-    def due_positions(self, book, today: date, new_limit: int = 10) -> list[str]:
+    def due_positions(self, book, today: date, new_limit: int = NEW_PER_DAY) -> list[str]:
         """Heute fällige Stellungen (EPDs): zuerst fällige (überfälligste zuerst),
         dann eine begrenzte Zahl neuer. ``book`` ist ein iterierbares von EPDs
         (z. B. ``position_book.build_position_book(...)``)."""

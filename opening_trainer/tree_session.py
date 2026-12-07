@@ -13,6 +13,7 @@ from datetime import date, timedelta
 import chess
 
 from opening_trainer.position_book import _start_board, _legal_move, _SIDE_NAME
+from opening_trainer.position_schedule_store import NEW_PER_DAY
 from opening_trainer.scheduler import is_new, is_due
 
 
@@ -383,7 +384,7 @@ def tree_for_moves(trees, moves_uci, side):
     return None
 
 
-def due_drill_items(trees, side, schedule, today, new_limit: int = 10) -> list[tuple]:
+def due_drill_items(trees, side, schedule, today, new_limit: int = NEW_PER_DAY) -> list[tuple]:
     """Heute fällige eigene Stellungen als (tree, node_id), in Lernplan-Reihenfolge
     (überfälligste zuerst, dann begrenzt neue)."""
     index = build_user_position_index(trees, side)
@@ -391,7 +392,7 @@ def due_drill_items(trees, side, schedule, today, new_limit: int = 10) -> list[t
     return [index[epd] for epd in due_epds]
 
 
-def due_items_for_tree(tree, side, schedule, today, new_limit: int = 10) -> list[tuple]:
+def due_items_for_tree(tree, side, schedule, today, new_limit: int = NEW_PER_DAY) -> list[tuple]:
     """Wie ``due_drill_items``, aber nur für EINEN Baum (gezieltes Üben)."""
     index: dict[str, tuple] = {}
     if tree.side == _SIDE_NAME.get(side):
