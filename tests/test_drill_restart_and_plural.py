@@ -78,25 +78,26 @@ def test_plural_helper():
     i18n.set_language("de")
 
 
-def test_keys_L_and_enter_on_drill_page(win):
+def test_key_L_on_drill_page(win):
+    """Taste L = Lösung zeigen. (Enter hakte früher eine neue Stellung ab — das
+    geht seit 2026-12-07 nur noch durch Nachspielen des gezeigten Zuges.)"""
     a = _tree("A")
     win.tree_store.add(a)
     node = a.nodes[a.nodes[a.root_id].children_ids[0]].children_ids[0]
-    win._drill_learn_new = True                     # neue Stellung -> »Verstanden«-Knopf
     win.show()
-    win._run_position_session([(a, node, chess.WHITE)], "ÜBUNG", kind="targeted")
-    _app.processEvents()
-    assert win.drill_learned_btn.isVisible()
     from PySide6 import QtCore
     from PySide6.QtTest import QTest
+    win._drill_learn_new = True
+    win._run_position_session([(a, node, chess.WHITE)], "ÜBUNG", kind="targeted")
     win.activateWindow()
     win.tree_drill_board.setFocus()
     _app.processEvents()
-    QTest.keyClick(win.tree_drill_board, QtCore.Qt.Key_Return)
+    QTest.keyClick(win.tree_drill_board, QtCore.Qt.Key_Return)   # Enter hakt nichts ab
     _app.processEvents()
-    assert win._due_passed + win._due_learned + win._due_wobbled == 1 or not win._due_queue
+    assert win._drill_learn_active and win._due_learned == 0
     win._drill_learn_new = False
     win._run_position_session([(a, node, chess.WHITE)], "ÜBUNG", kind="targeted")
+    win.activateWindow()
     win.tree_drill_board.setFocus()
     _app.processEvents()
     QTest.keyClick(win.tree_drill_board, QtCore.Qt.Key_L)

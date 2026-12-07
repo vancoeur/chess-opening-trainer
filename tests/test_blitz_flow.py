@@ -91,7 +91,8 @@ def test_correct_move_turns_green_then_next(win):
 
 def test_wrong_move_red_only_then_answer_green_then_next(win):
     """Achims Regel: falscher Zug = NUR ROT (beide Felder). Danach, ohne Rot, der richtige
-    Zug GRÜN. Nie beide Farben zugleich. Der Fehler zählt, dann geht es weiter."""
+    Zug als GEZEIGT (blau, Statuszeile neutral — Grün heißt nur »selbst richtig«,
+    Achim 2026-12-07). Nie Rot und eine Lösungsfarbe zugleich. Der Fehler zählt, dann geht es weiter."""
     _caro(win)
     _start(win)
     win._blitz_go()
@@ -105,10 +106,11 @@ def test_wrong_move_red_only_then_answer_green_then_next(win):
     assert "✗ 1" in win.blitz_score_label.text()
     win._tree_drill_on_move(sol.from_square, sol.to_square)   # nachträglich richtig: kein Punkt
     assert win._blitz_score == 0
-    win._blitz_show_answer(win._blitz_round, None)            # Phase 2: Rot weg, Grün da
+    win._blitz_show_answer(win._blitz_round, None)            # Phase 2: Rot weg, Lösung blau da
     assert b.wrong_square is None and b.wrong_from is None
     assert b.solution_squares == (sol.from_square, sol.to_square)
-    assert win.tree_drill_status.property("tone") == "ok"
+    assert b.correct_squares is None                           # kein »du warst richtig«-Grün
+    assert (win.tree_drill_status.property("tone") or "") == ""
     assert win.tree_drill_status.text() == f"Richtig ist {sol_san(win, sol)}"
     win._blitz_after_pause(win._blitz_round)
     assert win._tree_trainer is not None and not win._blitz_busy

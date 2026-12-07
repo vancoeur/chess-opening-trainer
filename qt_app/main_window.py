@@ -186,6 +186,7 @@ BLITZ_SECONDS = 60
 BLITZ_RIGHT_MS = 450      # Blitz: so lange bleibt ein richtiger Zug grün stehen
 BLITZ_WRONG_RED_MS = 700  # Blitz: so lange steht ein falscher Zug ROT …
 BLITZ_ANSWER_MS = 900     # … danach so lange der richtige Zug GRÜN, dann weiter
+DRILL_RIGHT_MS = 600      # Üben: so lange bleibt ein richtig gespielter Zug GRÜN stehen
 
 # Stichwort -> Eröffnungs-Familie (erste passende Übereinstimmung gewinnt)
 _FAMILY_KEYWORDS = [
@@ -619,6 +620,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_passed = 0           # auf Anhieb richtig
         self._due_wobbled = 0          # richtig, aber mit Hilfe/nach Fehler
         self._due_learned = 0          # neue Stellung im Lern-Modus abgehakt
+        self._due_recall: set = set()  # eben gelernte Stellungen, am Rundenende nochmal abgefragt
+        self._drill_pause_token = None  # Trainer, dessen grüne Bestätigung gerade steht
         self._summary_primary_kind = None   # Haupt-Knopf des Abschluss-Kärtchens
         self._due_kind = "due"              # Sitzungstyp: due | weak | targeted
         # Blitz-Sprint (Tempo-Auffrischung): eigener Modus neben _due_session,
@@ -1713,13 +1716,6 @@ class MainWindow(QtWidgets.QMainWindow):
         sm.addLayout(sm_btns)
         side.addWidget(self.drill_summary)
 
-        # Learn-Modus: »Verstanden, weiter« (nur sichtbar, wenn eine neue Stellung gezeigt wird).
-        self.drill_learned_btn = QtWidgets.QPushButton(t("✓  Verstanden, weiter", "✓  Got it, next"))
-        self.drill_learned_btn.setObjectName("primary")
-        self.drill_learned_btn.clicked.connect(self._drill_mark_learned)
-        self.drill_learned_btn.setVisible(False)
-        side.addWidget(self.drill_learned_btn, 0, QtCore.Qt.AlignLeft)
-
         self.drill_action_row = QtWidgets.QWidget()
         btns = QtWidgets.QHBoxLayout(self.drill_action_row)
         btns.setContentsMargins(0, 0, 0, 0)
@@ -1740,10 +1736,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # Tasten beim Üben (nur auf dieser Seite): Lösung zeigen = Anfangsbuchstabe in
         # der Oberflächensprache (DE »L«ösung, EN »S«how solution; der Sprachwechsel baut
-        # die Seite neu, die Taste wechselt mit), Enter = »Verstanden, weiter«.
+        # die Seite neu, die Taste wechselt mit), Enter = Blitz »Los«.
         sol_key = self.drill_solution_key()
         sol.setToolTip(t(f"Taste {sol_key}", f"Key {sol_key}"))
-        self.drill_learned_btn.setToolTip(t("Taste Enter", "Key Enter"))
         for keys, slot in ((sol_key, self._tree_drill_solution),
                            ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key)):
             self._page_shortcut(page, keys, slot)
@@ -1778,12 +1773,10 @@ class MainWindow(QtWidgets.QMainWindow):
         return t("L", "S")
 
     def _drill_enter_key(self) -> None:
-        """Enter beim Üben: Blitz starten (»Los«) bzw. eine neue Stellung abhaken."""
+        """Enter beim Üben: Blitz starten (»Los«). Neue Stellungen werden nicht mehr
+        per Knopf/Enter abgehakt, sondern durch Nachspielen des gezeigten Zuges."""
         if self._blitz and self._blitz_waiting:
             self._blitz_go()
-            return
-        if self.drill_learned_btn.isVisible() and self.drill_learned_btn.isEnabled():
-            self.drill_learned_btn.click()
 
     def _open_tree_drill(self) -> None:
         """Menü-Einstieg „Bäume üben": einen Baum wählen und drillen."""
@@ -1815,7 +1808,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_combo.setVisible(True)
         self.drill_manual_check.setVisible(True)
         self.drill_learn_check.setVisible(False)   # Learn-Modus nur in der Tagessitzung
-        self.drill_learned_btn.setVisible(False)
         self._drill_tree = tree
         self._drill_refresh_combo()
         self.tree_drill_name.setText(self._tname_unique(tree.name))
@@ -2738,6 +2730,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_kind = kind
         self._session_replay = (list(items), eyebrow, kind)   # für »Neu«: dieselbe Übung
         self._due_passed = self._due_wobbled = self._due_learned = 0
+        self._due_recall = set()
+        self._drill_pause_token = None
         self._hide_session_summary()
         self._due_session = True
         self._drill_manual = False
@@ -2865,7 +2859,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_combo.setVisible(False)
         self.drill_manual_check.setVisible(False)
         self.drill_learn_check.setVisible(False)
-        self.drill_learned_btn.setVisible(False)
         self.drill_solution_btn.setVisible(False)  # Blitz: kein Zug-Verraten (Knopf + Taste)
         self.blitz_bar.setVisible(True)
         self._blitz_update_labels()
@@ -2988,7 +2981,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtCore.QTimer.singleShot(pause, lambda: self._blitz_after_pause(r))
 
     def _blitz_show_answer(self, round_id: int, expected_san: str | None) -> None:
-        """Nach dem Rot: richtigen Zug GRÜN zeigen, dann weiter zur nächsten Stellung."""
+        """Nach dem Rot: richtigen Zug BLAU zeigen (gezeigt), dann weiter zur nächsten Stellung."""
         if round_id != self._blitz_round or not self._blitz or self._blitz_over:
             return
         board = self.tree_drill_board
@@ -2998,7 +2991,7 @@ class MainWindow(QtWidgets.QMainWindow):
             m = chess.Move.from_uci(sol.uci)
             board.show_solution(m.from_square, m.to_square)
         san = self._reptree_germ(expected_san or (sol.san if sol else "")) or "—"
-        self._drill_tone("ok")
+        self._drill_tone("")                     # gezeigt = blau, nicht »du warst richtig«
         self.tree_drill_status.setText(t(f"Richtig ist {san}", f"The move is {san}"))
         QtCore.QTimer.singleShot(BLITZ_ANSWER_MS, lambda: self._blitz_after_pause(round_id))
 
@@ -3127,7 +3120,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for w in (self.tree_drill_board, self.tree_drill_combo, self.drill_manual_check,
                   self.drill_learn_check, self.tree_drill_name, self.tree_drill_line,
                   self.tree_drill_note, self.tree_drill_status, self.tree_drill_feedback,
-                  self.drill_learned_btn, self.drill_action_row, self.blitz_bar,
+                  self.drill_action_row, self.blitz_bar,
                   self.drill_back_btn):
             w.setVisible(False)
 
@@ -3222,7 +3215,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._tree_trainer = None
             self._show_session_summary()
             return
+        # Die bleibende Rückmeldezeile gehört ab jetzt zur VORIGEN Stellung — sonst
+        # sieht »✓ Sitzt« unter einer neuen Stellung aus, als säße die schon.
+        prev = t("Vorige Stellung: ", "Previous position: ")
+        fb = self.tree_drill_feedback.text()
+        if fb and not fb.startswith(prev):
+            self.tree_drill_feedback.setText(prev + fb)
         tree, node_id, color = self._due_queue[0]
+        recall = (tree.id, node_id) in self._due_recall
         from opening_trainer.position_training import PositionTrainer
         self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True,
                                              **self._transposition_book(color))
@@ -3247,19 +3247,22 @@ class MainWindow(QtWidgets.QMainWindow):
         learn = bool(self._drill_learn_new and self._due_kind != "weak"
                      and is_new(self.position_schedule.card_for(epd)))
         self._drill_learn_active = learn
-        self.drill_learned_btn.setVisible(learn)
         if learn:
-            # Learn-Modus: den vorgesehenen Zug gleich zeigen (nicht abfragen).
+            # Learn-Modus: den vorgesehenen Zug BLAU zeigen — du spielst ihn gleich nach.
             sol = self._tree_trainer.expected_solution()
             san = sol.san if sol else "—"
             if sol is not None:
                 m = chess.Move.from_uci(sol.uci)
                 self.tree_drill_board.show_solution(m.from_square, m.to_square)
             self.tree_drill_status.setText(t(
-                f"Neu — Stellung {done + 1} von {self._due_total}. Der Zug hier ist {san}. "
-                "Präg ihn dir ein, dann »Verstanden«.",
-                f"New — position {done + 1} of {self._due_total}. The move here is {san}. "
-                "Memorise it, then »Got it«."))
+                f"Neu — Stellung {done + 1} von {self._due_total}. Der Zug hier ist {san} "
+                "(blau markiert). Spiel ihn jetzt auf dem Brett nach.",
+                f"New — position {done + 1} of {self._due_total}. The move here is {san} "
+                "(marked blue). Now play it on the board."))
+        elif recall:
+            self.tree_drill_status.setText(t(
+                f"Noch einmal (eben gelernt) — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
+                f"Once more (just learned) — position {done + 1} of {self._due_total}. Your move."))
         else:
             title_de, title_en = {"due": ("Heute fällig", "Due today"),
                                   "weak": ("Schwächen", "Weak spots")}.get(self._due_kind, ("Übung", "Drill"))
@@ -3335,9 +3338,27 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._due_session and self._due_queue:
             self._due_present_current()        # aktuelle Stellung passend neu zeigen
 
-    def _drill_mark_learned(self) -> None:
-        """Learn-Modus: »Verstanden« — die neue Stellung als gelernt einplanen
-        (kommt zur echten Abfrage wieder) und zur nächsten gehen."""
+    def _drill_learn_move(self, move: chess.Move) -> None:
+        """Learn-Modus: der gezeigte (blaue) Zug muss nachgespielt werden. Ein anderer
+        Zug wird nur kurz rot markiert — er zählt NICHT als Fehler (du lernst ja gerade)."""
+        tr = self._tree_trainer
+        sol = tr.expected_solution() if tr is not None else None
+        if sol is None:
+            return
+        if move.uci() != sol.uci:
+            self.tree_drill_board.flash_wrong(move.to_square, move.from_square)
+            self._drill_tone("bad")
+            san = self._reptree_germ(sol.san)
+            self.tree_drill_status.setText(t(
+                f"Das war nicht der gezeigte Zug. Spiel {san} nach (blau markiert).",
+                f"That wasn't the move shown. Play {san} (marked blue)."))
+            return
+        self._drill_mark_learned(move)
+
+    def _drill_mark_learned(self, move: chess.Move) -> None:
+        """Gezeigten Zug richtig nachgespielt: die Stellung ist »gelernt«. Sie wird für
+        morgen eingeplant und kommt am Ende DIESER Runde noch einmal zur echten Abfrage.
+        In die Trefferquote geht sie NICHT ein — Nachspielen ist kein Wissen."""
         tr = self._tree_trainer
         if tr is None or not self._drill_learn_active:
             return
@@ -3345,20 +3366,42 @@ class MainWindow(QtWidgets.QMainWindow):
         new_card = schedule_review(self.position_schedule.card_for(epd), True, date.today())
         self.position_schedule.set_card(epd, new_card)
         self.position_schedule.save(self.position_schedule_path)
-        sol = tr.expected_solution()
-        self.stats_store.add_event(
-            source_name="", line_name=tr.tree.name, fen_before=tr.board.fen(),
-            expected_san=(sol.san if sol else None),
-            played_san=(sol.san if sol else None), correct=True)
-        self.stats_store.save(self.stats_path)
-        self._show_next_review(new_card, True)
         self._drill_learn_active = False
-        self.drill_learned_btn.setVisible(False)
+        self.tree_drill_feedback.setText(t(
+            "Gelernt — kommt am Ende dieser Runde noch einmal zur Abfrage.",
+            "Learned — you'll be asked once more at the end of this round."))
         if self._due_session:
             self._due_learned += 1
         if self._due_queue:
-            self._due_queue.pop(0)
-        self._due_present_current()
+            item = self._due_queue.pop(0)
+            if self._due_session:                 # am Rundenende ohne Hilfe abfragen
+                self._due_recall.add((item[0].id, item[1]))
+                self._due_queue.append(item)
+                self._due_total += 1
+        self._drill_show_right(tr.board, move, self._due_present_current)
+
+    def _drill_show_right(self, board_before, move: chess.Move, then) -> None:
+        """Richtig gespielten Zug kurz GRÜN zeigen (Brett + Zeile), dann ``then``."""
+        after = board_before.copy()
+        after.push(move)
+        board = self.tree_drill_board
+        board.set_board(after, last_move=None)
+        board.show_correct(move.from_square, move.to_square)
+        self._drill_tone("ok")
+        self.tree_drill_status.setText(t("✓ Richtig", "✓ Correct"))
+        if DRILL_RIGHT_MS <= 0:
+            then()
+            return
+        token = self._tree_trainer
+        self._drill_pause_token = token
+
+        def _go():
+            if self._drill_pause_token is not token:   # inzwischen andere Übung/Stellung
+                return
+            self._drill_pause_token = None
+            then()
+        self._drill_pause_go = _go                     # (Tests rufen das direkt, statt zu warten)
+        QtCore.QTimer.singleShot(DRILL_RIGHT_MS, _go)
 
     def _tree_drill_on_move(self, from_square: int, to_square: int) -> None:
         if self._blitz_over:                    # Zeit abgelaufen: keine Züge mehr
@@ -3366,11 +3409,16 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._blitz and (self._blitz_waiting or self._blitz_busy):   # vor »Los« / in der Pause
             return
         tr = self._tree_trainer
-        if tr is None or tr.is_finished() or self._drill_learn_active:
+        if tr is None or tr.is_finished():
             return
+        if self._drill_pause_token is not None and self._drill_pause_token is tr:
+            return                                # grüne Bestätigung steht noch
         try:
             move = tr.board.find_move(from_square, to_square)
         except ValueError:
+            return
+        if self._drill_learn_active:
+            self._drill_learn_move(move)
             return
 
         if not tr.is_user_turn():
@@ -3421,7 +3469,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._blitz_answer(True, move, fen_before, None)   # Lernplan/Statistik unberührt
                 return
             passed = not self._tree_drill_wrong
-            if self._due_session:
+            recall = bool(self._due_session and self._due_queue
+                          and (self._due_queue[0][0].id, self._due_queue[0][1]) in self._due_recall)
+            if self._due_session and not recall:   # Nachfrage zählt nicht doppelt
                 if passed:
                     self._due_passed += 1
                 else:
@@ -3457,9 +3507,10 @@ class MainWindow(QtWidgets.QMainWindow):
             if self._due_session:
                 if self._due_queue:
                     self._due_queue.pop(0)        # erledigte Stellung abhaken
-                self._due_present_current()
+                nxt = self._due_present_current
             else:
-                self._tree_drill_present()
+                nxt = self._tree_drill_present
+            self._drill_show_right(board_before, move, nxt)   # erst kurz GRÜN, dann weiter
 
     def _set_drill_idea(self, board_before, node) -> None:
         """Merkt die »💡 Idee« zum eben beantworteten Zug (Kommentar ohne Codes und
@@ -3540,6 +3591,9 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self._tree_trainer
         if tr is None or (self._blitz and not self._blitz_over):   # laufender Blitz: geschenkter Punkt
             return
+        if self._drill_learn_active or (self._drill_pause_token is not None
+                                        and self._drill_pause_token is tr):
+            return                                # Zug ist schon gezeigt bzw. eben richtig gespielt
         sol = tr.expected_solution()
         if sol is not None:
             self._tree_drill_wrong = True       # Lösung gezeigt => zählt als nicht bestanden

@@ -66,8 +66,9 @@ def test_learn_mode_counts_as_learned(tmp_path, monkeypatch):
     win._drill_learn_new = True                   # neue Stellung erst zeigen
     win._start_due_session()
     assert win._drill_learn_active                 # Lern-Modus aktiv (neue Stellung)
-    win._drill_mark_learned()                      # »Verstanden, weiter«
+    win._tree_drill_on_move(chess.C7, chess.C6)    # gezeigten Zug nachspielen
     assert win._due_learned == 1
+    win._tree_drill_on_move(chess.C7, chess.C6)    # Nachfrage am Rundenende
     assert (not win.drill_summary.isHidden())
     assert "gelernt" in win.drill_summary_stats.text() or "learn" in win.drill_summary_stats.text().lower()
 

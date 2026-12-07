@@ -12,6 +12,15 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: learning new positions is honest.** A new position is shown with its move marked
+**blue**, and you **play it yourself** on the board (the »Got it« button is gone). Playing it back
+does not count as a hit in your accuracy; at the end of the round every just-learned position is
+asked **once more** without help, and only that answer counts. Colours are now strict: **green** =
+you played it right (board and status line, shown briefly before moving on), **red** = wrong,
+**blue** = a move the app shows you (learning, »Show solution«, Blitz answer). Only **5** new
+positions per side per day in »Due today« (was 10). The feedback line under a new position now
+starts with »Previous position:«.
+
 **Added: flip button and evaluation bar on every board.** All seven boards (editor, practice,
 repertoire tree, play vs Stockfish, explorer, game viewer, theory analysis) have a round
 ⇅ button under the board to turn it by hand, and a Stockfish evaluation bar on the left that

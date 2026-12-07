@@ -6,7 +6,13 @@
 - 🤖 = automatische Prüfung. Sie läuft bei jeder Änderung mit: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q`.
 - 👤 = Achim prüft in der echten App.
 
-**Stand 2026-12-07:** volle Testreihe **1060 bestanden**, 6 übersprungen (echte Internet-Abfragen, nur auf Wunsch).
+**Stand 2026-12-07 abends:** volle Testreihe **1063 bestanden**, 6 übersprungen (echte Internet-Abfragen, nur auf Wunsch).
+
+**Nachtrag 2026-12-07 (Achims OK zum Umbau »Lernen ehrlich machen«):** Eine neue Stellung wird
+**blau** gezeigt und muss **nachgespielt** werden (kein »Verstanden«-Knopf mehr). Nachspielen zählt
+**nicht** als Treffer; am Rundenende kommt jede eben gelernte Stellung noch einmal als echte
+Abfrage. Grün heißt nur noch »du hast richtig gespielt«. Die Rückmeldezeile unter einer neuen
+Stellung beginnt mit »Vorige Stellung:«.
 
 ## 1. Repertoire laden
 
@@ -23,7 +29,7 @@
 | # | Satz | Wer | Prüfung | Ergebnis |
 |---|---|---|---|---|
 | 6 | Fällige Stellungen meiner Seite, Brett richtig gedreht, Gegnerzug schon gespielt. | 👤 | (`test_position_training::test_black_side_first_white_move_is_auto_played`) | Achim |
-| 7 | Mein Zug → **grün**, weiter. Anderer Zug → **rot**, richtiger Zug wird gezeigt, nie halb rot, halb grün. | 🤖👤 | `test_acceptance_list::test_s7…` (Rot + richtiger Zug, kein Grün gleichzeitig); `test_blitz_flow::test_wrong_move_red_only_then_answer_green…` | ⚠ **offen:** Beim normalen Üben wird ein richtiger Zug **nicht grün** gezeigt (nur graue Zeile „✓ Sitzt …“). Entscheidung Achim. |
+| 7 | Mein Zug → **grün**, weiter. Anderer Zug → **rot**, richtiger Zug wird gezeigt, nie halb rot, halb grün. | 🤖👤 | `test_acceptance_list::test_s7_wrong_is_red…`, `…test_s7_right_move_is_green_on_board_and_line…`, `…test_s7_shown_move_is_blue_never_green`; `test_blitz_flow::test_wrong_move_red_only_then_answer…`; Lernen: `test_learn_mode` (nachspielen, kein Treffer, Nachfrage am Rundenende) | ✅ (2026-12-07: Brett + Zeile grün; **gezeigt = blau**) |
 | 8 | Fehler, dann Abbruch → Fehler ist gespeichert, genau einmal. | 🤖 | `test_drill_miss_logging::test_wrong_then_leave_is_saved`, `…wrong_twice_then_right_saves_one_miss` | ✅ |
 | 9 | Höchstens **5** neue Stellungen je Seite und Tag, auch bei mehreren Runden. | 🤖 | `test_new_limit_per_day` (4, u. a. `test_app_default_is_five_new_per_side_per_day`) | ✅ (neu: 5) |
 | 10 | Richtig → kommt erst nach einigen Tagen wieder; falsch → bald. | 🤖 | `test_core::test_scheduler_pass_sequence_grows_interval`, `…fail_resets_and_lowers_ease`; `test_due_feedback` | ✅ |
@@ -63,5 +69,4 @@
 
 ## Offen
 
-- **Satz 7 (grün beim normalen Üben):** Entscheidung Achims.
 - **👤-Sätze 1, 4, 6, 7, 11, 12, 15, 18:** Achim prüft in der echten App, etwa 15 Minuten.

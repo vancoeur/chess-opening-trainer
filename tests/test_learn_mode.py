@@ -41,21 +41,66 @@ def test_line_context_shows_moves(tmp_path, monkeypatch):
     assert "e4" in txt and "?" in txt
 
 
-def test_learn_mode_shows_solution_then_advances(tmp_path, monkeypatch):
+def test_learn_mode_shows_move_blue_and_you_play_it(tmp_path, monkeypatch):
+    """Achim 2026-12-07: eine neue Stellung wird gezeigt (blau) und muss NACHGESPIELT
+    werden — kein »Verstanden«-Knopf mehr. Ein anderer Zug ist nur ein Hinweis (rot),
+    kein Fehler. Nachspielen plant die Stellung ein, zählt aber NICHT als Treffer."""
+    import chess
+    from opening_trainer.scheduler import is_new
     win = _win(tmp_path, monkeypatch)
     win._drill_learn_new = True
     win._start_due_session()
-    # neue Stellung -> Learn-Modus: »Verstanden«-Knopf sichtbar, Lösung im Status
     assert win._drill_learn_active is True
-    assert not win.drill_learned_btn.isHidden()
-    assert "move here is" in win.tree_drill_status.text().lower()
-    # Brett-Eingabe wird im Learn-Modus ignoriert (kein Benoten/Absturz)
-    win._tree_drill_on_move(0, 0)
-    # »Verstanden« plant die Karte ein und geht weiter
-    epd = win._tree_trainer.board.epd()
-    win._drill_mark_learned()
-    from opening_trainer.scheduler import is_new
-    assert not is_new(win.position_schedule.card_for(epd))   # nicht mehr „neu"
+    assert not hasattr(win, "drill_learned_btn")
+    assert "now play it" in win.tree_drill_status.text().lower()
+    board = win.tree_drill_board
+    tr = win._tree_trainer
+    sol = chess.Move.from_uci(tr.expected_solution().uci)
+    assert board.solution_squares == (sol.from_square, sol.to_square)   # gezeigt = blau
+    assert board.correct_squares is None                                 # nicht grün
+    epd = tr.board.epd()
+    events_before = len(win.stats_store.events)
+    other = next(m for m in tr.board.legal_moves if m != sol)
+    win._tree_drill_on_move(other.from_square, other.to_square)          # anderer Zug
+    assert win._drill_learn_active is True                               # bleibt beim Lernen
+    assert board.wrong_square == other.to_square                         # kurz rot
+    assert is_new(win.position_schedule.card_for(epd))                   # nichts eingeplant
+    assert len(win.stats_store.events) == events_before                  # kein Fehler gezählt
+    win._tree_drill_on_move(sol.from_square, sol.to_square)              # nachgespielt
+    assert not is_new(win.position_schedule.card_for(epd))               # eingeplant
+    assert len(win.stats_store.events) == events_before                  # KEIN Treffer
+    assert win._due_learned == 1
+    assert "learned" in win.tree_drill_feedback.text().lower()
+
+
+def test_learned_position_is_asked_again_at_the_end_of_the_round(tmp_path, monkeypatch):
+    """Nach dem Nachspielen kommt die Stellung am Rundenende noch einmal — jetzt als
+    echte Abfrage ohne Zeigen; erst diese Antwort geht in die Trefferquote."""
+    import chess
+    win = _win(tmp_path, monkeypatch)
+    win._drill_learn_new = True
+    win._start_due_session()
+    n_new = win._due_total
+    learned = []
+    while win._drill_learn_active:                                       # alle neuen nachspielen
+        tr = win._tree_trainer
+        learned.append(tr.board.epd())
+        m = chess.Move.from_uci(tr.expected_solution().uci)
+        win._tree_drill_on_move(m.from_square, m.to_square)
+    assert win._due_total == 2 * n_new and len(learned) == n_new
+    asked = []
+    while win._due_queue:                                                # Nachfrage-Runde
+        tr = win._tree_trainer
+        assert not win._drill_learn_active                               # jetzt wird abgefragt
+        assert win.tree_drill_board.solution_squares is None             # nichts vorgezeigt
+        assert "once more" in win.tree_drill_status.text().lower()
+        asked.append(tr.board.epd())
+        m = chess.Move.from_uci(tr.expected_solution().uci)
+        win._tree_drill_on_move(m.from_square, m.to_square)
+    assert asked == learned
+    assert len([e for e in win.stats_store.events if e.correct]) == n_new   # nur die Abfragen
+    assert win._due_passed == 0 and win._due_learned == n_new             # nicht doppelt gezählt
+    assert not win.drill_summary.isHidden()
 
 
 def test_learn_toggle_off_quizzes_new(tmp_path, monkeypatch):
@@ -65,7 +110,7 @@ def test_learn_toggle_off_quizzes_new(tmp_path, monkeypatch):
     assert win._drill_learn_active is True
     win.drill_learn_check.setChecked(False)        # Learn aus -> abfragen
     assert win._drill_learn_active is False
-    assert win.drill_learned_btn.isHidden()
+    assert win.tree_drill_board.solution_squares is None
 
 
 def _sided_tree(win):

@@ -143,3 +143,34 @@ def test_s7_wrong_is_red_with_answer_never_green_at_the_same_time(tmp_path, monk
     win._tree_drill_on_move(chess.C7, chess.C6)          # jetzt richtig → weiter
     assert board.wrong_square is None and board.wrong_from is None             # kein Rot mehr
     assert win.tree_drill_feedback.text().startswith("✓")
+
+
+def test_s7_right_move_is_green_on_board_and_line_then_continues(tmp_path, monkeypatch):
+    """Achims Entscheidung 2026-12-07 (»Brett + Zeile grün«): ein selbst richtig gespielter
+    Zug bleibt kurz GRÜN stehen (Brett und Statuszeile), dann geht es weiter. Während der
+    grünen Pause nimmt das Brett keine Züge an."""
+    import qt_app.main_window as mw
+    monkeypatch.setattr(mw, "DRILL_RIGHT_MS", 300)
+    win = _drill_win(tmp_path, monkeypatch)
+    board = win.tree_drill_board
+    win._tree_drill_on_move(chess.C7, chess.C6)          # richtig
+    assert board.correct_squares == (chess.C7, chess.C6)  # Brett grün
+    assert board.solution_squares is None and board.wrong_square is None
+    assert win.tree_drill_status.property("tone") == "ok"  # Zeile grün
+    assert win.tree_drill_status.text().startswith("✓")
+    win._tree_drill_on_move(chess.D7, chess.D5)          # während der Pause: ignoriert
+    assert len(win._tree_trainer.board.move_stack) == 3  # 1.e4 c6 2.d4 — nichts weiter
+    win._drill_pause_go()                                # = Pause abgelaufen (ohne Warten)
+    assert board.correct_squares is None                  # weiter zur nächsten Stellung
+    assert (win.tree_drill_status.property("tone") or "") == ""
+    win._tree_drill_on_move(chess.D7, chess.D5)
+    assert board.correct_squares == (chess.D7, chess.D5)
+
+
+def test_s7_shown_move_is_blue_never_green():
+    """Grün heißt nur »du hast richtig gespielt«. Was die App ZEIGT (Lernen, »Lösung
+    zeigen«, Blitz-Auflösung) ist blau — so sehen gezeigt und gewusst nie gleich aus."""
+    from qt_app import board_view as bv
+    assert bv.SOLUTION.rgb() != bv.CORRECT.rgb()
+    assert bv.SOLUTION.blue() > bv.SOLUTION.green() > bv.SOLUTION.red()   # blau
+    assert bv.CORRECT.green() > bv.CORRECT.red() and bv.CORRECT.green() > bv.CORRECT.blue()  # grün

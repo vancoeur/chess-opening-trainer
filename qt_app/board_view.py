@@ -35,9 +35,13 @@ DARK = QtGui.QColor("#779556")
 LAST = QtGui.QColor(250, 225, 50, 185)
 WRONG = QtGui.QColor(220, 40, 40, 190)
 WRONG_EDGE = QtGui.QColor("#9e1515")
-SOLUTION = QtGui.QColor(40, 170, 70, 190)
-SOLUTION_EDGE = QtGui.QColor("#13662b")
-CORRECT = SOLUTION                      # richtig gespielter Zug = dasselbe Grün wie die Lösung
+# Achims Regel 2026-12-07: GRÜN heißt nur noch »du hast richtig gespielt«. Ein Zug, den
+# die App dir ZEIGT (Lernen, »Lösung zeigen«, Blitz-Auflösung), ist BLAU — so sehen
+# »gezeigt« und »selbst gewusst« nie gleich aus.
+SOLUTION = QtGui.QColor(45, 115, 235, 175)
+SOLUTION_EDGE = QtGui.QColor("#1c4aa6")
+CORRECT = QtGui.QColor(40, 170, 70, 190)
+CORRECT_EDGE = QtGui.QColor("#13662b")
 COORD_LIGHT = QtGui.QColor("#ebecd0")
 COORD_DARK = QtGui.QColor("#779556")
 
@@ -315,6 +319,7 @@ class BoardView(QtWidgets.QWidget):
         self.update()
 
     def show_solution(self, from_square: int, to_square: int) -> None:
+        """Einen GEZEIGTEN Zug BLAU markieren (Lernen, Lösung) — nicht grün."""
         self.solution_squares = (from_square, to_square)
         self.update()
 
@@ -340,7 +345,7 @@ class BoardView(QtWidgets.QWidget):
                 x, y = self._geo.square_to_top_left(sq)
                 p.fillRect(x, y, s, s, LAST)
         marks = [(sq, SOLUTION, SOLUTION_EDGE) for sq in (self.solution_squares or ())]
-        marks += [(sq, CORRECT, SOLUTION_EDGE) for sq in (getattr(self, "correct_squares", None) or ())]
+        marks += [(sq, CORRECT, CORRECT_EDGE) for sq in (getattr(self, "correct_squares", None) or ())]
         for sq in (self.wrong_from, self.wrong_square):       # falsch = ROT, zuletzt gemalt
             if sq is not None:
                 marks.append((sq, WRONG, WRONG_EDGE))

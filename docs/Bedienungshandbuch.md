@@ -123,11 +123,15 @@ Alles auf einem Bildschirm, kein Hin- und Herspringen:
 - **Linien-Kontext** (z. B. „1.e4 …?") — zeigt, *wo* in der Linie du bist.
 - **„Idee"** zur Stellung — falls in deiner PGN ein Kommentar steht.
 - **Feedback** — z. B. „✓ Sitzt — nächste Wiederholung in 4 Tagen".
-- Knöpfe: **Lösung zeigen** (Taste **L**, bei englischer Oberfläche **S**), **Neu** (dieselbe Übung von vorn); bei einer neuen Stellung
-  **„Verstanden, weiter"** (Taste **Enter**).
+- Knöpfe: **Lösung zeigen** (Taste **L**, bei englischer Oberfläche **S**), **Neu** (dieselbe Übung von vorn).
 
-Richtig → der Gegnerzug kommt automatisch, nächste Stellung. Falsch → kurzer
-Hinweis, du versuchst es erneut.
+Die Farben am Brett sind immer gleich: **Grün** = du hast richtig gespielt,
+**Rot** = falsch, **Blau** = die App *zeigt* dir einen Zug (beim Lernen oder nach
+„Lösung zeigen").
+
+Richtig → beide Felder leuchten kurz **grün**, „✓ Richtig", dann kommt der Gegnerzug
+automatisch und die nächste Stellung. Falsch → beide Felder kurz **rot**, „✗ Noch
+nicht. Richtig wäre: …", du versuchst es erneut.
 
 **Am Ende der Runde** erscheint ein **Abschluss-Kärtchen** („Geschafft! 🎉") mit
 einer ehrlichen Bilanz — *wie viele Stellungen auf Anhieb saßen, wie viele du mit
@@ -142,9 +146,15 @@ bzw. **„Schwächen üben"**), daneben **„Zurück zum Start"**.
 
 Das Häkchen **„Neue Stellungen erst zeigen (lernen)"** (standardmäßig an) macht den
 Einstieg sanft: Eine **neue** Stellung wird dir **mit der Lösung gezeigt** (der Zug
-ist grün am Brett markiert, Text: „Der Zug hier ist …"). Du musst **nicht raten** —
-ein Klick auf **„✓ Verstanden, weiter"** merkt sie vor und geht zur nächsten. Schon
-**gelernte** Stellungen werden weiterhin abgefragt.
+ist **blau** am Brett markiert, Text: „Der Zug hier ist … Spiel ihn jetzt auf dem Brett
+nach."). Du musst **nicht raten** — aber du spielst den gezeigten Zug **selbst nach**;
+so hat ihn auch die Hand einmal gemacht. Ein anderer Zug wird nur kurz rot markiert und
+zählt **nicht** als Fehler.
+
+**Am Ende der Runde** kommen alle eben gelernten Stellungen **noch einmal** — jetzt als
+echte Abfrage ohne Zeigen („Noch einmal (eben gelernt)"). Erst diese Antwort zählt in
+deiner Trefferquote; das bloße Nachspielen zählt nicht als Treffer. Danach ist die
+Stellung für morgen eingeplant. Schon **gelernte** Stellungen werden wie immer abgefragt.
 
 ### 4.4 Schwächen üben — „Das sitzt noch nicht"
 
@@ -176,7 +186,7 @@ und **✗ falsch**.
 - **Richtiger Zug:** die beiden Felder leuchten kurz **grün**, „✓ Richtig", dann kommt
   sofort die nächste Stellung.
 - **Falscher Zug:** beide Felder deines Zuges werden **rot**, „✗ Falsch". Danach
-  verschwindet das Rot und der richtige Zug erscheint **grün** („Richtig ist …"). Der
+  verschwindet das Rot und der richtige Zug erscheint **blau** („Richtig ist …"). Der
   Fehler zählt, dann geht es weiter — kein Festhängen, kein Raten.
 - In den letzten 10 Sekunden wird die Uhr **rot**. Danach stehen **Endstand**
   („14 richtig · 3 falsch") und **„Lösung zeigen"** für die letzte Stellung; **„Neu"**
@@ -331,7 +341,8 @@ gedrehtes Brett bleibt so bis zur nächsten Linie bzw. Übungsstellung.
 | ⌘E | Repertoire-Editor |
 | ⌘D | Heute fällig |
 | ⌘T | Baum frei durchspielen |
-| L (englisch: S) / Enter | (beim Üben) Lösung zeigen / neue Stellung »Verstanden, weiter« |
+| L (englisch: S) | (beim Üben) Lösung zeigen |
+| Enter | (Blitz) »▶ Los« |
 | ⌘Z | (im Editor) letzte Änderung rückgängig |
 
 ---
