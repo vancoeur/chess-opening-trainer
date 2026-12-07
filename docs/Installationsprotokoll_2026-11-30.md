@@ -97,3 +97,17 @@ Abnahme durch Achim im Test-Bundle `5b8c261`.
 | Daten | alle Dateien byte-gleich außer den bei jedem Start neu erzeugten (Repertoire-Bäume inhaltlich identisch, 312; PGN-Fehlerprotokoll nur Zeitstempel) |
 
 **Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-01_vor_5b8c261`.
+
+---
+
+# Nachtrag 07.12.2026 — Lernen ehrlich, Grün nur für eigene Züge, 5 neue/Tag
+
+| Schritt | Ergebnis |
+|---|---|
+| Sicherung | `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-07_vor_ae41563/` (App `25f97dd`, Signatur gültig; Nutzerdaten byte-gleich geprüft; beide Einstellungs-Bereiche) |
+| Stand | `main` = **`ae41563`**: neue Stellung blau gezeigt + nachspielen, kein Treffer, Nachfrage am Rundenende; richtig = kurz grün (Brett + Zeile); gezeigt = blau; 5 neue Stellungen je Seite und Tag |
+| Tests | 1063 bestanden, 6 übersprungen, 0 fehlgeschlagen |
+| Bundle / Installation | Bauvermerk `ae41563…`, Signatur gültig; App vorher regulär beendet; installiert, Signatur gültig; Selbsttest der installierten App 14/14 (Wegwerf-Daten) |
+| Daten | Nutzerdaten unverändert; Einstellungen-Prüfwert vorher = nachher (`44b9ff7c…`) |
+
+**Rückkehr:** wie oben, mit dem Ordner `OpeningTrainer-Produktionssicherung_2026-12-07_vor_ae41563`.

@@ -101,6 +101,13 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-07 abends:** main = GitHub = `ae41563` + diese Notiz. `/Applications` = Bundle aus `ae41563` (Selbsttest 14/14,
+Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-07_vor_ae41563/`). Abnahme-Liste freigegeben
+(`docs/ABNAHME_LISTE.md`, 5 neue/Tag `NEW_PER_DAY`); Satz 7 erledigt: Lernen = Zug BLAU zeigen + nachspielen (kein »Verstanden«),
+kein Treffer, Nachfrage am Rundenende (`_due_recall`); richtig = kurz GRÜN (`DRILL_RIGHT_MS`, Tests via `tests/conftest.py` = 0).
+**Als Nächstes:** Achim prüft 👤-Sätze 1, 4, 6, 7, 11, 12, 15, 18 → Release 1.7 (Handbuch-Bild `03_uebe_learn` + PDF neu,
+CHANGELOG `[Unreleased]` umbenennen) → 2 Wochen nur üben → danach Petrow aus ChessBase-Datei vertiefen.
+
 **Stand 2026-12-06 Sitzungsende:** main = GitHub = `25f97dd` + diese Notiz. `/Applications` = Bundle aus `25f97dd` (Selbsttest 14/14,
 Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-06_vor_25f97dd/`). Teil A (14 Korrekturen) + Teil B
 (B1–B9) fertig, u. a. B6: Editor schreibt geänderte Datei-Kapitel in ihre PGN zurück (`opening_trainer/pgn_writeback.py`, Sicherung
