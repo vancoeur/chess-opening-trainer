@@ -101,6 +101,15 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-08 Sitzungsende:** main = GitHub = `1812101` + diese Notiz. `/Applications` = Bundle aus `1812101` (Selbsttest
+14/14, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-08_vor_1812101_Neustart/`). Neu: Stufe 1
+(keine Neuen bei > 60 fällig `NEW_PAUSE_BACKLOG`, Fehler nochmal am Rundenende, W/S abwechselnd, Idee bleibt mit »Weiter«),
+Sprachschalter »Deutsch | English« unten in der Seitenleiste; `tests/conftest.py` isoliert QSettings. **Neustart ausgeführt:**
+302 fällige Karten gelöscht (→ »neu«, Statistik bleibt). Petrow-Lexikon als Quelle entfernt. Berichte:
+`~/Documents/OpeningTrainer-Befunde_2026-12-03/` (Redteam_Training, Bewertung_Neustart_Zaehler). Echte Sprache stand auf `en`.
+**Als Nächstes:** Achims abgebrochener Satz »in den 302 Übungen sind ja auch Eröffnungen, …« klären (ggf. einzelne Eröffnungen
+aus der Sicherung zurückholen) → 👤-Sätze → Release 1.7 → Stufe 0 (ruhende Eröffnungen), Nimzo-»?«-Kapitel benennen.
+
 **Stand 2026-12-07 abends:** main = GitHub = `ae41563` + diese Notiz. `/Applications` = Bundle aus `ae41563` (Selbsttest 14/14,
 Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-07_vor_ae41563/`). Abnahme-Liste freigegeben
 (`docs/ABNAHME_LISTE.md`, 5 neue/Tag `NEW_PER_DAY`); Satz 7 erledigt: Lernen = Zug BLAU zeigen + nachspielen (kein »Verstanden«),
