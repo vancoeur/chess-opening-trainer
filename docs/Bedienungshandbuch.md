@@ -332,6 +332,10 @@ sofort um und merkt sich die Wahl; im Dunkelmodus stellt sie automatisch ein pas
 Brett ein), **Brettfarbe** (Grün/Holz/Blau/Grau), **Sprache** (Deutsch/English,
 sofort umschaltbar) und **»Bewertungsbalken zeigen«**.
 
+**Sprache immer sichtbar:** Ganz unten in der Seitenleiste stehen zwei Knöpfe **»Deutsch«** und
+**»English«** (die aktive Sprache ist farbig). Ein Klick schaltet um — die Knöpfe heißen in beiden
+Sprachen gleich, so findet man den Rückweg auch in der englischen Oberfläche.
+
 **Bewertungsbalken und Drehknopf an jedem Brett:** Alle Bretter (Editor, Üben,
 Repertoire-Baum, Gegen Stockfish, Explorer, Partie-Betrachter, Theorieanalyse) haben links
 einen Stockfish-Balken und darunter einen runden **⇅-Knopf** zum Drehen. Der helle Teil

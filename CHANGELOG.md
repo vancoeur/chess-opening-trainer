@@ -12,6 +12,10 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Added: language switch always visible.** »Deutsch | English« buttons at the bottom of the
+sidebar (same labels in both languages, active one highlighted) — one click back to German
+without searching the View menu.
+
 **Changed: practice that doesn't overwhelm (Stufe 1 of the 2026-12-08 review).**
 - **No new positions while the backlog is large:** with more than **60** reviews due, »Due
   today« brings no new positions; the home page says so. New positions return once the pile

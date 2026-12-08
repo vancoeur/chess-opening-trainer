@@ -4682,6 +4682,21 @@ class MainWindow(QtWidgets.QMainWindow):
             for label, opener, target in items:
                 item(label, opener, target)
         v.addStretch(1)
+        # Sprache IMMER sichtbar umschaltbar (Achim 2026-12-08: im Menü »View → Language«
+        # war der Rückweg zu Deutsch zu versteckt). Die Namen stehen bewusst in der
+        # jeweils eigenen Sprache, damit man sie in beiden Oberflächen findet.
+        lang_row = QtWidgets.QHBoxLayout()
+        lang_row.setSpacing(4)
+        self._lang_buttons: dict[str, QtWidgets.QPushButton] = {}
+        for code, label in (("de", "Deutsch"), ("en", "English")):
+            b = QtWidgets.QPushButton(label)
+            b.setObjectName("navon" if i18n.language() == code else "nav")
+            b.setCursor(QtCore.Qt.PointingHandCursor)
+            b.setToolTip(t("Sprache der Oberfläche", "Interface language"))
+            b.clicked.connect(lambda _=False, c=code: self._set_language(c))
+            lang_row.addWidget(b)
+            self._lang_buttons[code] = b
+        v.addLayout(lang_row)
         return side
 
     def _nav_active_for(self, page: int) -> int:
