@@ -19,6 +19,20 @@ from opening_trainer.scheduler import Card, card_from_raw, is_due, is_new, new_c
 # Höchstens so viele NEUE Stellungen je Seite und Tag (Achim 2026-12-07: 5; vorher 10).
 NEW_PER_DAY = 5
 
+# Neue Stellungen PAUSIEREN, solange mehr als so viele Wiederholungen fällig sind
+# (Achim 2026-12-08, Redteam + Anki-Regel »im Rückstand keine Neuen«: mit 10 neuen am
+# Tag wuchs der Rückstau in der Durchrechnung von 302 auf ~380, ohne sank er auf ~150).
+NEW_PAUSE_BACKLOG = 60
+
+
+def new_limit_for_backlog(due_reviews: int, limit: int = NEW_PER_DAY,
+                          pause_at: int | None = None) -> int:
+    """Tageslimit für neue Stellungen: 0, solange mehr als ``pause_at`` (Standard
+    ``NEW_PAUSE_BACKLOG``) Wiederholungen fällig sind, sonst ``limit``."""
+    if pause_at is None:
+        pause_at = NEW_PAUSE_BACKLOG
+    return 0 if due_reviews > pause_at else limit
+
 
 class PositionScheduleStore:
     damaged = False   # beim Laden war etwas kaputt (siehe finish_load)

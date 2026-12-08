@@ -384,6 +384,18 @@ def tree_for_moves(trees, moves_uci, side):
     return None
 
 
+def interleave(first: list, second: list) -> list:
+    """Zwei Listen im Reißverschluss mischen (a1, b1, a2, b2 …); der Rest der längeren
+    hängt hinten an. Reihenfolge innerhalb jeder Liste bleibt erhalten."""
+    out: list = []
+    for i in range(max(len(first), len(second))):
+        if i < len(first):
+            out.append(first[i])
+        if i < len(second):
+            out.append(second[i])
+    return out
+
+
 def due_drill_items(trees, side, schedule, today, new_limit: int = NEW_PER_DAY) -> list[tuple]:
     """Heute fällige eigene Stellungen als (tree, node_id), in Lernplan-Reihenfolge
     (überfälligste zuerst, dann begrenzt neue)."""

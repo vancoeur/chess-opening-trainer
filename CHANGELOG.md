@@ -12,6 +12,21 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: practice that doesn't overwhelm (Stufe 1 of the 2026-12-08 review).**
+- **No new positions while the backlog is large:** with more than **60** reviews due, »Due
+  today« brings no new positions; the home page says so. New positions return once the pile
+  is smaller.
+- **A miss comes back at the end of the same round** (»Once more (missed earlier)«), so you
+  find the move yourself minutes later instead of tomorrow. Only the first try counts for your
+  schedule and accuracy; missing it again is not punished twice and it is not repeated
+  endlessly. The round summary shows how many misses you got right the second time.
+- **White and Black alternate** in »Due today«, so a short session covers both sides.
+- **The idea stays with its position:** after a correct move that has an idea, the board and
+  the idea stay until you press **Continue** (Space/Enter); the move line no longer shows the
+  opponent's next move. Without an idea the drill moves on as before. When learning a new
+  position, its idea is shown too.
+- Tests no longer read or write the real app settings (each test uses a throw-away settings file).
+
 **Changed: learning new positions is honest.** A new position is shown with its move marked
 **blue**, and you **play it yourself** on the board (the »Got it« button is gone). Playing it back
 does not count as a hit in your accuracy; at the end of the round every just-learned position is

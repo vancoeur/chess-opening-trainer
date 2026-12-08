@@ -121,7 +121,10 @@ Alles auf einem Bildschirm, kein Hin- und Herspringen:
   Antwort noch offen ist (sonst würde er sie verraten), und zeigt die Stockfish-Bewertung,
   sobald sie feststeht. Der runde **⇅-Knopf** unter dem Brett dreht es von Hand.
 - **Linien-Kontext** (z. B. „1.e4 …?") — zeigt, *wo* in der Linie du bist.
-- **„Idee"** zur Stellung — falls in deiner PGN ein Kommentar steht.
+- **„Idee"** zu deinem Zug — falls in deiner PGN ein Kommentar steht. Sie erscheint erst
+  **nach** deiner richtigen Antwort, und die Stellung **bleibt dann stehen**, bis du
+  **„Weiter"** drückst (oder **Leertaste**/Enter). So liest du die Erklärung bei *ihrer*
+  Stellung. Ohne Idee geht es nach dem kurzen Grün gleich weiter.
 - **Feedback** — z. B. „✓ Sitzt — nächste Wiederholung in 4 Tagen".
 - Knöpfe: **Lösung zeigen** (Taste **L**, bei englischer Oberfläche **S**), **Neu** (dieselbe Übung von vorn).
 
@@ -133,10 +136,24 @@ Richtig → beide Felder leuchten kurz **grün**, „✓ Richtig", dann kommt de
 automatisch und die nächste Stellung. Falsch → beide Felder kurz **rot**, „✗ Noch
 nicht. Richtig wäre: …", du versuchst es erneut.
 
+**Ein Fehler kommt am Ende der Runde noch einmal** („Noch einmal (vorhin falsch)"): Du
+sollst den richtigen Zug kurz danach **selbst** finden, nicht erst morgen. Für deinen
+Lernplan und die Trefferquote zählt nur der **erste** Versuch; findest du ihn bei der
+Nachfrage, ist die Stellung morgen wieder dran, sonst bleibt sie heute fällig — ohne
+zweite Strafe.
+
+**Weiß und Schwarz wechseln sich ab.** So kommen auch bei einer kurzen Übung beide Seiten
+dran.
+
+**Keine neuen Stellungen bei großem Rückstau:** Solange **mehr als 60** Wiederholungen
+fällig sind, bringt „Heute fällig" **keine neuen** Stellungen — erst festigen, dann
+Neues. Die Startseite sagt es dir („Neue Stellungen pausieren, bis höchstens 60 fällig
+sind"). Sobald der Berg kleiner ist, kommen wieder bis zu 5 neue je Seite und Tag.
+
 **Am Ende der Runde** erscheint ein **Abschluss-Kärtchen** („Geschafft! 🎉") mit
 einer ehrlichen Bilanz — *wie viele Stellungen auf Anhieb saßen, wie viele du mit
-Hilfe gelöst hast, wie viele neu gelernt wurden* — und einer Vorschau: entweder
-*„Heute noch offen: N"* (die mit Hilfe gelösten kommen gleich nochmal) oder *„Morgen
+Hilfe gelöst hast, wie viele neu gelernt wurden, wie viele Fehler du beim zweiten Mal
+richtig hattest* — und einer Vorschau: entweder *„Heute noch offen: N"* oder *„Morgen
 wieder fällig: N"*. Ein Knopf schlägt den nächsten Schritt vor (**„Weiter üben"**
 bzw. **„Schwächen üben"**), daneben **„Zurück zum Start"**.
 

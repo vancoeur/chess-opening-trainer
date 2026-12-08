@@ -6,7 +6,7 @@
 - 🤖 = automatische Prüfung. Sie läuft bei jeder Änderung mit: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q`.
 - 👤 = Achim prüft in der echten App.
 
-**Stand 2026-12-07 abends:** volle Testreihe **1063 bestanden**, 6 übersprungen (echte Internet-Abfragen, nur auf Wunsch).
+**Stand 2026-12-08:** volle Testreihe **1073 bestanden**, 6 übersprungen (echte Internet-Abfragen, nur auf Wunsch).
 
 **Nachtrag 2026-12-07 (Achims OK zum Umbau »Lernen ehrlich machen«):** Eine neue Stellung wird
 **blau** gezeigt und muss **nachgespielt** werden (kein »Verstanden«-Knopf mehr). Nachspielen zählt
@@ -34,6 +34,10 @@ Stellung beginnt mit »Vorige Stellung:«.
 | 9 | Höchstens **5** neue Stellungen je Seite und Tag, auch bei mehreren Runden. | 🤖 | `test_new_limit_per_day` (4, u. a. `test_app_default_is_five_new_per_side_per_day`) | ✅ (neu: 5) |
 | 10 | Richtig → kommt erst nach einigen Tagen wieder; falsch → bald. | 🤖 | `test_core::test_scheduler_pass_sequence_grows_interval`, `…fail_resets_and_lowers_ease`; `test_due_feedback` | ✅ |
 | 11 | „💡 Idee“ erst nach meinem richtigen Zug; keine Arbeitsvermerke. | 👤 | (`test_drill_idea_after_answer`, 6) | Achim |
+| 11a | Idee bleibt bei **ihrer** Stellung stehen, bis ich »Weiter« drücke (Leertaste/Enter); Zugzeile zeigt keinen Folgezug; ohne Idee geht es gleich weiter. | 🤖👤 | `test_idea_stays` (3) | ✅ (neu 2026-12-08) |
+| 24 | Ein Fehler kommt am Ende **derselben** Runde noch einmal; zählt nur der Erstversuch, keine zweite Strafe, nicht endlos. | 🤖 | `test_retry_miss` (2) | ✅ (neu 2026-12-08) |
+| 25 | Mehr als **60** fällige Wiederholungen → **keine** neuen Stellungen; Startseite sagt es. | 🤖 | `test_backlog_and_sides::test_no_new_positions_while_backlog_is_large`, `…test_new_limit_pauses_above_backlog`, `…test_home_shows_no_pause_hint…` | ✅ (neu 2026-12-08) |
+| 26 | Weiß und Schwarz kommen in „Heute fällig“ **abwechselnd**. | 🤖 | `test_backlog_and_sides::test_sides_alternate_in_daily_round`, `…test_interleave…` | ✅ (neu 2026-12-08) |
 
 ## 3. Schwächen üben
 

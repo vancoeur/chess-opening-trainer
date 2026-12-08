@@ -621,6 +621,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_wobbled = 0          # richtig, aber mit Hilfe/nach Fehler
         self._due_learned = 0          # neue Stellung im Lern-Modus abgehakt
         self._due_recall: set = set()  # eben gelernte Stellungen, am Rundenende nochmal abgefragt
+        self._due_retry: set = set()   # eben FALSCH gespielte Stellungen, am Rundenende nochmal
+        self._due_retried = 0          # so viele Fehler wurden in dieser Runde nachgefragt …
+        self._due_retry_ok = 0         # … und so viele davon beim zweiten Mal richtig
         self._drill_pause_token = None  # Trainer, dessen grüne Bestätigung gerade steht
         self._summary_primary_kind = None   # Haupt-Knopf des Abschluss-Kärtchens
         self._due_kind = "due"              # Sitzungstyp: due | weak | targeted
@@ -1716,6 +1719,16 @@ class MainWindow(QtWidgets.QMainWindow):
         sm.addLayout(sm_btns)
         side.addWidget(self.drill_summary)
 
+        # »Weiter«: nach einem richtigen Zug MIT Idee bleibt die Stellung samt Idee stehen,
+        # bis man weiterklickt (Achim 2026-12-08) — sonst stand die Idee unter der
+        # nächsten, fremden Stellung.
+        self.drill_next_btn = QtWidgets.QPushButton(t("Weiter  ▶", "Continue  ▶"))
+        self.drill_next_btn.setObjectName("primary")
+        self.drill_next_btn.setToolTip(t("Leertaste oder Enter", "Space or Enter"))
+        self.drill_next_btn.clicked.connect(self._drill_continue)
+        self.drill_next_btn.setVisible(False)
+        side.addWidget(self.drill_next_btn, 0, QtCore.Qt.AlignLeft)
+
         self.drill_action_row = QtWidgets.QWidget()
         btns = QtWidgets.QHBoxLayout(self.drill_action_row)
         btns.setContentsMargins(0, 0, 0, 0)
@@ -1740,7 +1753,8 @@ class MainWindow(QtWidgets.QMainWindow):
         sol_key = self.drill_solution_key()
         sol.setToolTip(t(f"Taste {sol_key}", f"Key {sol_key}"))
         for keys, slot in ((sol_key, self._tree_drill_solution),
-                           ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key)):
+                           ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key),
+                           ("Space", self._drill_continue)):
             self._page_shortcut(page, keys, slot)
 
         layout.addLayout(side, 1)
@@ -1777,6 +1791,13 @@ class MainWindow(QtWidgets.QMainWindow):
         per Knopf/Enter abgehakt, sondern durch Nachspielen des gezeigten Zuges."""
         if self._blitz and self._blitz_waiting:
             self._blitz_go()
+        else:
+            self._drill_continue()
+
+    def _drill_continue(self) -> None:
+        """»Weiter« nach einer gelesenen Idee (Knopf, Leertaste, Enter)."""
+        if not self.drill_next_btn.isHidden() and getattr(self, "_drill_pause_go", None):
+            self._drill_pause_go()
 
     def _open_tree_drill(self) -> None:
         """Menü-Einstieg „Bäume üben": einen Baum wählen und drillen."""
@@ -1794,6 +1815,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _start_tree_drill(self, tree=None) -> None:
         self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
+        self._drill_pause_token = None
+        self.drill_next_btn.setVisible(False)
         tree = tree if tree is not None else (self._drill_tree or self.editor_tree)
         if tree is None:
             return
@@ -1940,7 +1963,8 @@ class MainWindow(QtWidgets.QMainWindow):
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 7 Tagen
         self.due_overview_forecast.setText(t(
             f"Heute fällig: {fc['today']}   ·   diese Woche: {week_cum}   ·   noch nie geübt: {fc['new']}",
-            f"Due today: {fc['today']}   ·   this week: {week_cum}   ·   never trained: {fc['new']}"))
+            f"Due today: {fc['today']}   ·   this week: {week_cum}   ·   never trained: {fc['new']}")
+            + ("\n" + self._new_pause_hint() if self._new_paused() else ""))
         total = len(self._due_items())          # echte (deduplizierte) Sitzungsgröße
         self.due_overview_all_btn.setText(t(f"▶  Alles üben  ({total})", f"▶  Train all  ({total})"))
         self.due_overview_all_btn.setEnabled(total > 0)
@@ -1977,22 +2001,40 @@ class MainWindow(QtWidgets.QMainWindow):
         """Heute fällige/neue eigene Stellungen — über das ganze Repertoire (beide
         Seiten), oder nur für eine Eröffnung (``only_tree``) bzw. eine Seite
         (``only_side`` = "white"/"black")."""
-        from opening_trainer.tree_session import due_drill_items, due_items_for_tree
+        from opening_trainer.tree_session import due_drill_items, due_items_for_tree, interleave
+        from opening_trainer.position_schedule_store import new_limit_for_backlog
         today = date.today()
+        # Großer Rückstau (über beide Seiten): erst festigen, keine neuen Stellungen.
+        new_limit = new_limit_for_backlog(self._due_forecast_all()["today"])
         items: list = []
         if only_tree is not None:
             side = chess.WHITE if only_tree.side == "white" else chess.BLACK
-            for tree, node_id in due_items_for_tree(only_tree, side, self.position_schedule, today):
+            for tree, node_id in due_items_for_tree(only_tree, side, self.position_schedule, today,
+                                                    new_limit=new_limit):
                 items.append((tree, node_id, side))
             return items
         sides = (("white", chess.WHITE), ("black", chess.BLACK))
         if only_side in ("white", "black"):
             sides = ((only_side, chess.WHITE if only_side == "white" else chess.BLACK),)
+        per_side = []
         for side_name, color in sides:
             trees = self._trainable_trees(side_name)
-            for tree, node_id in due_drill_items(trees, color, self.position_schedule, today):
-                items.append((tree, node_id, color))
-        return items
+            per_side.append([(tree, node_id, color) for tree, node_id
+                             in due_drill_items(trees, color, self.position_schedule, today,
+                                                new_limit=new_limit)])
+        # Weiß und Schwarz ABWECHSELND (nicht erst alles Weiß): wer nach 15 Minuten
+        # aufhört, soll beide Seiten geübt haben (Achim 2026-12-08).
+        return interleave(*per_side) if len(per_side) == 2 else per_side[0]
+
+    def _new_paused(self) -> bool:
+        """Sind neue Stellungen wegen großen Rückstaus gerade pausiert?"""
+        from opening_trainer.position_schedule_store import NEW_PER_DAY, new_limit_for_backlog
+        return new_limit_for_backlog(self._due_forecast_all()["today"]) < NEW_PER_DAY
+
+    def _new_pause_hint(self) -> str:
+        from opening_trainer.position_schedule_store import NEW_PAUSE_BACKLOG
+        return t(f"Neue Stellungen pausieren, bis höchstens {NEW_PAUSE_BACKLOG} fällig sind — erst festigen.",
+                 f"New positions are paused until at most {NEW_PAUSE_BACKLOG} are due — consolidate first.")
 
     # ---- Repertoire-Baum: alle Linien einer Seite als EIN verzweigter Baum ----
     def _build_repertoire_tree_page(self) -> QtWidgets.QWidget:
@@ -2664,8 +2706,12 @@ class MainWindow(QtWidgets.QMainWindow):
         new_part = total - due_part
         _rd = n_(due_part, "Wiederholung", "Wiederholungen", "review", "reviews")
         _nw = n_(new_part, "neue Stellung", "neue Stellungen", "new position", "new positions")
-        round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
-        round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
+        if total and self._new_paused():
+            round_de = f"\nHeutige Runde: {_rd}. " + self._new_pause_hint()
+            round_en = f"\nToday's round: {_rd}. " + self._new_pause_hint()
+        else:
+            round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
+            round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
         self.home_forecast.setText(t(
             f"heute {fc['today']} fällig   ·   diese Woche {week_cum}   ·   noch nie geübt {fc['new']}" + round_de,
             f"today {fc['today']} due   ·   this week {week_cum}   ·   never trained {fc['new']}" + round_en))
@@ -2731,7 +2777,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._session_replay = (list(items), eyebrow, kind)   # für »Neu«: dieselbe Übung
         self._due_passed = self._due_wobbled = self._due_learned = 0
         self._due_recall = set()
+        self._due_retry = set()
+        self._due_retried = self._due_retry_ok = 0
         self._drill_pause_token = None
+        self.drill_next_btn.setVisible(False)
         self._hide_session_summary()
         self._due_session = True
         self._drill_manual = False
@@ -2827,6 +2876,8 @@ class MainWindow(QtWidgets.QMainWindow):
                   "Load a repertoire first — then there are positions to blitz."))
             return
         self._blitz_timer.stop()                   # »Neu« mitten in der Runde: alte Uhr anhalten
+        self._drill_pause_token = None             # stehende Idee einer Übung nicht mitnehmen
+        self.drill_next_btn.setVisible(False)
         self._blitz_pool = pool
         self._hide_session_summary()               # falls das Abschluss-Kärtchen noch stand
         self._blitz = True
@@ -3158,6 +3209,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._due_learned:
             parts_de.append(f"{self._due_learned} neu gelernt")
             parts_en.append(f"{self._due_learned} newly learned")
+        if self._due_retried:
+            parts_de.append(f"{self._due_retry_ok} von {self._due_retried} Fehlern beim zweiten Mal richtig")
+            parts_en.append(f"{self._due_retry_ok} of {self._due_retried} misses right the second time")
         done = self._due_passed + self._due_wobbled + self._due_learned
         detail_de = (" — " + " · ".join(parts_de)) if parts_de else ""
         detail_en = (" — " + " · ".join(parts_en)) if parts_en else ""
@@ -3190,8 +3244,8 @@ class MainWindow(QtWidgets.QMainWindow):
             fc = self._due_forecast_all()
             if fc["today"] > 0:
                 self.drill_summary_next.setText(t(
-                    f"Heute noch offen: {fc['today']} (die mit Hilfe gelösten kommen gleich nochmal).",
-                    f"Still open today: {fc['today']} (the ones you needed help with come up again)."))
+                    f"Heute noch offen: {fc['today']}.",
+                    f"Still open today: {fc['today']}."))
                 self._summary_primary_kind = "continue"
                 self.drill_summary_primary.setText(t("▶  Weiter üben", "▶  Keep training"))
                 self.drill_summary_primary.setVisible(True)
@@ -3223,6 +3277,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tree_drill_feedback.setText(prev + fb)
         tree, node_id, color = self._due_queue[0]
         recall = (tree.id, node_id) in self._due_recall
+        retry = (tree.id, node_id) in self._due_retry
         from opening_trainer.position_training import PositionTrainer
         self._tree_trainer = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True,
                                              **self._transposition_book(color))
@@ -3259,6 +3314,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 "(blau markiert). Spiel ihn jetzt auf dem Brett nach.",
                 f"New — position {done + 1} of {self._due_total}. The move here is {san} "
                 "(marked blue). Now play it on the board."))
+        elif retry:
+            self.tree_drill_status.setText(t(
+                f"Noch einmal (vorhin falsch) — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
+                f"Once more (missed earlier) — position {done + 1} of {self._due_total}. Your move."))
         elif recall:
             self.tree_drill_status.setText(t(
                 f"Noch einmal (eben gelernt) — Stellung {done + 1} von {self._due_total}. Du bist am Zug.",
@@ -3363,6 +3422,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if tr is None or not self._drill_learn_active:
             return
         epd = tr.board.epd()
+        hit = next((k for k in tr.tree.children_of(tr.node.id) if k.move_uci == move.uci()), None)
+        self._set_drill_idea(tr.board.copy(), hit)  # das »Warum« gleich beim Lernen zeigen
         new_card = schedule_review(self.position_schedule.card_for(epd), True, date.today())
         self.position_schedule.set_card(epd, new_card)
         self.position_schedule.save(self.position_schedule_path)
@@ -3389,7 +3450,10 @@ class MainWindow(QtWidgets.QMainWindow):
         board.show_correct(move.from_square, move.to_square)
         self._drill_tone("ok")
         self.tree_drill_status.setText(t("✓ Richtig", "✓ Correct"))
-        if DRILL_RIGHT_MS <= 0:
+        # Gibt es eine Idee zu diesem Zug, bleibt die Stellung damit stehen, bis man
+        # »Weiter« drückt — die Erklärung gehört zu DIESER Stellung, nicht zur nächsten.
+        wait_for_reader = bool(not self._blitz and getattr(self, "_drill_idea", ""))
+        if DRILL_RIGHT_MS <= 0 and not wait_for_reader:
             then()
             return
         token = self._tree_trainer
@@ -3399,8 +3463,25 @@ class MainWindow(QtWidgets.QMainWindow):
             if self._drill_pause_token is not token:   # inzwischen andere Übung/Stellung
                 return
             self._drill_pause_token = None
+            if wait_for_reader:
+                self.drill_next_btn.setVisible(False)
+                self._drill_idea = ""                  # gelesen — nicht unter der nächsten Stellung
             then()
         self._drill_pause_go = _go                     # (Tests rufen das direkt, statt zu warten)
+        if wait_for_reader:
+            self._drill_update_context()               # Idee unter DIESER Stellung zeigen
+            # Zugzeile genau bis zum Brett: OHNE die schon vorbereitete Gegnerantwort
+            # (der Trainer hat sie intern gespielt — sie darf hier nicht auftauchen).
+            from opening_trainer.catalog import mainline_text
+            tree = self._tree_trainer.tree if self._tree_trainer is not None else None
+            moves = [mv.uci() for mv in after.move_stack]
+            self.tree_drill_line.setText(mainline_text(
+                moves, max_plies=len(moves), start_fen=(tree.start_fen or None) if tree else None))
+            self.tree_drill_status.setText(t(
+                "✓ Richtig — lies kurz die Idee, dann »Weiter« (Leertaste).",
+                "✓ Correct — read the idea, then »Continue« (Space)."))
+            self.drill_next_btn.setVisible(True)
+            return
         QtCore.QTimer.singleShot(DRILL_RIGHT_MS, _go)
 
     def _tree_drill_on_move(self, from_square: int, to_square: int) -> None:
@@ -3453,7 +3534,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._tree_wrong_played_san = result.played_san   # den TATSÄCHLICHEN Fehlzug merken
             # Sofort speichern (einmal je Stellung) — sonst geht der Fehler verloren,
             # wenn man danach abbricht, die Seite oder die Sprache wechselt.
-            self._log_drill_miss(tr, fen_before, result.expected_san, result.played_san)
+            if not self._drill_is_retry():         # Nachfrage zählt nicht doppelt in die Statistik
+                self._log_drill_miss(tr, fen_before, result.expected_san, result.played_san)
             self.tree_drill_board.flash_wrong(to_square, from_square)
             # Im Blitz keinen verratenden Hinweis zeigen — nur »nochmal«.
             hint = ""
@@ -3471,18 +3553,27 @@ class MainWindow(QtWidgets.QMainWindow):
             passed = not self._tree_drill_wrong
             recall = bool(self._due_session and self._due_queue
                           and (self._due_queue[0][0].id, self._due_queue[0][1]) in self._due_recall)
-            if self._due_session and not recall:   # Nachfrage zählt nicht doppelt
+            retry = self._drill_is_retry()
+            if self._due_session and not recall and not retry:   # Nachfrage zählt nicht doppelt
                 if passed:
                     self._due_passed += 1
                 else:
                     self._due_wobbled += 1
+            if retry and passed:
+                self._due_retry_ok += 1
             today = date.today()
             card = self.position_schedule.card_for(epd_before)
-            # Nicht fällige Karte + richtig = Lernplan bleibt (kein Aufblähen durch
-            # mehrfaches Üben am selben Tag); ein Fehler setzt immer zurück.
-            new_card = review_if_due(card, passed, today)
-            self.position_schedule.set_card(epd_before, new_card)
-            self.position_schedule.save(self.position_schedule_path)
+            if retry and not passed:
+                # Nachfrage wieder falsch: die Karte steht schon auf »heute fällig« —
+                # nicht ein zweites Mal bestrafen (Leichtigkeit nicht weiter senken).
+                new_card = card
+            else:
+                # Nicht fällige Karte + richtig = Lernplan bleibt (kein Aufblähen durch
+                # mehrfaches Üben am selben Tag); ein Fehler setzt immer zurück.
+                # Nachfrage richtig = wie eine bestandene Wiederholung: morgen wieder.
+                new_card = review_if_due(card, passed, today)
+                self.position_schedule.set_card(epd_before, new_card)
+                self.position_schedule.save(self.position_schedule_path)
             self._show_next_review(new_card, passed)
             if tr.switched_chapter:                 # Zugumstellung: richtig, anderes Kapitel
                 chap = self._tname(tr.switched_chapter)
@@ -3494,7 +3585,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # Bei »mit Hilfe« (passed=False) den zuvor gespielten FALSCHEN Zug
             # protokollieren, nicht den jetzt korrekten — sonst zeigt die Statistik
             # als »du spieltest« immer den richtigen Zug.
-            if passed or not self._tree_wrong_logged:
+            if not retry and (passed or not self._tree_wrong_logged):
                 self.stats_store.add_event(
                     source_name="", line_name=tr.tree.name, fen_before=fen_before,
                     expected_san=result.expected_san,
@@ -3506,11 +3597,23 @@ class MainWindow(QtWidgets.QMainWindow):
             self._tree_wrong_logged = False
             if self._due_session:
                 if self._due_queue:
-                    self._due_queue.pop(0)        # erledigte Stellung abhaken
+                    item = self._due_queue.pop(0)  # erledigte Stellung abhaken
+                    if not passed and not recall and not retry:
+                        # Fehler: am Ende DIESER Runde noch einmal selbst finden
+                        # (Achim 2026-12-08) — sonst erst morgen, dann ist er oft weg.
+                        self._due_retry.add((item[0].id, item[1]))
+                        self._due_queue.append(item)
+                        self._due_total += 1
+                        self._due_retried += 1
                 nxt = self._due_present_current
             else:
                 nxt = self._tree_drill_present
             self._drill_show_right(board_before, move, nxt)   # erst kurz GRÜN, dann weiter
+
+    def _drill_is_retry(self) -> bool:
+        """Ist die aktuelle Stellung die Nachfrage eines vorhin falsch gespielten Zuges?"""
+        return bool(self._due_session and self._due_queue
+                    and (self._due_queue[0][0].id, self._due_queue[0][1]) in self._due_retry)
 
     def _set_drill_idea(self, board_before, node) -> None:
         """Merkt die »💡 Idee« zum eben beantworteten Zug (Kommentar ohne Codes und

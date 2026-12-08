@@ -57,6 +57,10 @@ def test_answer_with_help_counts_as_wobbled(tmp_path, monkeypatch):
     assert win._due_queue                          # Stellung bleibt
     win._tree_drill_on_move(chess.C7, chess.C6)  # dann richtig
     assert win._due_passed == 0 and win._due_wobbled == 1
+    # 2026-12-08: der Fehler kommt am Rundenende noch einmal (zählt nicht doppelt)
+    assert win.drill_summary.isHidden() and win._drill_is_retry()
+    win._tree_drill_on_move(chess.C7, chess.C6)  # Nachfrage richtig
+    assert win._due_passed == 0 and win._due_wobbled == 1
     assert (not win.drill_summary.isHidden())
 
 
