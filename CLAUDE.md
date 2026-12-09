@@ -101,6 +101,21 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-09 Sitzungsende:** main = GitHub = `4f46a9f` + diese Notiz. `/Applications` = Bundle aus `4f46a9f` (Selbsttest
+14/14, Signatur ok, Einstellungen-md5 `d85dff67…` unverändert; Sicherungen `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-09_vor_*`).
+Heute installiert: ECO-Sortierung + unterscheidbare Kapitel im freien Durchspielen, Engine-Thread-Fix, starke Beschleunigung (Start-
+seite 4,7 s → 0,08 s), **»Heute fällig« = Zugfolgen ab Zug 1, alle eigenen Züge selbst** (`tree_session.group_into_lines`, `_line_*`
+in `main_window.py`, nur über `_start_due_session` → `lines=True`; nur fällige Züge benotet, vergessener bekannter Zug = Fehler),
+**Tagesstand über Neustart** (`opening_trainer/day_progress.py`, `day_progress.json`: ausgefallene Nachfragen gelernter Züge kommen
+am selben Tag wieder, Startseite »Heute schon geübt: N«; bewusst KEIN Schnappschuss/Rückfrage), **London-Kapitel mit ECO-Code**.
+Der abgebrochene Satz zu den 302 ist erledigt (Achim: »vergiss diesen Satz«) — nicht mehr nachfragen.
+Berichte: `~/Documents/OpeningTrainer-Befunde_2026-12-03/` (Bewertung_Linien_ueben, Reaktionszeiten, Linien_Ueben_*.png).
+Selbsttest immer MIT Ausgabeordner aufrufen (`--selftest <dir>`), sonst landet `selftest_out/` im Repo und der Bau wird »+dirty«.
+Diese Sitzung lief im Worktree `weak-black-positions-8dc904`; main wurde per fast-forward nachgezogen.
+**Als Nächstes (Kandidaten, je Achims OK):** Achims Eindruck vom Linien-Üben abwarten (zu lang? Texte klar?) → 👤-Sätze prüfen →
+Release 1.7 via `./tools/release.sh` (CHANGELOG `[Unreleased]` umbenennen, Handbuch-PDF + Bilder neu, README) → Stufe 0 (ruhende
+Eröffnungen), Frei durchspielen nach Repertoire, Leichtigkeit steigt nie, Nimzo-»?«-Kapitel benennen, ~100 verwaiste Karten.
+
 **Stand 2026-12-08 Sitzungsende:** main = GitHub = `1812101` + diese Notiz. `/Applications` = Bundle aus `1812101` (Selbsttest
 14/14, Signatur ok; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-08_vor_1812101_Neustart/`). Neu: Stufe 1
 (keine Neuen bei > 60 fällig `NEW_PAUSE_BACKLOG`, Fehler nochmal am Rundenende, W/S abwechselnd, Idee bleibt mit »Weiter«),
