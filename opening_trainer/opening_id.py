@@ -14,6 +14,7 @@ Keine Netz-/Laufzeitabhängigkeit; die Datendatei wird mitgeliefert.
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import sys
@@ -322,6 +323,14 @@ def eco_title(moves_uci) -> str | None:
     (z. B. »Old Benoni«), wird die deutsche Familie genommen (»London-System«), damit der
     Titel nicht in die Irre führt. ``None``, wenn
     weder ECO noch Familie greifen."""
+    return _eco_title_cached(tuple(moves_uci or ()))
+
+
+@functools.lru_cache(maxsize=20000)
+def _eco_title_cached(moves_uci: tuple) -> str | None:
+    """Gemerkt je Zugfolge (reine Funktion der Züge): »Alle Eröffnungen« rechnete den
+    Titel sonst bei jedem Öffnen für jedes Kapitel neu aus (Messung 2026-12-09)."""
+    moves_uci = list(moves_uci)
     hit = identify_opening_eco(moves_uci)
     fam = identify_opening(moves_uci) if moves_uci else None
     if hit:

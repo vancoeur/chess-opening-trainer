@@ -12,6 +12,12 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: much faster pages.** Start page 2.3 s → 0.04 s, »Drill weak spots« 2.8 s → 0.04 s,
+Progress 2.5 s → 0.3 s, Accuracy & mistakes 1.9 s → 0.2 s, app start 3.1 s → 1.0 s, language switch
+6 s → 2 s (measured with the author's real data). Training events are indexed by position, each
+chapter's own positions are cached until the chapter changes, ECO titles are memoized per move
+sequence. Results unchanged.
+
 **Fixed: an engine that hangs and is dropped no longer leaves a background thread running**
 (python-chess 1.11.2 + Python 3.14 cleanup error; guard in `opening_trainer/chess_compat.py`). The
 test suite now exits on its own.

@@ -89,6 +89,23 @@ class StatsStore:
 
     def __init__(self) -> None:
         self.events: list[TrainingEvent] = []
+        self._epd_index_sig = None
+        self._epd_index: dict = {}
+
+    def _events_for_epd(self, epd: str) -> list:
+        """Alle Ereignisse einer Stellung, in Aufnahme-Reihenfolge. Über ein einmal
+        gebautes Verzeichnis EPD → Ereignisse statt für jede Stellung alle Ereignisse
+        neu zu durchsuchen (Startseite/Fehlerliste/Fortschritt brauchten sonst
+        Sekunden — Messung 2026-12-09). Das Verzeichnis wird neu gebaut, sobald sich
+        die Ereignisliste ändert (Ereignisse werden nur angehängt)."""
+        events = self.events
+        sig = (id(events), len(events), id(events[-1]) if events else None)
+        if sig != self._epd_index_sig:
+            index: dict = {}
+            for e in events:
+                index.setdefault(_epd_of_fen(e.fen_before), []).append(e)
+            self._epd_index, self._epd_index_sig = index, sig
+        return self._epd_index.get(epd, [])
 
     def add_event(
         self,
@@ -138,7 +155,7 @@ class StatsStore:
         """Statistik einer einzelnen Stellung (epd-Schlüssel). Ereignisse sind
         bereits FEN-genau; die EPD = die ersten vier FEN-Felder (ohne Zähler),
         passend zu ``position_book.position_key`` / ``board.epd()``."""
-        relevant = [e for e in self.events if _epd_of_fen(e.fen_before) == epd]
+        relevant = self._events_for_epd(epd)
         attempts = len(relevant)
         correct = sum(1 for e in relevant if e.correct)
         wrong = attempts - correct
@@ -311,7 +328,7 @@ class StatsStore:
         """Offene Fehlerstellungen für eine einzelne Stellung (EPD = erste vier
         FEN-Felder), FEN-genau über ALLE Eröffnungen. Grundlage des
         positions-basierten Fehler-Überblicks (Cutover Statistik/Fortschritt)."""
-        relevant = [e for e in self.events if _epd_of_fen(e.fen_before) == epd]
+        relevant = list(self._events_for_epd(epd))
         return self._open_error_positions(relevant, by_position=True)
 
     def most_common_error_position(self, *, source_name: str, line_name: str) -> ErrorPosition | None:

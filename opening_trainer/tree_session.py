@@ -17,6 +17,47 @@ from opening_trainer.position_schedule_store import NEW_PER_DAY
 from opening_trainer.scheduler import is_new, is_due
 
 
+# Zwischenspeicher je Baum: die eigenen Stellungen (EPD, Knoten) in Durchlauf-Reihenfolge.
+# Das Ausrechnen (jeden Zug ausführen + EPD bilden) kostete bei ~3200 Stellungen bei JEDEM
+# Öffnen der Startseite/»Heute fällig«/»Schwächen üben« rund eine Sekunde (Messung
+# 2026-12-09). Gültig, solange der »Fingerabdruck« des Baums gleich bleibt.
+_USER_POS_CACHE: dict = {}
+
+
+def _tree_signature(tree) -> tuple:
+    return (tree.side, tree.start_fen, tree.root_id,
+            tuple((nid, n.move_uci, tuple(n.children_ids)) for nid, n in tree.nodes.items()))
+
+
+def _user_positions(tree, side) -> list:
+    """[(epd, node_id), …] aller eigenen Stellungen (Seite am Zug, mit vorgesehenem
+    Folgezug) in Durchlauf-Reihenfolge — wie ``_walk``, aber zwischengespeichert."""
+    key = (id(tree), tree.id, side)
+    sig = _tree_signature(tree)
+    hit = _USER_POS_CACHE.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    out: list = []
+
+    def walk(node, board):
+        children = tree.children_of(node.id)
+        if board.turn == side and children:
+            out.append((board.epd(), node.id))
+        for child in children:
+            move = _legal_move(board, child.move_uci)
+            if move is None:
+                continue
+            board.push(move)
+            walk(child, board)
+            board.pop()
+
+    walk(tree.root, _start_board(tree))
+    if len(_USER_POS_CACHE) > 4000:            # alte Bäume (z. B. nach Neuaufbau) nicht ewig halten
+        _USER_POS_CACHE.clear()
+    _USER_POS_CACHE[key] = (sig, out)
+    return out
+
+
 def build_user_position_index(trees, side) -> dict[str, tuple]:
     """epd -> (tree, node_id) für die erste eigene Stellung (Nutzer am Zug, mit
     vorgesehenem Zug), die diese EPD erreicht. Nur Bäume der passenden Seite."""
@@ -25,7 +66,8 @@ def build_user_position_index(trees, side) -> dict[str, tuple]:
     for tree in trees:
         if tree.side != want:
             continue
-        _walk(tree, tree.root, _start_board(tree), side, index)
+        for epd, nid in _user_positions(tree, side):
+            index.setdefault(epd, (tree, nid))       # erste Fundstelle gewinnt
     return index
 
 
@@ -408,7 +450,8 @@ def due_items_for_tree(tree, side, schedule, today, new_limit: int = NEW_PER_DAY
     """Wie ``due_drill_items``, aber nur für EINEN Baum (gezieltes Üben)."""
     index: dict[str, tuple] = {}
     if tree.side == _SIDE_NAME.get(side):
-        _walk(tree, tree.root, _start_board(tree), side, index)
+        for epd, nid in _user_positions(tree, side):
+            index.setdefault(epd, (tree, nid))
     due_epds = schedule.due_positions(list(index.keys()), today, new_limit=new_limit)
     return [index[epd] for epd in due_epds]
 
@@ -416,24 +459,9 @@ def due_items_for_tree(tree, side, schedule, today, new_limit: int = NEW_PER_DAY
 def _tree_user_epds(tree, side) -> set:
     """Alle EPDs, an denen die trainierte Seite in DIESEM Baum am Zug ist (mit
     vorgesehenem Folgezug)."""
-    epds: set = set()
     if tree.side != _SIDE_NAME.get(side):
-        return epds
-
-    def collect(node, board):
-        children = tree.children_of(node.id)
-        if board.turn == side and children:
-            epds.add(board.epd())
-        for child in children:
-            move = _legal_move(board, child.move_uci)
-            if move is None:
-                continue
-            board.push(move)
-            collect(child, board)
-            board.pop()
-
-    collect(tree.root, _start_board(tree))
-    return epds
+        return set()
+    return {epd for epd, _nid in _user_positions(tree, side)}
 
 
 def due_breakdown(trees, side, schedule, today) -> list[dict]:
