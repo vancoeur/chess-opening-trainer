@@ -80,14 +80,16 @@ def test_learned_position_is_asked_again_at_the_end_of_the_round(tmp_path, monke
     win = _win(tmp_path, monkeypatch)
     win._drill_learn_new = True
     win._start_due_session()
-    n_new = win._due_total
+    n_runs = win._due_total                                              # eine Linie
     learned = []
     while win._drill_learn_active:                                       # alle neuen nachspielen
         tr = win._tree_trainer
         learned.append(tr.board.epd())
         m = chess.Move.from_uci(tr.expected_solution().uci)
         win._tree_drill_on_move(m.from_square, m.to_square)
-    assert win._due_total == 2 * n_new and len(learned) == n_new
+    n_new = len(learned)
+    assert n_runs == 1 and n_new == 3
+    assert win._due_total == n_runs + 1                                  # EINE Nachfrage-Linie
     asked = []
     while win._due_queue:                                                # Nachfrage-Runde
         tr = win._tree_trainer

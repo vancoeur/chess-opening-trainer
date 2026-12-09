@@ -112,6 +112,24 @@ Eröffnung**, wie viel fällig bzw. neu ist — jeweils mit eigenem „üben"-Kn
 
 ### 4.2 Die Übe-Ansicht (Abfrage)
 
+**„Heute fällig" übt Zugfolgen, nicht Einzelstellungen.** Jede fällige Stellung
+erreichst du über ihre Linie **ab Zug 1**: Die App spielt die Gegnerzüge, **alle eigenen
+Züge spielst du selbst**. Liegen mehrere fällige Stellungen auf derselben Linie, übst du
+sie in **einem Durchgang** („Linie 3 von 13").
+
+- Bei einem **fälligen** Zug steht da: *„dieser Zug zählt für den Lernplan"*. Nur diese
+  Züge gehen in Lernplan und Trefferquote ein.
+- Bei einem **bekannten** Zug unterwegs steht: *„weiter in der Zugfolge"*. Richtig gespielt
+  ändert er nichts. **Vergisst du ihn**, zählt das wie ein Fehler: Er wird im Lernplan
+  zurückgesetzt und kommt am Rundenende noch einmal.
+- Einen Zug, den du **noch nie gelernt** hast, zeigt die App unterwegs **blau** vor
+  („noch nicht gelernt — kommt später dran"); du spielst ihn nach, er wird aber nicht
+  eingeplant.
+- Spielst du eine **andere vorbereitete** Fortsetzung (z. B. 1.d4 statt 1.e4), ist das
+  kein Fehler — die App sagt dir, mit welchem Zug *diese* Linie weitergeht.
+
+„Schwächen üben", „Blitz" und das Üben einzelner Stellungen bleiben Einzelstellungen.
+
 ![Übe-Ansicht](handbuch/04_uebe_abfrage.png)
 
 Alles auf einem Bildschirm, kein Hin- und Herspringen:
@@ -151,7 +169,7 @@ Neues. Die Startseite sagt es dir („Neue Stellungen pausieren, bis höchstens 
 sind"). Sobald der Berg kleiner ist, kommen wieder bis zu 5 neue je Seite und Tag.
 
 **Am Ende der Runde** erscheint ein **Abschluss-Kärtchen** („Geschafft! 🎉") mit
-einer ehrlichen Bilanz — *wie viele Stellungen auf Anhieb saßen, wie viele du mit
+einer ehrlichen Bilanz — *wie viele fällige Züge in wie vielen Linien du geübt hast, wie viele davon auf Anhieb saßen, wie viele du mit
 Hilfe gelöst hast, wie viele neu gelernt wurden, wie viele Fehler du beim zweiten Mal
 richtig hattest* — und einer Vorschau: entweder *„Heute noch offen: N"* oder *„Morgen
 wieder fällig: N"*. Ein Knopf schlägt den nächsten Schritt vor (**„Weiter üben"**

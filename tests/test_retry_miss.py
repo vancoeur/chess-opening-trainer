@@ -54,7 +54,7 @@ def test_missed_position_comes_again_at_round_end(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     win._start_due_session()
     total = win._due_total
-    assert total == 3
+    assert total == 1                             # drei fällige Züge = EINE Linie
     first_epd = win._tree_trainer.board.epd()
     _play(win, right=False)                       # Fehler …
     _play(win, right=True)                        # … dann mit Hilfe richtig

@@ -620,6 +620,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_passed = 0           # auf Anhieb richtig
         self._due_wobbled = 0          # richtig, aber mit Hilfe/nach Fehler
         self._due_learned = 0          # neue Stellung im Lern-Modus abgehakt
+        self._line_mode = False        # »Heute fällig« als Zugfolgen (Linien ab Zug 1)
+        self._run_due: dict = {}
+        self._line_slips = 0
+        self._line_runs = 0
+        self._line_path: set = set()
+        self._line_graded = frozenset()
+        self._line_end = None
+        self._line_cur = None
+        self._line_show_only = False
         self._due_recall: set = set()  # eben gelernte Stellungen, am Rundenende nochmal abgefragt
         self._due_retry: set = set()   # eben FALSCH gespielte Stellungen, am Rundenende nochmal
         self._due_retried = 0          # so viele Fehler wurden in dieser Runde nachgefragt …
@@ -2788,12 +2797,24 @@ class MainWindow(QtWidgets.QMainWindow):
         Navigations-Historie zu füllen (man startet frisch zuhause)."""
         self._go_home()
 
-    def _run_position_session(self, items, eyebrow: str, kind: str = "targeted") -> None:
+    def _run_position_session(self, items, eyebrow: str, kind: str = "targeted", lines: bool = False) -> None:
         """Fährt eine stellungs-basierte Sitzung über die übergebenen
         ``(tree, node_id, color)``-Items auf der Drill-Seite — gemeinsamer Kern
         für »Heute fällig«, »Stellung üben« (Einzel-Drill) und »Fehler üben«.
         ``kind`` steuert das Abschluss-Kärtchen: due | weak | targeted."""
         self._blitz_stop()                         # falls vorher ein Blitz lief
+        # »Heute fällig« übt ZUGFOLGEN: jede fällige Stellung wird über ihre Linie ab
+        # Zug 1 erreicht, mehrere fällige derselben Linie in EINEM Durchgang (Achim
+        # 2026-12-09: »alles selbst ziehen«). Schwächen/gezielte Übungen bleiben einzeln.
+        self._line_mode = bool(lines)
+        self._run_due = {}
+        self._line_slips = 0
+        if self._line_mode:
+            from opening_trainer.tree_session import group_into_lines
+            runs = group_into_lines(items)
+            self._run_due = {(tr.id, end): graded for tr, end, _c, graded in runs}
+            self._line_runs = len(runs)
+            items = [(tr, end, c) for tr, end, c, _g in runs]
         self._due_queue = list(items)
         self._due_total = len(self._due_queue)
         self._due_kind = kind
@@ -2854,7 +2875,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _start_due_session(self, only_tree=None, only_side=None) -> None:
         self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
         self._run_position_session(
-            self._due_items(only_tree, only_side), t("HEUTE FÄLLIG", "DUE TODAY"), kind="due")
+            self._due_items(only_tree, only_side), t("HEUTE FÄLLIG", "DUE TODAY"), kind="due", lines=True)
 
     def _weak_fens(self, limit=None) -> list:
         """FENs der offenen Fehlerstellungen über beide Seiten (häufigste zuerst)
@@ -3232,6 +3253,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._due_learned:
             parts_de.append(f"{self._due_learned} neu gelernt")
             parts_en.append(f"{self._due_learned} newly learned")
+        if self._line_slips:
+            parts_de.append("1 bekannter Zug unterwegs vergessen" if self._line_slips == 1
+                            else f"{self._line_slips} bekannte Züge unterwegs vergessen")
+            parts_en.append("1 known move forgotten on the way" if self._line_slips == 1
+                            else f"{self._line_slips} known moves forgotten on the way")
         if self._due_retried:
             parts_de.append(f"{self._due_retry_ok} von {self._due_retried} Fehlern beim zweiten Mal richtig")
             parts_en.append(f"{self._due_retry_ok} of {self._due_retried} misses right the second time")
@@ -3240,6 +3266,12 @@ class MainWindow(QtWidgets.QMainWindow):
         detail_en = (" — " + " · ".join(parts_en)) if parts_en else ""
         noun_de = "Stellung" if done == 1 else "Stellungen"
         noun_en = "position" if done == 1 else "positions"
+        if self._line_mode and self._line_runs:
+            n = self._line_runs
+            noun_de = ("fälliger Zug" if done == 1 else "fällige Züge") + \
+                (" in 1 Linie" if n == 1 else f" in {n} Linien")
+            noun_en = ("due move" if done == 1 else "due moves") + \
+                (" in 1 line" if n == 1 else f" in {n} lines")
         self.drill_summary_stats.setText(t(
             f"{done} {noun_de} geübt{detail_de}",
             f"{done} {noun_en} practised{detail_en}"))
@@ -3298,6 +3330,9 @@ class MainWindow(QtWidgets.QMainWindow):
         fb = self.tree_drill_feedback.text()
         if fb and not fb.startswith(prev):
             self.tree_drill_feedback.setText(prev + fb)
+        if self._line_active():
+            self._line_start_run()
+            return
         tree, node_id, color = self._due_queue[0]
         recall = (tree.id, node_id) in self._due_recall
         retry = (tree.id, node_id) in self._due_retry
@@ -3444,6 +3479,9 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self._tree_trainer
         if tr is None or not self._drill_learn_active:
             return
+        if self._line_active():
+            self._line_mark_learned(move)
+            return
         epd = tr.board.epd()
         hit = next((k for k in tr.tree.children_of(tr.node.id) if k.move_uci == move.uci()), None)
         self._set_drill_idea(tr.board.copy(), hit)  # das »Warum« gleich beim Lernen zeigen
@@ -3537,6 +3575,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     "That move isn't prepared. Play one of your options: " + opts))
             return
 
+        if self._line_active() and self._line_redirect(move):
+            return
         fen_before = tr.board.fen()
         epd_before = tr.board.epd()
         self._drill_tone("")                     # Farbe der letzten Antwort weg
@@ -3572,6 +3612,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if result.kind == "correct":
             if self._blitz:                      # Tempo-Modus: grün zeigen, Punkt, weiter —
                 self._blitz_answer(True, move, fen_before, None)   # Lernplan/Statistik unberührt
+                return
+            if self._line_active():
+                self._line_after_correct(tr, result, move, board_before, fen_before, epd_before)
                 return
             passed = not self._tree_drill_wrong
             recall = bool(self._due_session and self._due_queue
@@ -3633,8 +3676,256 @@ class MainWindow(QtWidgets.QMainWindow):
                 nxt = self._tree_drill_present
             self._drill_show_right(board_before, move, nxt)   # erst kurz GRÜN, dann weiter
 
+    # ---- »Heute fällig« als Zugfolgen (Linien ab Zug 1) ---------------------
+    def _line_active(self) -> bool:
+        return bool(getattr(self, "_line_mode", False) and self._due_session
+                    and not self._blitz and self._due_queue)
+
+    def _line_flag(self, keys: set) -> bool:
+        """Ist der gerade abgefragte Zug eine Nachfrage/Nochmal-Abfrage (``keys``)
+        am Rundenende? Nur benotete Züge des laufenden Durchgangs zählen."""
+        tree = self._due_queue[0][0]
+        cur = getattr(self, "_line_cur", None)
+        return bool(cur in self._line_graded and (tree.id, cur) in keys)
+
+    def _line_queue_again(self, tree, node_id, color) -> None:
+        """Zug für das Rundenende vormerken. Liegt er auf derselben Linie wie ein schon
+        vorgemerkter, wird daraus EIN Durchgang (nicht drei Mini-Linien)."""
+        from opening_trainer.tree_session import _ancestor_ids
+        flagged = self._due_retry | self._due_recall
+        anc_new = _ancestor_ids(tree, node_id)
+        for i in range(1, len(self._due_queue)):
+            t2, e2, c2 = self._due_queue[i]
+            if t2.id != tree.id or (t2.id, e2) not in flagged:
+                continue
+            old = self._run_due.get((t2.id, e2), frozenset({e2}))
+            if e2 in anc_new:                          # neuer Zug liegt tiefer: Linie verlängern
+                self._run_due.pop((t2.id, e2), None)
+                self._due_queue[i] = (tree, node_id, color)
+                self._run_due[(tree.id, node_id)] = old | {node_id}
+                return
+            if node_id in _ancestor_ids(t2, e2):       # liegt schon auf dem Weg
+                self._run_due[(t2.id, e2)] = old | {node_id}
+                return
+        self._due_queue.append((tree, node_id, color))
+        self._run_due[(tree.id, node_id)] = frozenset({node_id})
+        self._due_total += 1
+
+    def _line_start_run(self) -> None:
+        """Neuen Durchgang beginnen: Partie ab Zug 1, Gegnerzüge entlang des Weges."""
+        from opening_trainer.position_training import PositionTrainer
+        tree, end, color = self._due_queue[0]
+        path = {tree.root_id, end}
+        node = tree.nodes[end]
+        while node.parent_id is not None:
+            path.add(node.parent_id)
+            node = tree.nodes[node.parent_id]
+        self._line_path = path
+        self._line_end = end
+        self._line_graded = self._run_due.get((tree.id, end), frozenset({end}))
+
+        def pick(children):                       # Gegner folgt genau dieser Linie
+            return next((c for c in children if c.id in path), children[0])
+
+        self._tree_trainer = PositionTrainer(tree, color, opponent_pick=pick, auto_opponent=True)
+        self.tree_drill_board.edit_mode = False
+        self.tree_drill_board.train_color = color
+        self.tree_drill_board.set_flipped(color == chess.BLACK)
+        self.tree_drill_board.reset_user_flip()   # neue Linie: eigene Seite unten
+        self.tree_drill_name.setText(self._tname_unique(tree.name))
+        self._line_present_turn()
+
+    def _line_present_turn(self) -> None:
+        """Eigener Zug in der laufenden Linie: Brett zeigen, Art der Frage festlegen
+        (fällig / bekannt / neu zum Lernen)."""
+        from opening_trainer.scheduler import is_new
+        tr = self._tree_trainer
+        if tr is None or tr.is_finished() or not tr.is_user_turn() or tr.node.id not in self._line_path:
+            # Linie verlassen oder zu Ende (sollte nicht vorkommen): nächster Durchgang.
+            if self._due_queue:
+                self._due_queue.pop(0)
+            self._due_present_current()
+            return
+        self._drill_tone("")
+        self._tree_drill_wrong = False
+        self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
+        self._line_cur = tr.node.id
+        last = None
+        if tr.last_move_uci:
+            m = chess.Move.from_uci(tr.last_move_uci)
+            last = (m.from_square, m.to_square)
+        self.tree_drill_board.set_board(tr.board, last_move=last)
+        graded = tr.node.id in self._line_graded
+        card = self.position_schedule.card_for(tr.board.epd())
+        learn = bool(self._drill_learn_new and is_new(card))
+        self._drill_learn_active = learn
+        self._line_show_only = bool(learn and not graded)   # unbekannter Zug auf dem Weg: nur zeigen
+        done = self._due_total - len(self._due_queue)
+        head_de = f"Linie {done + 1} von {self._due_total}"
+        head_en = f"Line {done + 1} of {self._due_total}"
+        if learn and self._line_show_only:
+            sol = tr.expected_solution()
+            san = sol.san if sol else "—"
+            if sol is not None:
+                m = chess.Move.from_uci(sol.uci)
+                self.tree_drill_board.show_solution(m.from_square, m.to_square)
+            self.tree_drill_status.setText(t(
+                f"{head_de} — noch nicht gelernt (kommt später dran). Der Zug hier ist {san} "
+                "(blau markiert). Spiel ihn nach.",
+                f"{head_en} — not learned yet (comes later). The move here is {san} "
+                "(marked blue). Play it."))
+        elif learn:
+            sol = tr.expected_solution()
+            san = sol.san if sol else "—"
+            if sol is not None:
+                m = chess.Move.from_uci(sol.uci)
+                self.tree_drill_board.show_solution(m.from_square, m.to_square)
+            self.tree_drill_status.setText(t(
+                f"Neu — {head_de}. Der Zug hier ist {san} (blau markiert). Spiel ihn jetzt nach.",
+                f"New — {head_en}. The move here is {san} (marked blue). Now play it."))
+        elif self._line_flag(self._due_retry):
+            self.tree_drill_status.setText(t(
+                f"Noch einmal (vorhin falsch) — {head_de}. Du bist am Zug.",
+                f"Once more (missed earlier) — {head_en}. Your move."))
+        elif self._line_flag(self._due_recall):
+            self.tree_drill_status.setText(t(
+                f"Noch einmal (eben gelernt) — {head_de}. Du bist am Zug.",
+                f"Once more (just learned) — {head_en}. Your move."))
+        elif graded:
+            self.tree_drill_status.setText(t(
+                f"Heute fällig — {head_de}. Du bist am Zug — dieser Zug zählt für den Lernplan.",
+                f"Due today — {head_en}. Your move — this one counts for your schedule."))
+        else:
+            self.tree_drill_status.setText(t(
+                f"{head_de} — weiter in der Zugfolge. Du bist am Zug.",
+                f"{head_en} — keep following the moves. Your move."))
+        self._drill_update_context()
+        self._drill_sync_eval()
+
+    def _line_path_child(self):
+        tr = self._tree_trainer
+        return next((c for c in tr.tree.children_of(tr.node.id) if c.id in self._line_path), None)
+
+    def _line_redirect(self, move) -> bool:
+        """Anderer, ebenfalls vorbereiteter Zug (eigene Alternative oder Zugumstellung)
+        mitten in der Linie: kein Fehler — aber diese Linie geht mit ihrem Zug weiter."""
+        tr = self._tree_trainer
+        if tr.node.id == self._line_end:
+            return False                          # am Ziel zählt jeder vorbereitete Zug
+        child = self._line_path_child()
+        if child is None or move.uci() == child.move_uci:
+            return False
+        alt = self._transposition_book(tr.side)["alt_book"].get(tr.board.epd())
+        prepared = move.uci() in tr.expected_moves() or (alt is not None and move.uci() in alt.moves)
+        if not prepared:
+            return False
+        try:
+            san = tr.board.san(chess.Move.from_uci(child.move_uci))
+        except ValueError:
+            san = child.move_uci
+        self._drill_tone("")
+        self.tree_drill_status.setText(t(
+            f"Auch vorbereitet — in dieser Linie geht es aber mit {san} weiter.",
+            f"Also prepared — but this line continues with {san}."))
+        return True
+
+    def _line_after_correct(self, tr, result, move, board_before, fen_before, epd_before) -> None:
+        """Richtiger eigener Zug in der Linie. Nur FÄLLIGE Züge zählen für Lernplan und
+        Trefferquote; ein bekannter Zug zählt nur, wenn er unterwegs vergessen war."""
+        node_id = self._line_cur
+        tree = tr.tree
+        graded = node_id in self._line_graded
+        passed = not self._tree_drill_wrong
+        recall = self._line_flag(self._due_recall)
+        retry = self._line_flag(self._due_retry)
+        today = date.today()
+        card = self.position_schedule.card_for(epd_before)
+        if graded:
+            if not recall and not retry:
+                if passed:
+                    self._due_passed += 1
+                else:
+                    self._due_wobbled += 1
+            if retry and passed:
+                self._due_retry_ok += 1
+            if retry and not passed:
+                new_card = card                   # Nachfrage wieder falsch: nicht doppelt bestrafen
+            else:
+                new_card = review_if_due(card, passed, today)
+                self.position_schedule.set_card(epd_before, new_card)
+                self.position_schedule.save(self.position_schedule_path)
+            self._show_next_review(new_card, passed)
+            if not retry and (passed or not self._tree_wrong_logged):
+                self.stats_store.add_event(
+                    source_name="", line_name=tree.name, fen_before=fen_before,
+                    expected_san=result.expected_san,
+                    played_san=result.played_san if passed else self._tree_wrong_played_san,
+                    correct=passed)
+                self.stats_store.save(self.stats_path)
+        elif not passed:
+            # Bekannter Zug unterwegs vergessen: echter Fehler (steht schon in der
+            # Statistik) — Lernplan zurücksetzen, am Rundenende noch einmal.
+            self._line_slips += 1
+            self.position_schedule.set_card(epd_before, review_if_due(card, False, today))
+            self.position_schedule.save(self.position_schedule_path)
+            self.tree_drill_feedback.setText(t(
+                "✓ Richtig (mit Hilfe) — diesen Zug hattest du vergessen; er kommt am Rundenende noch einmal.",
+                "✓ Correct (with help) — you had forgotten this move; it comes back at the end of the round."))
+        if not passed and not recall and not retry:
+            key = (tree.id, node_id)
+            if key not in self._due_retry:
+                self._due_retry.add(key)
+                self._line_queue_again(tree, node_id, tr.side)
+                self._due_retried += 1
+        self._tree_drill_wrong = False
+        self._tree_wrong_played_san = None
+        self._tree_wrong_logged = False
+        if node_id == self._line_end or tr.is_finished() or tr.node.id not in self._line_path:
+            if self._due_queue:
+                self._due_queue.pop(0)            # Durchgang geschafft
+            nxt = self._due_present_current
+        else:
+            nxt = self._line_present_turn
+        self._drill_show_right(board_before, move, nxt)
+
+    def _line_mark_learned(self, move) -> None:
+        """Gezeigten Zug in der Linie nachgespielt. Gehört er zu den heute neuen
+        Stellungen, ist er »gelernt« (morgen fällig, Abfrage am Rundenende); ein nur
+        gezeigter Zug auf dem Weg wird NICHT eingeplant."""
+        tr = self._tree_trainer
+        node_id = self._line_cur
+        board_before = tr.board.copy()
+        hit = next((k for k in tr.tree.children_of(tr.node.id) if k.move_uci == move.uci()), None)
+        self._set_drill_idea(board_before, hit)
+        self._drill_learn_active = False
+        if not getattr(self, "_line_show_only", False):
+            epd = tr.board.epd()
+            new_card = schedule_review(self.position_schedule.card_for(epd), True, date.today())
+            self.position_schedule.set_card(epd, new_card)
+            self.position_schedule.save(self.position_schedule_path)
+            self._due_learned += 1
+            key = (tr.tree.id, node_id)
+            if key not in self._due_recall:
+                self._due_recall.add(key)
+                self._line_queue_again(tr.tree, node_id, tr.side)
+            self.tree_drill_feedback.setText(t(
+                "Gelernt — kommt am Ende dieser Runde noch einmal zur Abfrage.",
+                "Learned — you'll be asked once more at the end of this round."))
+        self._line_show_only = False
+        tr.play_user_move_uci(move.uci())
+        if node_id == self._line_end or tr.is_finished() or tr.node.id not in self._line_path:
+            if self._due_queue:
+                self._due_queue.pop(0)
+            nxt = self._due_present_current
+        else:
+            nxt = self._line_present_turn
+        self._drill_show_right(board_before, move, nxt)
+
     def _drill_is_retry(self) -> bool:
         """Ist die aktuelle Stellung die Nachfrage eines vorhin falsch gespielten Zuges?"""
+        if self._line_active():
+            return self._line_flag(self._due_retry)
         return bool(self._due_session and self._due_queue
                     and (self._due_queue[0][0].id, self._due_queue[0][1]) in self._due_retry)
 

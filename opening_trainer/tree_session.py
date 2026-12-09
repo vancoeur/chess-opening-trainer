@@ -669,3 +669,52 @@ def due_forecast(trees, side, schedule, today) -> dict:
         elif d <= week_end:
             res["week"] += 1
     return res
+
+
+def _ancestor_ids(tree, node_id) -> set:
+    out = set()
+    node = tree.nodes.get(node_id)
+    while node is not None and node.parent_id is not None:
+        out.add(node.parent_id)
+        node = tree.nodes.get(node.parent_id)
+    return out
+
+
+def group_into_lines(items) -> list[tuple]:
+    """Fasst fällige Stellungen zu LINIEN zusammen (Achim 2026-12-09: Zugfolgen statt
+    Einzelstellungen üben). ``items`` = [(tree, node_id, color), …] in Übe-Reihenfolge.
+    Liegt eine fällige Stellung auf dem Weg zu einer tieferen fälligen Stellung
+    desselben Kapitels, wird sie Teil von deren Durchgang.
+
+    Ergebnis: [(tree, end_node_id, color, graded), …] — ``graded`` = frozenset der
+    Knoten auf dem Weg, die in diesem Durchgang für den Lernplan zählen (inkl. Ende).
+    Reihenfolge: wie das erste Vorkommen der Gruppe in ``items`` (Weiß/Schwarz-Wechsel
+    bleibt erhalten). Jede Stellung zählt in genau EINEM Durchgang."""
+    items = list(items)
+    anc = {}
+    for tree, nid, _c in items:
+        anc[(tree.id, nid)] = _ancestor_ids(tree, nid)
+    # Ende-Knoten: Stellungen, die auf keinem Weg zu einer anderen fälligen liegen.
+    owner: dict = {}
+    for i, (tree, nid, _c) in enumerate(items):
+        deeper = [j for j, (t2, n2, _c2) in enumerate(items)
+                  if j != i and t2.id == tree.id and nid in anc[(t2.id, n2)]]
+        if not deeper:
+            owner[i] = i
+        else:
+            # zur tiefsten passenden Linie (erste in Übe-Reihenfolge, deren Weg sie enthält
+            # und die selbst ein Ende ist)
+            ends = [j for j in deeper if not any(
+                k != j and items[k][0].id == tree.id and items[j][1] in anc[(items[k][0].id, items[k][1])]
+                for k in range(len(items)))]
+            owner[i] = ends[0] if ends else deeper[0]
+    groups: dict = {}
+    order: list = []
+    for i in range(len(items)):
+        end = owner[i]
+        if end not in groups:
+            groups[end] = set()
+            order.append(end)
+        groups[end].add(items[i][1])
+    order.sort(key=lambda end: min(i for i in range(len(items)) if owner[i] == end))
+    return [(items[e][0], items[e][1], items[e][2], frozenset(groups[e])) for e in order]

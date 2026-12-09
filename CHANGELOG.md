@@ -12,6 +12,14 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: »Due today« practises move sequences, not isolated positions.** Each due position is
+reached through its line from move 1; the app plays the opponent, you play every own move yourself.
+Several due positions on one line are one run (»Line 3 of 13«). Only due moves count for the
+schedule and the hit rate; a known move forgotten on the way counts as a miss (reset, asked again at
+the end of the round). Moves never learned are shown in blue and not scheduled; another prepared
+continuation is not a mistake. Misses and newly learned moves return at the end of the round as one
+line. Weak spots, Blitz and single-position drills are unchanged.
+
 **Changed: much faster pages.** Start page 2.3 s → 0.04 s, »Drill weak spots« 2.8 s → 0.04 s,
 Progress 2.5 s → 0.3 s, Accuracy & mistakes 1.9 s → 0.2 s, app start 3.1 s → 1.0 s, language switch
 6 s → 2 s (measured with the author's real data). Training events are indexed by position, each
