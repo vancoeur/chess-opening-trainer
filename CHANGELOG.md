@@ -12,6 +12,10 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Fixed: an engine that hangs and is dropped no longer leaves a background thread running**
+(python-chess 1.11.2 + Python 3.14 cleanup error; guard in `opening_trainer/chess_compat.py`). The
+test suite now exits on its own.
+
 **Changed: free-play chapter list sorted by ECO code** (A00 → E99, same code by name; chapters
 without a code at the end). Chapters with the same ECO title show their moves until they differ
 (at least 10 plies); if that would take more than 16 plies or the main lines are identical, the
