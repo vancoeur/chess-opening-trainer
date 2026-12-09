@@ -1865,8 +1865,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _drill_refresh_combo(self) -> None:
         self.tree_drill_combo.blockSignals(True)
         self.tree_drill_combo.clear()
-        for tr in self.tree_store.all():
-            self.tree_drill_combo.addItem(self._tname_unique(tr.name) or t("(ohne Namen)", "(unnamed)"), tr.id)
+        from opening_trainer.opening_id import eco_sort_key
+        entries = [(self._tname_unique(tr.name) or t("(ohne Namen)", "(unnamed)"), tr.id)
+                   for tr in self.tree_store.all()]
+        entries.sort(key=lambda e: eco_sort_key(e[0]))      # aufsteigend nach ECO-Code
+        for label, tid in entries:
+            self.tree_drill_combo.addItem(label, tid)
         if self._drill_tree is not None:
             idx = self.tree_drill_combo.findData(self._drill_tree.id)
             if idx >= 0:

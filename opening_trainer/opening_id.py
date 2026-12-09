@@ -15,6 +15,7 @@ Keine Netz-/Laufzeitabhängigkeit; die Datendatei wird mitgeliefert.
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 # --- kuratierte Mini-Tabelle (Rückfall) ----------------------------------
@@ -367,3 +368,17 @@ def eco_group_title(moves_uci, strip_family: bool = False) -> str | None:
     if strip_family and ":" in short:
         short = short.split(":", 1)[1].strip()
     return f"{code} · {short}"
+
+
+_ECO_TITLE = re.compile(r"^([A-E])(\d\d)\b")
+
+
+def eco_sort_key(title: str) -> tuple:
+    """Sortierschlüssel für Kapitel-Auswahllisten: zuerst alle Titel mit ECO-Code
+    aufsteigend (A00 … E99), bei gleichem Code nach Name; Titel ohne Code danach,
+    alphabetisch (Achim 2026-12-09)."""
+    text = (title or "").strip()
+    m = _ECO_TITLE.match(text)
+    if m:
+        return (0, m.group(1), int(m.group(2)), text.casefold())
+    return (1, "", 0, text.casefold())
