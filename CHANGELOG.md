@@ -12,6 +12,11 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Added: »Due today« survives quitting the app.** Newly learned moves whose end-of-round check
+was skipped by quitting are asked again on the next start the same day; the start page and the
+round summary show how many moves were practised today in total (`opening_trainer/day_progress.py`,
+`day_progress.json`, valid for the current day only).
+
 **Changed: »Due today« practises move sequences, not isolated positions.** Each due position is
 reached through its line from move 1; the app plays the opponent, you play every own move yourself.
 Several due positions on one line are one run (»Line 3 of 13«). Only due moves count for the

@@ -570,6 +570,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # Migration der linearen Bestandsdaten, danach laden + synchronisieren.
         self.trees_path = data / "repertoire_trees.json"
         self.position_schedule_path = data / "position_schedule.json"
+        self.day_progress_path = data / "day_progress.json"   # Tagesstand über Neustart
         self.analysis_cache_path = data / "analysis_cache.json"   # Stockfish-Zwischenspeicher je Stellung
         self.pgn_log_path = data / "pgn_fehlerprotokoll.txt"        # was beim Einlesen nicht übernommen wurde
         self._pgn_issues: list = []
@@ -2728,14 +2729,16 @@ class MainWindow(QtWidgets.QMainWindow):
                   "⚠ There were problems reading your PGN files: ")
                 + self._pgn_issue_summary() + ".")
         self.home_pgn_warn.setVisible(bool(self._pgn_issues))
-        total = len(self._due_items())
+        due_items = self._due_items()
+        recall_n = len(self._pending_recall_items(skip=due_items))
+        total = len(due_items) + recall_n
         # »diese Woche« KUMULATIV (fällig in 7 Tagen, inkl. heute/morgen) — die
         # disjunkten Eimer von due_forecast bleiben unangetastet, nur die Anzeige
         # summiert, weil »diese Woche« intuitiv »innerhalb 7 Tagen« heißt.
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]
         # Knopf-Zahl selbsterklärend machen: fällige Wiederholungen + neue Stellungen.
-        due_part = min(fc["today"], total)
-        new_part = total - due_part
+        due_part = min(fc["today"], total - recall_n)
+        new_part = total - recall_n - due_part
         _rd = n_(due_part, "Wiederholung", "Wiederholungen", "review", "reviews")
         _nw = n_(new_part, "neue Stellung", "neue Stellungen", "new position", "new positions")
         if total and self._new_paused():
@@ -2744,6 +2747,15 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
             round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
+        if recall_n:
+            round_de += (" Dazu 1 eben gelernter Zug zur Nachfrage." if recall_n == 1
+                         else f" Dazu {recall_n} eben gelernte Züge zur Nachfrage.")
+            round_en += (" Plus 1 just-learned move to check once more." if recall_n == 1
+                         else f" Plus {recall_n} just-learned moves to check once more.")
+        practised = self._day().practised
+        if practised:
+            round_de += f"\nHeute schon geübt: {practised}."
+            round_en += f"\nAlready practised today: {practised}."
         self.home_forecast.setText(t(
             f"heute {fc['today']} fällig   ·   diese Woche {week_cum}   ·   noch nie geübt {fc['new']}" + round_de,
             f"today {fc['today']} due   ·   this week {week_cum}   ·   never trained {fc['new']}" + round_en))
@@ -2797,7 +2809,8 @@ class MainWindow(QtWidgets.QMainWindow):
         Navigations-Historie zu füllen (man startet frisch zuhause)."""
         self._go_home()
 
-    def _run_position_session(self, items, eyebrow: str, kind: str = "targeted", lines: bool = False) -> None:
+    def _run_position_session(self, items, eyebrow: str, kind: str = "targeted", lines: bool = False,
+                              recall_items=()) -> None:
         """Fährt eine stellungs-basierte Sitzung über die übergebenen
         ``(tree, node_id, color)``-Items auf der Drill-Seite — gemeinsamer Kern
         für »Heute fällig«, »Stellung üben« (Einzel-Drill) und »Fehler üben«.
@@ -2823,6 +2836,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._due_recall = set()
         self._due_retry = set()
         self._due_retried = self._due_retry_ok = 0
+        if self._line_mode:
+            for tree, nid, color in recall_items:       # ausgefallene Nachfragen (Neustart)
+                self._due_recall.add((tree.id, nid))
+                self._line_queue_again(tree, nid, color, start=0)
         self._drill_pause_token = None
         self.drill_next_btn.setVisible(False)
         self._hide_session_summary()
@@ -2874,8 +2891,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _start_due_session(self, only_tree=None, only_side=None) -> None:
         self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
-        self._run_position_session(
-            self._due_items(only_tree, only_side), t("HEUTE FÄLLIG", "DUE TODAY"), kind="due", lines=True)
+        items = self._due_items(only_tree, only_side)
+        # Nach einem Neustart: ausgefallene Nachfragen von heute gelernten Zügen ans Rundenende.
+        recall = self._pending_recall_items(only_tree, only_side, skip=items)
+        self._run_position_session(items, t("HEUTE FÄLLIG", "DUE TODAY"), kind="due", lines=True,
+                                   recall_items=recall)
 
     def _weak_fens(self, limit=None) -> list:
         """FENs der offenen Fehlerstellungen über beide Seiten (häufigste zuerst)
@@ -3310,6 +3330,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"All done. Due again tomorrow: {fc['tomorrow']}."))
                 weak = len(self._weak_fens())
                 _primary_weak(weak) if weak else _primary_none()
+            practised = self._day().practised if self._due_kind == "due" else 0
+            if practised:
+                self.drill_summary_next.setText(self.drill_summary_next.text() + t(
+                    f"  Heute insgesamt geübt: {practised}.", f"  Practised today in total: {practised}."))
         self.drill_summary.setVisible(True)
 
     def _drill_summary_primary_action(self) -> None:
@@ -3494,6 +3518,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "Learned — you'll be asked once more at the end of this round."))
         if self._due_session:
             self._due_learned += 1
+            self._day_note(practised=1, learned_epd=epd)
         if self._due_queue:
             item = self._due_queue.pop(0)
             if self._due_session:                 # am Rundenende ohne Hilfe abfragen
@@ -3625,6 +3650,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._due_passed += 1
                 else:
                     self._due_wobbled += 1
+                self._day_note(practised=1)
+            if recall:
+                self._day_note(recalled_epd=epd_before)
             if retry and passed:
                 self._due_retry_ok += 1
             today = date.today()
@@ -3676,6 +3704,52 @@ class MainWindow(QtWidgets.QMainWindow):
                 nxt = self._tree_drill_present
             self._drill_show_right(board_before, move, nxt)   # erst kurz GRÜN, dann weiter
 
+    # ---- Tagesstand (über einen Neustart hinweg) ---------------------------
+    def _day(self):
+        """Heutiger Stand von »Heute fällig« (frisch gelesen — gilt nur für heute)."""
+        from opening_trainer.day_progress import DayProgress
+        return DayProgress.load(getattr(self, "day_progress_path", None), date.today())
+
+    def _day_note(self, practised: int = 0, learned_epd=None, recalled_epd=None) -> None:
+        """Tagesstand fortschreiben — nur für »Heute fällig«."""
+        if self._due_kind != "due":
+            return
+        dp = self._day()
+        dp.add_practised(practised)
+        if learned_epd:
+            dp.add_recall(learned_epd)
+        if recalled_epd:
+            dp.recall_done(recalled_epd)
+        try:
+            dp.save()
+        except OSError:
+            pass                                   # Anzeige-Hilfe — Üben nie blockieren
+
+    def _pending_recall_items(self, only_tree=None, only_side=None, skip=()) -> list:
+        """Heute gelernte Stellungen, deren Nachfrage durch Beenden ausgefallen ist,
+        als (tree, node_id, color) — ohne die, die ohnehin in der Runde sind."""
+        from opening_trainer.tree_session import build_user_position_index
+        pending = self._day().pending_recall
+        if not pending:
+            return []
+        skip_keys = {(tr.id, nid) for tr, nid, _c in skip}
+        out = []
+        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+            if only_tree is not None:
+                if only_tree.side != side_name:
+                    continue
+                trees = [only_tree]
+            elif only_side not in (None, side_name):
+                continue
+            else:
+                trees = self._trainable_trees(side_name)
+            index = build_user_position_index(trees, color)
+            for epd in pending:
+                loc = index.get(epd)
+                if loc is not None and (loc[0].id, loc[1]) not in skip_keys:
+                    out.append((loc[0], loc[1], color))
+        return out
+
     # ---- »Heute fällig« als Zugfolgen (Linien ab Zug 1) ---------------------
     def _line_active(self) -> bool:
         return bool(getattr(self, "_line_mode", False) and self._due_session
@@ -3688,13 +3762,13 @@ class MainWindow(QtWidgets.QMainWindow):
         cur = getattr(self, "_line_cur", None)
         return bool(cur in self._line_graded and (tree.id, cur) in keys)
 
-    def _line_queue_again(self, tree, node_id, color) -> None:
+    def _line_queue_again(self, tree, node_id, color, start: int = 1) -> None:
         """Zug für das Rundenende vormerken. Liegt er auf derselben Linie wie ein schon
         vorgemerkter, wird daraus EIN Durchgang (nicht drei Mini-Linien)."""
         from opening_trainer.tree_session import _ancestor_ids
         flagged = self._due_retry | self._due_recall
         anc_new = _ancestor_ids(tree, node_id)
-        for i in range(1, len(self._due_queue)):
+        for i in range(start, len(self._due_queue)):
             t2, e2, c2 = self._due_queue[i]
             if t2.id != tree.id or (t2.id, e2) not in flagged:
                 continue
@@ -3847,6 +3921,9 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._due_passed += 1
                 else:
                     self._due_wobbled += 1
+                self._day_note(practised=1)
+            if recall:
+                self._day_note(recalled_epd=epd_before)
             if retry and passed:
                 self._due_retry_ok += 1
             if retry and not passed:
@@ -3905,6 +3982,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.position_schedule.set_card(epd, new_card)
             self.position_schedule.save(self.position_schedule_path)
             self._due_learned += 1
+            self._day_note(practised=1, learned_epd=epd)
             key = (tr.tree.id, node_id)
             if key not in self._due_recall:
                 self._due_recall.add(key)

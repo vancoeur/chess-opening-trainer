@@ -130,6 +130,13 @@ sie in **einem Durchgang** („Linie 3 von 13").
 
 „Schwächen üben", „Blitz" und das Üben einzelner Stellungen bleiben Einzelstellungen.
 
+**Aufhören und später weitermachen:** Jede Antwort wird sofort gespeichert. Beendest du die
+App mitten in der Runde, macht „Heute üben" beim nächsten Start dort weiter: Erledigtes
+ist weg, Fehler sind noch fällig. Hast du neue Züge gelernt, deren Nachfrage am Rundenende
+durch das Beenden ausgefallen ist, kommt diese Nachfrage am **selben Tag** beim nächsten
+Start („Dazu 3 eben gelernte Züge zur Nachfrage"). Die Startseite zeigt außerdem
+**„Heute schon geübt: N"**. Nur die angefangene Linie beginnt wieder bei Zug 1.
+
 ![Übe-Ansicht](handbuch/04_uebe_abfrage.png)
 
 Alles auf einem Bildschirm, kein Hin- und Herspringen:
