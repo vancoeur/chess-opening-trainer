@@ -81,3 +81,27 @@ def test_same_title_chapters_get_distinct_labels(tmp_path, monkeypatch):
     one, two = win._tname_unique("Kapitel Eins"), win._tname_unique("Kapitel Zwei")
     assert one != two
     assert one.endswith("(Kapitel Eins)") and two.endswith("(Kapitel Zwei)")
+
+
+def _uci(san_line):
+    import chess
+    b = chess.Board()
+    out = []
+    for m in san_line.split():
+        mv = b.parse_san(m)
+        out.append(mv.uci())
+        b.push(mv)
+    return out
+
+
+def test_london_against_kings_indian_gets_its_eco_code():
+    """Achim 2026-12-09: »London-System« stand ohne ECO-Code — A48 hat keinen
+    Doppelpunkt und wurde von »A46 Indian Defense: Knights Variation« verdrängt."""
+    from opening_trainer.opening_id import eco_title, opening_name_for_grouping
+    moves = _uci("d4 Nf6 Nf3 g6 Bf4 Bg7 e3 d6 h3 O-O")
+    assert eco_title(moves).startswith("A48 · London System")
+    assert opening_name_for_grouping(moves) == (eco_title(moves).split(" · ", 1)[1], True)
+    jobava = _uci("d4 Nf6 Nc3 d5 Bf4 a6 e3 c5 Nf3 Nc6")
+    assert eco_title(jobava) == "D01 · Rapport-Jobava System"
+    # andere Eröffnungen unverändert: Variantenname mit Doppelpunkt bleibt bevorzugt
+    assert eco_title(_uci("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6")).startswith("B90")

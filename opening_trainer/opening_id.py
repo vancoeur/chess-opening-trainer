@@ -192,7 +192,7 @@ _FAMILY_ECO_KEYWORDS = {
     "Vier-Springer": ("four knights",),
     "Königsgambit": ("king's gambit",),
     "Philidor-Verteidigung": ("philidor",),
-    "London-System": ("london",),
+    "London-System": ("london", "jobava"),
     "Torre-Angriff": ("torre",),
     "Damengambit": ("queen's gambit",),
     "Damengambit Abgelehnt": ("queen's gambit declined", "qgd"),
@@ -229,7 +229,13 @@ def opening_name_for_grouping(moves_uci) -> tuple[str | None, bool]:
     kws = _FAMILY_ECO_KEYWORDS.get(fam or "")
     if not kws:
         return name, True
-    return name, any(k in name.lower() for k in kws)
+    if any(k in name.lower() for k in kws):
+        return name, True
+    if fam in _SETUP_FAMILIES:                 # London/Torre: passenden ECO-Namen suchen
+        hit = identify_opening_eco(moves_uci, prefer=kws)
+        if hit and any(k in hit[1].lower() for k in kws):
+            return hit[1], True
+    return name, False
 
 
 def identify_opening_name(moves_uci, maxply: int = ECO_NAME_MAXPLY) -> str | None:
@@ -288,7 +294,8 @@ def _eco_epd_table() -> dict:
     return _ECO_EPD
 
 
-def identify_opening_eco(moves_uci, maxply: int = ECO_NAME_MAXPLY) -> tuple[str, str] | None:
+def identify_opening_eco(moves_uci, maxply: int = ECO_NAME_MAXPLY,
+                         prefer: tuple = ()) -> tuple[str, str] | None:
     """``(ECO-Code, ECO-Name)`` der tiefsten benannten Stellung innerhalb der ersten
     ``maxply`` Halbzüge — nach STELLUNG gesucht (Zugumstellungen zählen), Varianten-Name
     (mit Doppelpunkt) bevorzugt, sonst die nackte Familie; ``None``, wenn nichts greift."""
@@ -304,6 +311,13 @@ def identify_opening_eco(moves_uci, maxply: int = ECO_NAME_MAXPLY) -> tuple[str,
             keys.append(board.epd())
     except ValueError:
         pass
+    if prefer:
+        # Erst der tiefste Eintrag, dessen Name das Stichwort trägt (»A48 London System«
+        # hat keinen Doppelpunkt und würde sonst von »A46 Indian Defense: …« verdrängt).
+        for key in reversed(keys):
+            entry = table.get(key)
+            if entry and any(k in entry[1].lower() for k in prefer):
+                return entry[0], entry[1]
     fallback = None
     for key in reversed(keys):
         entry = table.get(key)
@@ -331,8 +345,9 @@ def _eco_title_cached(moves_uci: tuple) -> str | None:
     """Gemerkt je Zugfolge (reine Funktion der Züge): »Alle Eröffnungen« rechnete den
     Titel sonst bei jedem Öffnen für jedes Kapitel neu aus (Messung 2026-12-09)."""
     moves_uci = list(moves_uci)
-    hit = identify_opening_eco(moves_uci)
     fam = identify_opening(moves_uci) if moves_uci else None
+    prefer = _FAMILY_ECO_KEYWORDS.get(fam or "", ()) if fam in _SETUP_FAMILIES else ()
+    hit = identify_opening_eco(moves_uci, prefer=prefer)
     if hit:
         eco, name = hit
         # Nur die am Läufer erkannten Weiß-Aufbauten (London/Torre) schlagen den ECO-Namen:

@@ -12,6 +12,12 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Fixed: London chapters without an ECO code.** London set-ups against the King's Indian showed only
+»London-System«: the ECO entry »A48 London System« has no colon and lost to »A46 Indian Defense:
+Knights Variation«, which was then rejected as not London. For London/Torre set-ups the deepest ECO
+entry carrying the name now wins; the Jobava London (»D01 Rapport-Jobava System«) counts as London.
+5 of 288 chapters change title, all London.
+
 **Added: »Due today« survives quitting the app.** Newly learned moves whose end-of-round check
 was skipped by quitting are asked again on the next start the same day; the start page and the
 round summary show how many moves were practised today in total (`opening_trainer/day_progress.py`,
