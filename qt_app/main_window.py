@@ -1019,6 +1019,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 info.setdefault(tr.name, (title, moves, tr.start_fen))
             from collections import Counter
             self._chapter_title_counts = Counter(v[0] for v in info.values() if v[0])
+            names_by_title: dict = {}
+            for nm, v in info.items():
+                if v[0]:
+                    names_by_title.setdefault(v[0], []).append(nm)
+            self._chapter_title_names = names_by_title
             self._chapter_info_cache, self._chapter_info_sig = info, sig
         return self._chapter_info_cache
 
@@ -1043,9 +1048,23 @@ class MainWindow(QtWidgets.QMainWindow):
         """Wie ``_tname``; tragen mehrere Kapitel denselben ECO-Titel (Auswahllisten,
         Zeilen ohne Unterzeile), wird die Zugfolge angehängt, damit man sie unterscheiden kann."""
         title = self._tname(name)
-        self._chapter_info()
+        info = self._chapter_info()
         if self._chapter_title_counts.get(title, 0) > 1:
-            moves = self._chapter_moves_text(name, max_plies=10)
+            # Zugfolge so weit zeigen, bis sie sich von jedem gleichnamigen Kapitel
+            # unterscheidet (mindestens 10 Halbzüge) — Achim 2026-12-09: zwei Einträge
+            # »A19 · … 5.Nf3 Nc6 …« sahen sonst völlig gleich aus.
+            from opening_trainer.catalog import distinguishing_plies
+            mine = info.get(name, (None, [], None))[1]
+            others = [info[o][1] for o in self._chapter_title_names.get(title, []) if o != name]
+            plies = distinguishing_plies(mine, others)
+            if plies is not None and plies > 16:
+                plies = None                   # zu lang zum Lesen -> Kapitelname statt 26 Halbzügen
+            moves = self._chapter_moves_text(name, max_plies=plies or 10)
+            if plies is None:
+                # gleiche Hauptlinie: den eigenen (gesäuberten) Kapitelnamen dazunehmen
+                from opening_trainer.comments import clean_chapter_name
+                own = clean_chapter_name(name) or name
+                return f"{title} — {moves} ({own})" if moves else f"{title} ({own})"
             if moves:
                 return f"{title} — {moves}"
         return title

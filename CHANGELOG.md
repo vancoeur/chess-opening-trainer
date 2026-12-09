@@ -13,7 +13,9 @@ Not yet published as a release. These changes are already in the app installed o
 the author's Mac; the next release will collect them under a new version number.
 
 **Changed: free-play chapter list sorted by ECO code** (A00 → E99, same code by name; chapters
-without a code at the end).
+without a code at the end). Chapters with the same ECO title show their moves until they differ
+(at least 10 plies); if that would take more than 16 plies or the main lines are identical, the
+own chapter name is added in brackets — no two entries look alike any more.
 
 **Added: language switch always visible.** »Deutsch | English« buttons at the bottom of the
 sidebar (same labels in both languages, active one highlighted) — one click back to German

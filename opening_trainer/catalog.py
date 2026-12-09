@@ -95,3 +95,23 @@ def picker_entries(items) -> list:
                 text = f"{text} ({seen[text]})"
         out.append((text, value))
     return out
+
+
+def distinguishing_plies(moves, others, minimum: int = 10):
+    """Wie viele Halbzüge der Hauptlinie ``moves`` muss man zeigen, damit sie sich von
+    jeder Linie in ``others`` unterscheidet? Mindestens ``minimum`` (bzw. die ganze Linie,
+    wenn sie kürzer ist). ``None``, wenn das mit der Hauptlinie allein nicht geht (gleiche
+    Linie oder Anfangsstück einer anderen) — dann muss ein anderes Merkmal her."""
+    moves = list(moves)
+    need = minimum
+    for other in others:
+        other = list(other)
+        common = 0
+        for a, b in zip(moves, other):
+            if a != b:
+                break
+            common += 1
+        if common >= len(moves):          # gleich oder Anfangsstück der anderen Linie
+            return None
+        need = max(need, common + 1)
+    return min(need, len(moves))
