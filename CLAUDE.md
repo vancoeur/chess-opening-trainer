@@ -101,6 +101,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-10 (2):** main = GitHub = `4e47416` + diese Notiz. `/Applications` = Bundle aus `4e47416` (Selbsttest ok, Signatur ok,
+Einstellungen-md5 unverändert; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_4e47416/`).
+»Heute fällig«: Zeilenzahlen = genau die Runde des Zeilenknopfs; jede Stellung zählt/wird abgefragt in genau EINER Zeile
+(`tree_session.owned_epds`); Tageslimit Neue (5 je Farbe) gilt auch für Zeilenknöpfe (`_new_allowance`); Erklärtext oben.
+**Offen:** »Repertoire üben« (Baum) und »Datei üben« halten sich noch nicht ans Tageslimit.
+
 **Stand 2026-12-10:** main = GitHub = `e193fb2` + diese Notiz. `/Applications` = Bundle aus `e193fb2` (Selbsttest ok, Signatur ok,
 Einstellungen-md5 `c609d3bf…` vor und nach der Installation gleich; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_e193fb2/`).
 Neu in der Liste »Heute fällig«: Fällige zuerst, darin nach ECO; blaues Schildchen nur bei Fälligem; Zeilen mit gleichem Titel zeigen
