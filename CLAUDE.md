@@ -101,6 +101,11 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-10:** main = GitHub = `e193fb2` + diese Notiz. `/Applications` = Bundle aus `e193fb2` (Selbsttest ok, Signatur ok,
+Einstellungen-md5 `c609d3bf…` vor und nach der Installation gleich; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_e193fb2/`).
+Neu in der Liste »Heute fällig«: Fällige zuerst, darin nach ECO; blaues Schildchen nur bei Fälligem; Zeilen mit gleichem Titel zeigen
+die Züge bis zur Abweichung (`catalog.line_labels`). »Alle üben«-Reihenfolge unverändert. Name ab 1.7 noch offen (Memory).
+
 **Stand 2026-12-09 Sitzungsende:** main = GitHub = `4f46a9f` + diese Notiz. `/Applications` = Bundle aus `4f46a9f` (Selbsttest
 14/14, Signatur ok, Einstellungen-md5 `d85dff67…` unverändert; Sicherungen `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-09_vor_*`).
 Heute installiert: ECO-Sortierung + unterscheidbare Kapitel im freien Durchspielen, Engine-Thread-Fix, starke Beschleunigung (Start-
