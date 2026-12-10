@@ -1937,6 +1937,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.due_overview_forecast.setWordWrap(True)
         outer.addWidget(self.due_overview_forecast)
 
+        self.due_overview_rules = self._plain_label("")      # wie die Zahlen zustande kommen
+        self.due_overview_rules.setObjectName("rowsub")
+        self.due_overview_rules.setWordWrap(True)
+        outer.addWidget(self.due_overview_rules)
+
         self.due_overview_all_btn = QtWidgets.QPushButton(t("▶  Alles üben", "▶  Train all"))
         self.due_overview_all_btn.setObjectName("primary")
         self.due_overview_all_btn.clicked.connect(lambda: self._start_due_session())
@@ -1966,6 +1971,36 @@ class MainWindow(QtWidgets.QMainWindow):
                 texts.update({tr.id: lbl for tr, lbl in zip(trees, labels)})
         return texts
 
+    def _round_counts(self, only_tree=None, allowance=None, owned=None) -> tuple[int, int, int]:
+        """(fällig, neu, nochmal) — genau das, was der zugehörige Knopf abfragt."""
+        from opening_trainer.tree_session import count_due_new
+        if only_tree is not None and owned is None:
+            owned = self._owned_epds()
+        items = self._due_items(only_tree=only_tree, allowance=allowance, owned=owned)
+        due, new = count_due_new(items, self.position_schedule)
+        recall = self._pending_recall_items(only_tree, skip=items, owned=owned)
+        return due, new, len(recall)
+
+    @staticmethod
+    def _round_text(due: int, new: int, recall: int) -> str:
+        parts = []
+        if due:
+            parts.append(t(f"{due} fällig", f"{due} due"))
+        if new:
+            parts.append(t(f"{new} neu", f"{new} new"))
+        if recall:
+            parts.append(t(f"{recall} nochmal", f"{recall} again"))
+        return " + ".join(parts)
+
+    def _due_heading(self, text: str) -> None:
+        label = self._plain_label(text)
+        label.setObjectName("subhead")
+        item = QtWidgets.QListWidgetItem()
+        item.setFlags(QtCore.Qt.NoItemFlags)
+        item.setSizeHint(QtCore.QSize(200, 36))
+        self.due_overview_list.addItem(item)
+        self.due_overview_list.setItemWidget(item, label)
+
     def _due_overview_row(self, r: dict, line: str | None = None) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
@@ -1977,13 +2012,21 @@ class MainWindow(QtWidgets.QMainWindow):
         title_box.setSpacing(0)
         title_box.addWidget(name)
         moves = line or self._chapter_moves_text(r["name"], max_plies=12)
+        colour = t("Weiß", "White") if r["tree"].side == "white" else t("Schwarz", "Black")
+        moves = f"{colour}  ·  {moves}" if moves else colour     # das Neu-Limit gilt je Farbe
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
             title_box.addWidget(mv)
-        due = QtWidgets.QLabel(t(f"{r['due']} fällig", f"{r['due']} due"))
+        # Nur was der Knopf dieser Zeile wirklich fragt; Nullen bleiben leer.
+        due = QtWidgets.QLabel(t(f"{r['due']} fällig", f"{r['due']} due") if r["due"] else "")
         due.setObjectName("duebadge" if r["due"] else "rowsub")    # blaues Schildchen nur bei Fälligem
-        counts = QtWidgets.QLabel(t(f"{r['new']} neu", f"{r['new']} new"))
+        rest = []
+        if r["new"]:
+            rest.append(t(f"{r['new']} neu", f"{r['new']} new"))
+        if r["recall"]:
+            rest.append(t(f"{r['recall']} nochmal", f"{r['recall']} again"))
+        counts = QtWidgets.QLabel("  ·  ".join(rest))
         counts.setObjectName("rowsub")
         # Gleiche Spaltenbreiten (Schrift wie im Stylesheet: 12 px), damit die Zahlen
         # aller Zeilen untereinander stehen, ohne dem Namen Platz zu nehmen.
@@ -1995,7 +2038,7 @@ class MainWindow(QtWidgets.QMainWindow):
             font.setBold(bold)
             label.setMinimumWidth(QtGui.QFontMetrics(font).horizontalAdvance(widest) + pad)
         btn = QtWidgets.QPushButton(t("▶ üben", "▶ train"))
-        btn.setEnabled((r["due"] + r["new"]) > 0)
+        btn.setEnabled((r["due"] + r["new"] + r["recall"]) > 0)
         btn.clicked.connect(lambda _=False, tr=r["tree"]: self._start_due_session(only_tree=tr))
         lay.addLayout(title_box, 0)
         lay.addStretch(1)
@@ -2012,6 +2055,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Übersicht vor dem Üben: Vorschau + Aufschlüsselung pro Eröffnung."""
         from opening_trainer.tree_session import due_breakdown, due_forecast, sort_due_rows
         today = date.today()
+        allowance = self._new_allowance()
         rows: list = []
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
         for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
@@ -2020,15 +2064,42 @@ class MainWindow(QtWidgets.QMainWindow):
             f = due_forecast(trees, color, self.position_schedule, today)
             for k in fc:
                 fc[k] += f[k]
+        # Zeilenzahlen = Runde des Zeilenknopfs (nicht der Gesamtbestand der Eröffnung).
+        owned = self._owned_epds()
+        for r in rows:
+            r["due"], r["new"], r["recall"] = self._round_counts(r["tree"], allowance, owned)
         rows = sort_due_rows(rows, self._tname)
 
+        due_n, new_n, recall_n = self._round_counts(allowance=allowance)
+        total = due_n + new_n + recall_n
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 7 Tagen
         self.due_overview_forecast.setText(t(
             f"Heute fällig: {fc['today']}   ·   diese Woche: {week_cum}   ·   noch nie geübt: {fc['new']}",
-            f"Due today: {fc['today']}   ·   this week: {week_cum}   ·   never trained: {fc['new']}")
-            + ("\n" + self._new_pause_hint() if self._new_paused() else ""))
-        total = len(self._due_items())          # echte (deduplizierte) Sitzungsgröße
-        self.due_overview_all_btn.setText(t(f"▶  Alles üben  ({total})", f"▶  Train all  ({total})"))
+            f"Due today: {fc['today']}   ·   this week: {week_cum}   ·   never trained: {fc['new']}"))
+
+        from opening_trainer.position_schedule_store import NEW_PER_DAY
+        white, black = allowance["white"], allowance["black"]
+        rules = []
+        if due_n:
+            rules.append(t(
+                f"Jede fällige Stellung steht in genau einer Zeile — zusammen sind es {due_n}.",
+                f"Each due position is in exactly one row — together they make {due_n}."))
+        rules.append(self._new_pause_hint() if self._new_paused() else t(
+            f"Neu: höchstens {NEW_PER_DAY} je Farbe und Tag, egal in welcher Zeile. "
+            f"Heute noch offen: Weiß {white}, Schwarz {black}.",
+            f"New: at most {NEW_PER_DAY} per colour per day, whichever row you use. "
+            f"Still open today: White {white}, Black {black}."))
+        rules.append(t(
+            "Gezählt werden Stellungen, nicht Züge: jede Zugfolge beginnt bei Zug 1.",
+            "The numbers count positions, not moves: every line starts at move 1."))
+        rules.append(t(
+            "Was du falsch machst oder vergessen hast, kann fällig bleiben — die Zahl kann beim Üben "
+            "also auch steigen.",
+            "What you get wrong or had forgotten can stay due — so the number may even go up while you practise."))
+        self.due_overview_rules.setText("\n".join(rules))
+
+        suffix = f"  ({self._round_text(due_n, new_n, recall_n)})" if total else ""
+        self.due_overview_all_btn.setText(t("▶  Alles üben", "▶  Train all") + suffix)
         self.due_overview_all_btn.setEnabled(total > 0)
 
         self.due_overview_list.clear()
@@ -2041,7 +2112,17 @@ class MainWindow(QtWidgets.QMainWindow):
             # Platz für den vertikalen Scrollbalken lassen -> kein horizontaler Überlauf.
             width = max(self.due_overview_list.viewport().width() - 18, 600)
             lines = self._due_line_texts(rows)
+            waiting = sum(1 for r in rows if r["due"] + r["recall"])
+            heading = None
             for r in rows:
+                section = bool(r["due"] + r["recall"])
+                if section != heading:
+                    heading = section
+                    self._due_heading(
+                        t(f"Heute dran — {n_(waiting, 'Eröffnung', 'Eröffnungen', 'opening', 'openings')}",
+                          f"Due today — {n_(waiting, 'Eröffnung', 'Eröffnungen', 'opening', 'openings')}")
+                        if section else
+                        t("Nichts fällig — hier höchstens Neues", "Nothing due — new positions at most"))
                 row = self._due_overview_row(r, lines.get(r["tree"].id))
                 item = QtWidgets.QListWidgetItem()
                 # Mindesthöhe, damit der „üben"-Knopf nicht gestaucht wird und sein
@@ -2060,7 +2141,28 @@ class MainWindow(QtWidgets.QMainWindow):
         from opening_trainer.comments import is_instructional
         return [tr for tr in self.tree_store.by_side(side_name) if not is_instructional(tr.name)]
 
-    def _due_items(self, only_tree=None, only_side=None) -> list:
+    def _new_allowance(self) -> dict:
+        """Wie viele neue Stellungen heute je Farbe noch drankommen dürfen. EIN Limit
+        für »Alles üben« und jeden Zeilenknopf (Achim 2026-12-10)."""
+        from opening_trainer.position_schedule_store import new_limit_for_backlog
+        from opening_trainer.tree_session import build_user_position_index
+        today = date.today()
+        limit = new_limit_for_backlog(self._due_forecast_all()["today"])
+        out = {}
+        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+            index = build_user_position_index(self._trainable_trees(side_name), color)
+            out[side_name] = max(0, limit - self.position_schedule.introduced_on(index, today))
+        return out
+
+    def _owned_epds(self) -> dict:
+        """Baum-ID → Stellungen, die in dessen Zeile zählen (jede nur in EINER Zeile)."""
+        from opening_trainer.tree_session import owned_epds
+        out: dict = {}
+        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+            out.update(owned_epds(self._trainable_trees(side_name), color))
+        return out
+
+    def _due_items(self, only_tree=None, only_side=None, allowance=None, owned=None) -> list:
         """Heute fällige/neue eigene Stellungen — über das ganze Repertoire (beide
         Seiten), oder nur für eine Eröffnung (``only_tree``) bzw. eine Seite
         (``only_side`` = "white"/"black")."""
@@ -2072,8 +2174,12 @@ class MainWindow(QtWidgets.QMainWindow):
         items: list = []
         if only_tree is not None:
             side = chess.WHITE if only_tree.side == "white" else chess.BLACK
+            allowance = allowance or self._new_allowance()
+            owned = self._owned_epds() if owned is None else owned
             for tree, node_id in due_items_for_tree(only_tree, side, self.position_schedule, today,
-                                                    new_limit=new_limit):
+                                                    new_limit=allowance[only_tree.side],
+                                                    introduced_today=0,
+                                                    only=owned.get(only_tree.id)):
                 items.append((tree, node_id, side))
             return items
         sides = (("white", chess.WHITE), ("black", chess.BLACK))
@@ -3755,7 +3861,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except OSError:
             pass                                   # Anzeige-Hilfe — Üben nie blockieren
 
-    def _pending_recall_items(self, only_tree=None, only_side=None, skip=()) -> list:
+    def _pending_recall_items(self, only_tree=None, only_side=None, skip=(), owned=None) -> list:
         """Heute gelernte Stellungen, deren Nachfrage durch Beenden ausgefallen ist,
         als (tree, node_id, color) — ohne die, die ohnehin in der Runde sind."""
         from opening_trainer.tree_session import build_user_position_index
@@ -3774,6 +3880,10 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 trees = self._trainable_trees(side_name)
             index = build_user_position_index(trees, color)
+            if only_tree is not None:               # wie die Zeile: nur eigene Stellungen
+                own = (self._owned_epds() if owned is None else owned).get(only_tree.id)
+                if own is not None:
+                    index = {e: loc for e, loc in index.items() if e in own}
             for epd in pending:
                 loc = index.get(epd)
                 if loc is not None and (loc[0].id, loc[1]) not in skip_keys:

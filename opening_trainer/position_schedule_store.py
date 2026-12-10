@@ -47,21 +47,29 @@ class PositionScheduleStore:
     def set_card(self, epd: str, card: Card) -> None:
         self.cards[epd] = card
 
-    def due_positions(self, book, today: date, new_limit: int = NEW_PER_DAY) -> list[str]:
+    def introduced_on(self, book, today: date) -> int:
+        """Wie viele Stellungen aus ``book`` wurden heute neu gelernt?"""
+        stamp = today.isoformat()
+        return sum(1 for epd in book
+                   if not is_new(self.card_for(epd)) and self.card_for(epd).introduced == stamp)
+
+    def due_positions(self, book, today: date, new_limit: int = NEW_PER_DAY,
+                      introduced_today: int | None = None) -> list[str]:
         """Heute fällige Stellungen (EPDs): zuerst fällige (überfälligste zuerst),
         dann eine begrenzte Zahl neuer. ``book`` ist ein iterierbares von EPDs
         (z. B. ``position_book.build_position_book(...)``)."""
         reviews: list[tuple[str, str]] = []
         news: list[str] = []
-        introduced_today = 0
-        stamp = today.isoformat()
+        # ``introduced_today`` = None: selbst in ``book`` zählen. Wer nur einen AUSSCHNITT
+        # übergibt (eine Eröffnung), rechnet das Tageslimit vorher aus und gibt 0 mit.
+        if introduced_today is None:
+            book = list(book)
+            introduced_today = self.introduced_on(book, today)
         for epd in book:
             card = self.card_for(epd)
             if is_new(card):
                 news.append(epd)
             else:
-                if card.introduced == stamp:
-                    introduced_today += 1       # heute schon neu gelernt (zählt gegen das Tageslimit)
                 if is_due(card, today):
                     reviews.append((card.due, epd))
         reviews.sort(key=lambda item: item[0])

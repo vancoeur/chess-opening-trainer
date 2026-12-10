@@ -446,14 +446,42 @@ def due_drill_items(trees, side, schedule, today, new_limit: int = NEW_PER_DAY) 
     return [index[epd] for epd in due_epds]
 
 
-def due_items_for_tree(tree, side, schedule, today, new_limit: int = NEW_PER_DAY) -> list[tuple]:
+def owned_epds(trees, side) -> dict:
+    """Baum-ID → die Stellungen, die bei DIESEM Baum zählen. Eine Stellung, die in
+    mehreren Eröffnungen vorkommt, gehört der ersten — wie in ``due_breakdown``."""
+    seen: set = set()
+    out: dict = {}
+    for tree in trees:
+        own = _tree_user_epds(tree, side) - seen
+        seen |= own
+        out[tree.id] = own
+    return out
+
+
+def due_items_for_tree(tree, side, schedule, today, new_limit: int = NEW_PER_DAY,
+                       introduced_today: int | None = None, only: set | None = None) -> list[tuple]:
     """Wie ``due_drill_items``, aber nur für EINEN Baum (gezieltes Üben)."""
     index: dict[str, tuple] = {}
     if tree.side == _SIDE_NAME.get(side):
         for epd, nid in _user_positions(tree, side):
             index.setdefault(epd, (tree, nid))
-    due_epds = schedule.due_positions(list(index.keys()), today, new_limit=new_limit)
+    if only is not None:                        # nur die Stellungen, die hier zählen
+        index = {epd: loc for epd, loc in index.items() if epd in only}
+    due_epds = schedule.due_positions(list(index.keys()), today, new_limit=new_limit,
+                                      introduced_today=introduced_today)
     return [index[epd] for epd in due_epds]
+
+
+def count_due_new(items, schedule) -> tuple[int, int]:
+    """(fällige Wiederholungen, neue Stellungen) einer Runde aus (tree, node_id, side)."""
+    due = new = 0
+    for tree, node_id, side in items:
+        epd = next(e for e, n in _user_positions(tree, side) if n == node_id)
+        if is_new(schedule.card_for(epd)):
+            new += 1
+        else:
+            due += 1
+    return due, new
 
 
 def _tree_user_epds(tree, side) -> set:
@@ -469,7 +497,7 @@ def sort_due_rows(rows: list[dict], title_of) -> list[dict]:
     mit Fälligem, darunter der Rest; innerhalb beider Blöcke nach ECO-Code.
     ``title_of(name)`` liefert den angezeigten Titel (»B12 · …«)."""
     from opening_trainer.opening_id import eco_sort_key
-    return sorted(rows, key=lambda r: (r["due"] == 0, eco_sort_key(title_of(r["name"])), r["name"]))
+    return sorted(rows, key=lambda r: (r["due"] + r.get("recall", 0) == 0, eco_sort_key(title_of(r["name"])), r["name"]))
 
 
 def due_breakdown(trees, side, schedule, today) -> list[dict]:

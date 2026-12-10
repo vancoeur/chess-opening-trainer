@@ -47,7 +47,7 @@ def test_overview_lists_openings_and_forecast(tmp_path, monkeypatch):
     # zwei Eröffnungen als Zeilen (mit Knopf-Widgets)
     rows = [win.due_overview_list.item(i) for i in range(win.due_overview_list.count())]
     widgets = [win.due_overview_list.itemWidget(it) for it in rows]
-    assert sum(1 for w in widgets if w is not None) == 2
+    assert sum(1 for w in widgets if w is not None and w.findChild(QtWidgets.QPushButton)) == 2
     assert "Train all" in win.due_overview_all_btn.text()
 
 
@@ -82,7 +82,7 @@ def test_due_badge_only_for_due_openings(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _load_black(win, tmp_path)
     tree = win.tree_store.all()[0]
-    row = {"tree": tree, "name": tree.name, "due": 3, "new": 1}
+    row = {"tree": tree, "name": tree.name, "due": 3, "new": 1, "recall": 0}
     due_row = win._due_overview_row(row)                       # Referenz halten (Qt räumt sonst ab)
     badges = due_row.findChildren(QtWidgets.QLabel, "duebadge")
     assert [b.text() for b in badges] == ["3 due"]
@@ -107,3 +107,59 @@ def test_line_labels_make_equal_titles_distinct():
     assert labels[0].startswith("1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 … ") and "9.h3 Na5" in labels[0]
     short = [(uci("e4 d6 d4"), None, "Pirc kurz"), (uci("e4 d6 d4"), None, "Pirc kurz")]
     assert len(set(line_labels(short))) == 2
+
+
+def test_row_buttons_share_the_daily_new_limit(tmp_path, monkeypatch):
+    from datetime import date
+    import chess
+    from opening_trainer import position_schedule_store as pss
+    from opening_trainer.scheduler import new_card, review
+    monkeypatch.setattr(pss, "new_limit_for_backlog", lambda *a, **k: 2)
+    win = _win(tmp_path, monkeypatch)
+    _load_black(win, tmp_path)
+    caro = next(t for t in win.tree_store.all() if "Caro" in t.name)
+    skandi = next(t for t in win.tree_store.all() if "Skandi" in t.name)
+    items = win._due_items(only_tree=caro)
+    assert len(items) == 2
+    for tree, nid, _side in items:                               # beide heute lernen
+        board = chess.Board()
+        for uci in tree.path_to(nid):
+            board.push_uci(uci)
+        win.position_schedule.set_card(board.epd(), review(new_card(), True, date.today()))
+    assert win._new_allowance()["black"] == 0
+    assert win._due_items(only_tree=skandi) == []                # Limit schon verbraucht
+
+
+def test_row_and_big_button_numbers_match_what_is_asked(tmp_path, monkeypatch):
+    win = _win(tmp_path, monkeypatch)
+    _load_black(win, tmp_path)
+    win._open_due_overview()
+    widgets = [win.due_overview_list.itemWidget(win.due_overview_list.item(i))
+               for i in range(win.due_overview_list.count())]
+    rows = [w for w in widgets if w is not None and w.findChild(QtWidgets.QPushButton)]
+    expected = sorted(len(win._due_items(only_tree=t)) for t in win.tree_store.all())
+    shown = []
+    for row in rows:
+        texts = [lbl.text() for lbl in row.findChildren(QtWidgets.QLabel)]
+        shown += [int(x.split()[0]) for x in texts if x.endswith(" new")]
+        assert not any(x.endswith(" due") for x in texts)        # nichts fällig -> keine »0 due«
+    assert sorted(shown) == expected
+    assert f"({len(win._due_items())} new)" in win.due_overview_all_btn.text()
+    assert "at most" in win.due_overview_rules.text()
+
+
+def test_shared_position_counts_and_is_asked_in_one_row_only(tmp_path, monkeypatch):
+    from opening_trainer.scheduler import Card
+    import chess
+    win = _win(tmp_path, monkeypatch)
+    _load_black(win, tmp_path)
+    board = chess.Board()
+    board.push_uci("e2e4")                                   # in beiden Kapiteln am Anfang
+    for first in ("d7d5", "c7c6"):
+        assert any(first in [c.move_uci for c in t.children_of(t.children_of(t.root_id)[0].id)]
+                   for t in win.tree_store.all())
+    win.position_schedule.set_card(board.epd(), Card(interval_days=1, ease=2.5, due="2020-01-01",
+                                                     reps=1, last_reviewed="2020-01-01"))
+    per_tree = [win._round_counts(only_tree=t)[0] for t in win.tree_store.all()]
+    assert sorted(per_tree) == [0, 1]
+    assert win._round_counts()[0] == sum(per_tree) == 1

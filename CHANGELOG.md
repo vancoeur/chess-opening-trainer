@@ -12,6 +12,13 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Fixed: the daily limit for new positions also applies to the "train" button of a single opening.**
+Before, each row could add up to 5 more.
+
+**Changed: "Due today" numbers match the buttons.** Each row shows exactly what its button asks (not the
+opening's whole stock of untrained positions), "Train all" shows due + new, and a short note explains
+the daily limit and positions shared by several openings.
+
 **Changed: the "Due today" list.** Openings with due positions come first, ordered by ECO code, the rest below;
 the due count is shown as a blue badge. Rows with the same title now show their moves up to where the lines differ.
 The order of "Train all" is unchanged.
