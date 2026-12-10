@@ -464,6 +464,14 @@ def _tree_user_epds(tree, side) -> set:
     return {epd for epd, _nid in _user_positions(tree, side)}
 
 
+def sort_due_rows(rows: list[dict], title_of) -> list[dict]:
+    """Reihenfolge der »Heute fällig«-Liste (Achim 2026-12-10): zuerst alle Eröffnungen
+    mit Fälligem, darunter der Rest; innerhalb beider Blöcke nach ECO-Code.
+    ``title_of(name)`` liefert den angezeigten Titel (»B12 · …«)."""
+    from opening_trainer.opening_id import eco_sort_key
+    return sorted(rows, key=lambda r: (r["due"] == 0, eco_sort_key(title_of(r["name"])), r["name"]))
+
+
 def due_breakdown(trees, side, schedule, today) -> list[dict]:
     """Pro Eröffnung (Baum) der Seite: Name + Anzahl »fällig« + Anzahl »neu«.
     Sortiert: meiste fällige zuerst.

@@ -74,6 +74,40 @@ def mainline_text(moves_uci, max_plies: int = 16, start_fen: str | None = None) 
     return text + " …" if len(moves) > max_plies else text
 
 
+def line_labels(entries, base: int = 12, longest: int = 16) -> list:
+    """Zugfolge-Unterzeilen für Zeilen mit DEMSELBEN Titel, sodass keine zwei gleich
+    aussehen (Achim 2026-12-10). ``entries`` = [(Züge UCI, Start-FEN, Kapitelname), …].
+    Bis zur ersten Abweichung zeigen; liegt sie spät, Anfang + »…« + die Stelle selbst.
+    Geht das mit der Hauptlinie nicht, kommt der Kapitelname bzw. eine Nummer dazu."""
+    import chess
+    labels = []
+    for i, (moves, fen, _name) in enumerate(entries):
+        others = [e[0] for j, e in enumerate(entries) if j != i]
+        need = distinguishing_plies(moves, others, minimum=base)
+        if need is None or need <= longest:
+            labels.append(mainline_text(moves, max_plies=need or base, start_fen=fen))
+            continue
+        board = chess.Board(fen) if fen else chess.Board()
+        for u in moves[:need - 4]:
+            board.push_uci(u)
+        tail = mainline_text(moves[need - 4:need], max_plies=4, start_fen=board.fen())
+        more = " …" if len(moves) > need else ""
+        labels.append(f"{mainline_text(moves, max_plies=6, start_fen=fen)} {tail}{more}")
+    same = [lbl for lbl in labels if labels.count(lbl) > 1]
+    for i, lbl in enumerate(labels):
+        if lbl in same:
+            own = entries[i][2].strip()
+            own = own if len(own) <= 30 else own[:29] + "…"
+            if own.strip("? "):
+                labels[i] = f"{lbl} · {own}"
+    seen: dict = {}
+    for i, lbl in enumerate(labels):
+        seen[lbl] = seen.get(lbl, 0) + 1
+        if seen[lbl] > 1:
+            labels[i] = f"{lbl} ({seen[lbl]})"
+    return labels
+
+
 def picker_entries(items) -> list:
     """Einträge für eine Auswahlliste: ``items`` = [(Anzeigetext, Wert), …].
 

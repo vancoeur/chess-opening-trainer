@@ -12,6 +12,10 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: the "Due today" list.** Openings with due positions come first, ordered by ECO code, the rest below;
+the due count is shown as a blue badge. Rows with the same title now show their moves up to where the lines differ.
+The order of "Train all" is unchanged.
+
 **Fixed: London chapters without an ECO code.** London set-ups against the King's Indian showed only
 »London-System«: the ECO entry »A48 London System« has no colon and lost to »A46 Indian Defense:
 Knights Variation«, which was then rejected as not London. For London/Torre set-ups the deepest ECO

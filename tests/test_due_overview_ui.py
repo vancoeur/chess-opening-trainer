@@ -69,3 +69,41 @@ def test_overview_empty_state(tmp_path, monkeypatch):
     win._open_due_overview()
     assert win.stack.currentIndex() == 11
     assert not win.due_overview_all_btn.isEnabled()   # nichts zu üben
+
+
+def test_due_rows_due_block_first_then_eco():
+    from opening_trainer.tree_session import sort_due_rows
+    rows = [{"name": "B90 · Najdorf", "due": 0}, {"name": "C42 · Petrov", "due": 4},
+            {"name": "A34 · English", "due": 0}, {"name": "B01 · Scandi", "due": 1}]
+    assert [r["name"][:3] for r in sort_due_rows(rows, lambda n: n)] == ["B01", "C42", "A34", "B90"]
+
+
+def test_due_badge_only_for_due_openings(tmp_path, monkeypatch):
+    win = _win(tmp_path, monkeypatch)
+    _load_black(win, tmp_path)
+    tree = win.tree_store.all()[0]
+    row = {"tree": tree, "name": tree.name, "due": 3, "new": 1}
+    due_row = win._due_overview_row(row)                       # Referenz halten (Qt räumt sonst ab)
+    badges = due_row.findChildren(QtWidgets.QLabel, "duebadge")
+    assert [b.text() for b in badges] == ["3 due"]
+    idle_row = win._due_overview_row({**row, "due": 0})
+    assert not idle_row.findChildren(QtWidgets.QLabel, "duebadge")
+
+
+def test_line_labels_make_equal_titles_distinct():
+    import chess
+    from opening_trainer.catalog import line_labels
+
+    def uci(sans):
+        board, out = chess.Board(), []
+        for san in sans.split():
+            out.append(board.push_san(san).uci())
+        return out
+
+    stem = "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3"
+    late = [(uci(stem + " Na5 Bc2"), None, "A"), (uci(stem + " Nb8 d4"), None, "B")]
+    labels = line_labels(late)
+    assert labels[0] != labels[1]
+    assert labels[0].startswith("1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 … ") and "9.h3 Na5" in labels[0]
+    short = [(uci("e4 d6 d4"), None, "Pirc kurz"), (uci("e4 d6 d4"), None, "Pirc kurz")]
+    assert len(set(line_labels(short))) == 2

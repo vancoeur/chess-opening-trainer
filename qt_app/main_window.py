@@ -104,6 +104,7 @@ QLabel#due     {{ color: {t['muted']}; font-size: 13px; }}
 QLabel#empty   {{ color: {t['muted']}; font-size: 16px; }}
 QLabel#rowname {{ font-size: 15px; font-weight: 600; color: {t['text']}; }}
 QLabel#rowsub  {{ font-size: 12px; color: {t['muted']}; }}
+QLabel#duebadge {{ font-size: 12px; font-weight: 700; background: {t['accent']}; color: {t['on_accent']}; border-radius: 9px; padding: 2px 9px; }}
 QLabel#duename {{ font-size: 13px; font-weight: 600; color: {t['text']}; }}
 QLabel#cathead {{ color: {t['text']}; font-size: 18px; font-weight: 800; padding: 14px 4px 6px 4px; }}
 QLabel#subhead {{ color: {t['accent']}; font-size: 14px; font-weight: 700; padding: 8px 4px 3px 22px; }}
@@ -1949,28 +1950,56 @@ class MainWindow(QtWidgets.QMainWindow):
         outer.addWidget(self.due_overview_list, 1)
         return page
 
-    def _due_overview_row(self, r: dict) -> QtWidgets.QWidget:
+    def _due_line_texts(self, rows: list) -> dict:
+        """Baum-ID → Zugfolge-Zeile für Zeilen, deren Titel mehrfach vorkommt."""
+        from opening_trainer.catalog import line_labels
+        from opening_trainer.comments import clean_chapter_name
+        from opening_trainer.tree_session import tree_mainline_uci
+        groups: dict = {}
+        for r in rows:
+            groups.setdefault(self._tname(r["name"]), []).append(r["tree"])
+        texts: dict = {}
+        for trees in groups.values():
+            if len(trees) > 1:
+                labels = line_labels([(tree_mainline_uci(tr), tr.start_fen,
+                                       clean_chapter_name(tr.name) or tr.name) for tr in trees])
+                texts.update({tr.id: lbl for tr, lbl in zip(trees, labels)})
+        return texts
+
+    def _due_overview_row(self, r: dict, line: str | None = None) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
-        lay.setContentsMargins(10, 5, 10, 5)
+        lay.setContentsMargins(8, 5, 8, 5)
+        lay.setSpacing(4)
         name = self._plain_label(self._tname(r["name"]) or t("(ohne Namen)", "(unnamed)"))
         name.setObjectName("duename")
         title_box = QtWidgets.QVBoxLayout()
         title_box.setSpacing(0)
         title_box.addWidget(name)
-        moves = self._chapter_moves_text(r["name"], max_plies=12)
+        moves = line or self._chapter_moves_text(r["name"], max_plies=12)
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
             title_box.addWidget(mv)
-        counts = QtWidgets.QLabel(t(f"{r['due']} fällig · {r['new']} neu",
-                                    f"{r['due']} due · {r['new']} new"))
+        due = QtWidgets.QLabel(t(f"{r['due']} fällig", f"{r['due']} due"))
+        due.setObjectName("duebadge" if r["due"] else "rowsub")    # blaues Schildchen nur bei Fälligem
+        counts = QtWidgets.QLabel(t(f"{r['new']} neu", f"{r['new']} new"))
         counts.setObjectName("rowsub")
+        # Gleiche Spaltenbreiten (Schrift wie im Stylesheet: 12 px), damit die Zahlen
+        # aller Zeilen untereinander stehen, ohne dem Namen Platz zu nehmen.
+        due.setAlignment(QtCore.Qt.AlignCenter)
+        for label, widest, bold, pad in ((due, t("99 fällig", "99 due"), True, 10),
+                                         (counts, t("99 neu", "99 new"), False, 4)):
+            font = QtGui.QFont(label.font())
+            font.setPixelSize(12)
+            font.setBold(bold)
+            label.setMinimumWidth(QtGui.QFontMetrics(font).horizontalAdvance(widest) + pad)
         btn = QtWidgets.QPushButton(t("▶ üben", "▶ train"))
         btn.setEnabled((r["due"] + r["new"]) > 0)
         btn.clicked.connect(lambda _=False, tr=r["tree"]: self._start_due_session(only_tree=tr))
         lay.addLayout(title_box, 0)
         lay.addStretch(1)
+        lay.addWidget(due, 0, QtCore.Qt.AlignVCenter)
         lay.addWidget(counts, 0)
         lay.addWidget(btn, 0)
         return w
@@ -1981,7 +2010,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _refresh_due_overview(self) -> None:
         """Übersicht vor dem Üben: Vorschau + Aufschlüsselung pro Eröffnung."""
-        from opening_trainer.tree_session import due_breakdown, due_forecast
+        from opening_trainer.tree_session import due_breakdown, due_forecast, sort_due_rows
         today = date.today()
         rows: list = []
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
@@ -1991,7 +2020,7 @@ class MainWindow(QtWidgets.QMainWindow):
             f = due_forecast(trees, color, self.position_schedule, today)
             for k in fc:
                 fc[k] += f[k]
-        rows.sort(key=lambda r: (-r["due"], -r["new"], r["name"]))
+        rows = sort_due_rows(rows, self._tname)
 
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 7 Tagen
         self.due_overview_forecast.setText(t(
@@ -2011,8 +2040,9 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             # Platz für den vertikalen Scrollbalken lassen -> kein horizontaler Überlauf.
             width = max(self.due_overview_list.viewport().width() - 18, 600)
+            lines = self._due_line_texts(rows)
             for r in rows:
-                row = self._due_overview_row(r)
+                row = self._due_overview_row(r, lines.get(r["tree"].id))
                 item = QtWidgets.QListWidgetItem()
                 # Mindesthöhe, damit der „üben"-Knopf nicht gestaucht wird und sein
                 # Text verschwindet (row.sizeHint() ist beim Befüllen noch zu klein).
