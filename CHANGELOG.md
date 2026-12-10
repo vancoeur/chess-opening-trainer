@@ -12,8 +12,9 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
-**Fixed: the daily limit for new positions also applies to the "train" button of a single opening.**
-Before, each row could add up to 5 more.
+**Fixed: the daily limit for new positions also applies to the "train" button of a single opening,
+to "Train whole repertoire" and to training a file.** Before, each of these could add more. When
+nothing is due and no new position is left for today, the already learned positions are practised.
 
 **Changed: "Due today" numbers match the buttons.** Each row shows exactly what its button asks (not the
 opening's whole stock of untrained positions), "Train all" shows due + new, and a short note explains

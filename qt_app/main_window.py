@@ -2651,20 +2651,50 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_refresh_combo()
         self._editor_goto_node(node_id if node_id in tree.nodes else tree.root_id)
 
-    def _reptree_train(self) -> None:
-        """Übt genau das oben gewählte Repertoire: heute fällige/neue Stellungen
-        zuerst; ist nichts fällig, alle Stellungen dieses Repertoires."""
+    def _limited_items(self, trees) -> tuple[list, bool]:
+        """Runde für »Ganzes Repertoire üben« / »Datei üben«: Fälliges plus Neues
+        innerhalb des Tageslimits (Achim 2026-12-10); ist nichts davon da, die schon
+        gelernten Stellungen. Zweiter Wert: gibt es überhaupt Trainierbares?"""
+        from opening_trainer.scheduler import is_new
         from opening_trainer.tree_session import due_drill_items, build_user_position_index
-        trees, color = self._reptree_selected_trees()
+        today = date.today()
+        allowance = self._new_allowance()
+        due: list = []
+        learned: list = []
+        trainable = False
+        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+            side_trees = [tr for tr in trees if tr.side == side_name]
+            if not side_trees:
+                continue
+            due += [(tr, nid, color) for tr, nid in due_drill_items(
+                side_trees, color, self.position_schedule, today,
+                new_limit=allowance[side_name], introduced_today=0)]
+            index = build_user_position_index(side_trees, color)
+            trainable = trainable or bool(index)
+            learned += [(tr, nid, color) for epd, (tr, nid) in index.items()
+                        if not is_new(self.position_schedule.card_for(epd))]
+        return due or learned, trainable
+
+    def _show_no_new_left(self) -> None:
+        QtWidgets.QMessageBox.information(
+            self, t("Heute nichts Neues mehr", "No new positions today"),
+            self._new_pause_hint() if self._new_paused() else
+            t("Hier ist noch nichts gelernt, und das Tageslimit für neue Stellungen ist für heute "
+              "erreicht. Morgen geht es weiter.",
+              "Nothing here is learned yet, and today's limit for new positions is used up. "
+              "Continue tomorrow."))
+
+    def _reptree_train(self) -> None:
+        """Übt das oben gewählte Repertoire: fällige/neue Stellungen (Tageslimit);
+        ist nichts davon da, alles schon Gelernte."""
+        trees, _color = self._reptree_selected_trees()
         if not trees:
             return
-        items = [(tr, nid, color) for tr, nid in
-                 due_drill_items(trees, color, self.position_schedule, date.today())]
-        if not items:                                   # nichts fällig -> ganzes Repertoire
-            items = [(tr, nid, color) for (tr, nid) in
-                     build_user_position_index(trees, color).values()]
+        items, trainable = self._limited_items(trees)
         if items:
             self._run_position_session(items, t("REPERTOIRE ÜBEN", "TRAIN REPERTOIRE"))
+        elif trainable:
+            self._show_no_new_left()
 
     # ---- Start-Hub: Dashboard (Navigation macht die Seitenleiste) ----
     def _build_home_page(self) -> QtWidgets.QWidget:
@@ -2999,23 +3029,15 @@ class MainWindow(QtWidgets.QMainWindow):
         return [t for t in self.tree_store.all() if t.headers.get("_source") in names]
 
     def _train_trees(self, trees, eyebrow: str) -> bool:
-        """Übt genau diese Bäume: fällige/neue Stellungen zuerst, sonst alle.
-        Gibt zurück, ob etwas zu üben war."""
+        """Übt genau diese Bäume: fällige/neue Stellungen zuerst (Tageslimit), sonst
+        alles schon Gelernte. Gibt zurück, ob es hier Trainierbares gibt."""
         self._drill_idea = ""                     # Idee einer früheren Übung nicht mitnehmen
-        from opening_trainer.tree_session import due_drill_items, build_user_position_index
-        today = date.today()
-        items = []
-        for sn, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-            st = [t for t in trees if t.side == sn]
-            if st:
-                items += [(t, n, color) for t, n in due_drill_items(st, color, self.position_schedule, today)]
-        if not items:
-            for sn, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-                st = [t for t in trees if t.side == sn]
-                items += [(t, n, color) for (t, n) in build_user_position_index(st, color).values()]
+        items, trainable = self._limited_items(trees)
         if items:
             self._run_position_session(items, eyebrow)
-        return bool(items)
+        elif trainable:
+            self._show_no_new_left()
+        return trainable
 
     def _train_source(self, src: str) -> None:
         trees = self._trees_for_source(src)

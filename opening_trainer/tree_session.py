@@ -438,11 +438,13 @@ def interleave(first: list, second: list) -> list:
     return out
 
 
-def due_drill_items(trees, side, schedule, today, new_limit: int = NEW_PER_DAY) -> list[tuple]:
+def due_drill_items(trees, side, schedule, today, new_limit: int = NEW_PER_DAY,
+                    introduced_today: int | None = None) -> list[tuple]:
     """Heute fällige eigene Stellungen als (tree, node_id), in Lernplan-Reihenfolge
     (überfälligste zuerst, dann begrenzt neue)."""
     index = build_user_position_index(trees, side)
-    due_epds = schedule.due_positions(list(index.keys()), today, new_limit=new_limit)
+    due_epds = schedule.due_positions(list(index.keys()), today, new_limit=new_limit,
+                                      introduced_today=introduced_today)
     return [index[epd] for epd in due_epds]
 
 

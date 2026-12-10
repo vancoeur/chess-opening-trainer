@@ -67,3 +67,39 @@ def test_app_default_is_five_new_per_side_per_day():
             if item in first:
                 st.set_card(epd, review(st.card_for(epd), True, today))
         assert due_drill_items([t], side, st, today) == []      # Runde 2: keine weiteren neuen
+
+
+def test_repertoire_and_file_training_respect_the_daily_limit(tmp_path, monkeypatch):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import chess
+    from PySide6 import QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])  # noqa: F841
+    import qt_app.main_window as mw
+    from opening_trainer import position_schedule_store as pss
+    from opening_trainer.repertoire_tree import RepertoireTree
+    from opening_trainer.scheduler import new_card, review
+    monkeypatch.setattr(pss, "new_limit_for_backlog", lambda *a, **k: 1)
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    shown = []
+    monkeypatch.setattr(mw.QtWidgets.QMessageBox, "information", lambda *a: shown.append(a[1]))
+    win = mw.MainWindow()
+    trees = []
+    for name, ucis in (("A", ["e2e4", "c7c5", "g1f3", "d7d6"]), ("B", ["d2d4", "g8f6"])):
+        t = RepertoireTree.new(name, "black")
+        parent = t.root_id
+        for u in ucis:
+            parent = t.add_child(parent, u).id
+        win.tree_store.add(t)
+        trees.append(t)
+    items, trainable = win._limited_items([trees[0]])
+    assert trainable and len(items) == 1                        # nur 1 neue statt 2
+    board = chess.Board()
+    board.push_uci("e2e4")
+    win.position_schedule.set_card(board.epd(), review(new_card(), True, date.today()))
+    items, _ = win._limited_items([trees[0]])                   # Limit verbraucht, nichts fällig
+    assert len(items) == 1                                      # die schon gelernte
+    assert win._train_trees([trees[1]], "X") is True            # nichts Gelerntes: Hinweis, keine Übung
+    assert len(shown) == 1
