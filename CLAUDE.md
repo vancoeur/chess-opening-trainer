@@ -105,7 +105,9 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 Einstellungen-md5 unverändert; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_4e47416/`).
 »Heute fällig«: Zeilenzahlen = genau die Runde des Zeilenknopfs; jede Stellung zählt/wird abgefragt in genau EINER Zeile
 (`tree_session.owned_epds`); Tageslimit Neue (5 je Farbe) gilt auch für Zeilenknöpfe (`_new_allowance`); Erklärtext oben.
-**Offen:** »Repertoire üben« (Baum) und »Datei üben« halten sich noch nicht ans Tageslimit.
+Danach `60a36f3` installiert (Sicherung `…_2026-12-10_vor_60a36f3`): »Ganzes Repertoire üben« und »Datei üben« halten sich
+auch ans Tageslimit (`_limited_items`; sonst nur Gelerntes). Bewusst ohne Limit: »Variante/Stellung üben« (gezielte Wahl).
+**Sitzungsende. Morgen:** Achims Eindruck von »Due today« → Name für 1.7 → 👤-Sätze → Release 1.7.
 
 **Stand 2026-12-10:** main = GitHub = `e193fb2` + diese Notiz. `/Applications` = Bundle aus `e193fb2` (Selbsttest ok, Signatur ok,
 Einstellungen-md5 `c609d3bf…` vor und nach der Installation gleich; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_e193fb2/`).
