@@ -1176,7 +1176,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         row = QtWidgets.QHBoxLayout()
         self.editor_tree_combo = ui_style.Combo()
-        self.editor_tree_combo.setMinimumWidth(470)   # lange ECO-Namen lesbar; das Brett gibt Platz ab
+        self.editor_tree_combo.setMinimumWidth(490)   # lange ECO-Namen lesbar; das Brett gibt Platz ab
         self.editor_tree_combo.currentIndexChanged.connect(self._editor_combo_changed)
         new_btn = QtWidgets.QPushButton(t("＋ Neuer Baum", "＋ New tree"))
         new_btn.setObjectName("more")

@@ -128,6 +128,22 @@ def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
     assert found == []
 
 
+def test_editor_picker_keeps_room_for_long_names(tmp_path, monkeypatch):
+    """Auch auf Mindestbreite bleibt Platz für lange ECO-Namen mit breiteren Schriften (Linux:
+    397 px für »B22 · Sicilian Defense: Alapin Variation, Barmen Defense«)."""
+    import qt_app.main_window as mw
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    win = mw.MainWindow()
+    win.show()
+    win.stack.setCurrentIndex(9)
+    _app.processEvents()
+    combo = win.editor_tree_combo
+    combo.resize(combo.minimumWidth(), combo.height())
+    assert combo._text_rect().width() >= 405
+
+
 @pytest.mark.parametrize("size", [(1440, 900), (1280, 800)])
 def test_explorer_rows_are_not_clipped_and_never_scroll_sideways(tmp_path, monkeypatch, size):
     """Achims Fund 2026-12-01: Explorer-Zeilen unten abgeschnitten (»Nf₃«, »aames«), seitlicher
