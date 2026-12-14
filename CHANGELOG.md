@@ -12,6 +12,28 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Changed: unnamed chapters are named from the data in the file.** A chapter called »?« (typical for ChessBase
+exports) is now named after its player field or file name preceded by the ECO code (»E05/01 · Katalanisch«), and for
+these chapters the ECO code in the file wins over guessing from the moves. Named chapters keep their titles.
+Colour assignments stored under the old name still apply; PGN files are not renamed.
+
+**Fixed: very large chapters could silently lose moves.** Internal move IDs were random and never checked for
+repeats; a repeat overwrote an earlier move.
+
+**Fixed: chapters with the same name in different files no longer borrow each other's opening title.**
+Unnamed chapters (»?«, common in ChessBase exports) are unique only within one file; a Catalan file could
+appear under "Nimzo-Indian". Titles are now resolved per chapter tree (and, in the theory analysis, per
+analysed file and move sequence); an ambiguous name is shown as it is, never guessed. Learning data and
+PGN files are unchanged.
+
+**Added: ply limit for the theory analysis ("Check up to: N plies", or "unlimited").** Only positions with
+fewer than N plies before them are planned, analysed, queried at the masters and reported, so a run over
+the opening phase takes a fraction of the time. Free number (default 20), stored in `theory_settings.json`.
+A line cut off only by the limit is never reported as "line ends"; reports and exports carry `max_plies`
+(`null` = whole lines; older reports count as unlimited). Already analysed positions stay valid in the cache
+(the limit is not part of the cache key). A preview line shows the number of positions with and without the
+limit, how many are already cached and, after an earlier run, an estimated duration.
+
 **Fixed: the daily limit for new positions also applies to the "train" button of a single opening,
 to "Train whole repertoire" and to training a file.** Before, each of these could add more. When
 nothing is due and no new position is left for today, the already learned positions are practised.

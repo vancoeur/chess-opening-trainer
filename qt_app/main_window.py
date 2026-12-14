@@ -1016,92 +1016,113 @@ class MainWindow(QtWidgets.QMainWindow):
         return t("Weiß", "White") if color == chess.WHITE else t("Schwarz", "Black")
 
     def _chapter_info(self) -> dict:
-        """Kapitelname → (ECO-Titel oder None, Hauptlinie UCI, Start-FEN) für alle Bäume.
-        Zwischengespeichert; neu berechnet, sobald sich Bäume (Name/Größe) ändern."""
+        """Baum-ID → (ECO-Titel oder None, Hauptlinie UCI, Start-FEN, Kapitelname).
+
+        Schlüssel ist die BAUM-ID, nie der Kapitelname: Namen sind nur innerhalb einer Datei
+        eindeutig (»?« steht in vielen ChessBase-Dateien). Zwischengespeichert; neu berechnet,
+        sobald sich Bäume (Name/Größe) ändern."""
         trees = self.tree_store.all() if hasattr(self, "tree_store") else []
         sig = tuple((tr.id, tr.name, len(tr.nodes)) for tr in trees)
         if getattr(self, "_chapter_info_sig", None) != sig:
-            from opening_trainer.opening_id import eco_title
+            from opening_trainer.opening_id import title_for
             from opening_trainer.tree_session import tree_mainline_uci
-            info = {}
+            info, by_name, by_title = {}, {}, {}
             for tr in trees:
                 moves = tree_mainline_uci(tr)
-                title = None if tr.start_fen else eco_title(moves)
-                info.setdefault(tr.name, (title, moves, tr.start_fen))
-            from collections import Counter
-            self._chapter_title_counts = Counter(v[0] for v in info.values() if v[0])
-            names_by_title: dict = {}
-            for nm, v in info.items():
-                if v[0]:
-                    names_by_title.setdefault(v[0], []).append(nm)
-            self._chapter_title_names = names_by_title
+                title = None if tr.start_fen else title_for(tr.headers, moves)
+                info[tr.id] = (title, moves, tr.start_fen, tr.name)
+                by_name.setdefault(tr.name, []).append(tr.id)
+                if title:
+                    by_title.setdefault(title, []).append(tr.id)
+            self._chapter_ids_by_name, self._chapter_ids_by_title = by_name, by_title
             self._chapter_info_cache, self._chapter_info_sig = info, sig
         return self._chapter_info_cache
 
-    def _tname(self, name: str) -> str:
+    def _chapter_entry(self, ref):
+        """``ref`` = Baum, Baum-ID oder (nur als Notbehelf) Kapitelname → (ID oder None,
+        Titel, Züge, Start-FEN, Name). Ein Name, den mehrere Dateien mit VERSCHIEDENEM
+        Inhalt tragen, liefert bewusst keinen Titel — nie »den ersten Treffer«."""
+        info = self._chapter_info()
+        tid = getattr(ref, "id", None)
+        if tid is None and ref in info:
+            tid = ref
+        if tid in info:
+            return (tid, *info[tid])
+        name = getattr(ref, "name", ref) or ""
+        ids = self._chapter_ids_by_name.get(name, []) if name else []
+        if ids and len({info[i][0] for i in ids}) == 1 and len({tuple(info[i][1]) for i in ids}) == 1:
+            return (ids[0], *info[ids[0]])
+        return (None, None, [], None, name)
+
+    def _tname(self, ref) -> str:
         """Eröffnungsname für die Anzeige: ECO-Code + Eröffnungsname aus den Zügen des
         Kapitels (»B12 · Caro-Kann Defense: Advance Variation«), überall gleich wie in
-        »Alle Eröffnungen«. Unbekannte Namen/ohne Treffer: der Kapitelname (im
-        Englisch-Modus übersetzt). Lernstand/Notizen hängen weiter am Kapitelnamen."""
-        title = self._chapter_info().get(name, (None,))[0] if name else None
+        »Alle Eröffnungen«. Ohne Treffer: der Kapitelname (im Englisch-Modus übersetzt).
+        ``ref`` = möglichst der Baum selbst (siehe ``_chapter_entry``)."""
+        _tid, title, _m, _f, name = self._chapter_entry(ref)
         if title:
             return title
         return to_english(name) if i18n.language() == "en" else name
 
-    def _chapter_moves_text(self, name: str, max_plies: int = 16) -> str:
+    def _chapter_moves_text(self, ref, max_plies: int = 16) -> str:
         """Hauptlinie eines Kapitels als Buch-Zugfolge (»1.e4 c6 2.d4 d5 …«) — unterscheidet
         Kapitel mit gleichem ECO-Titel. Leer, wenn unbekannt."""
         from opening_trainer.catalog import mainline_text
-        _title, moves, fen = self._chapter_info().get(name, (None, [], None))
+        _tid, _title, moves, fen, _name = self._chapter_entry(ref)
         return mainline_text(moves, max_plies=max_plies, start_fen=fen) if moves else ""
 
-    def _tname_unique(self, name: str) -> str:
+    def _tname_unique(self, ref) -> str:
         """Wie ``_tname``; tragen mehrere Kapitel denselben ECO-Titel (Auswahllisten,
         Zeilen ohne Unterzeile), wird die Zugfolge angehängt, damit man sie unterscheiden kann."""
-        title = self._tname(name)
+        tid, _t, mine, _f, name = self._chapter_entry(ref)
+        title = self._tname(ref)
         info = self._chapter_info()
-        if self._chapter_title_counts.get(title, 0) > 1:
+        same = self._chapter_ids_by_title.get(title, [])
+        if tid is not None and len(same) > 1:
             # Zugfolge so weit zeigen, bis sie sich von jedem gleichnamigen Kapitel
             # unterscheidet (mindestens 10 Halbzüge) — Achim 2026-12-09: zwei Einträge
             # »A19 · … 5.Nf3 Nc6 …« sahen sonst völlig gleich aus.
             from opening_trainer.catalog import distinguishing_plies
-            mine = info.get(name, (None, [], None))[1]
-            others = [info[o][1] for o in self._chapter_title_names.get(title, []) if o != name]
-            plies = distinguishing_plies(mine, others)
+            plies = distinguishing_plies(mine, [info[o][1] for o in same if o != tid])
             if plies is not None and plies > 16:
                 plies = None                   # zu lang zum Lesen -> Kapitelname statt 26 Halbzügen
-            moves = self._chapter_moves_text(name, max_plies=plies or 10)
+            moves = self._chapter_moves_text(ref, max_plies=plies or 10)
             if plies is None:
-                # gleiche Hauptlinie: den eigenen (gesäuberten) Kapitelnamen dazunehmen
+                # gleiche Hauptlinie: den eigenen (gesäuberten) Kapitelnamen dazunehmen,
+                # bei namenlosen/mehrfach vergebenen Namen zusätzlich die Datei
                 from opening_trainer.comments import clean_chapter_name
                 own = clean_chapter_name(name) or name
+                tree = self.tree_store.get(tid)
+                src = (tree.headers.get("_source") or "") if tree else ""
+                if src and len(self._chapter_ids_by_name.get(name, [])) > 1:
+                    own = f"{Path(src).stem}: {own}"
                 return f"{title} — {moves} ({own})" if moves else f"{title} ({own})"
             if moves:
                 return f"{title} — {moves}"
         return title
 
-    def _tname_drill(self, name: str, plies_played: int) -> str:
+    def _tname_drill(self, ref, plies_played: int) -> str:
         """Kapitelname für die Übe-Kopfzeile. Wie ``_tname_unique``, aber die angehängte
         Zugfolge reicht höchstens bis zur aktuellen Stellung — sonst stand die gesuchte
         Antwort oft schon im Namen (»… — 1.e4 e5 2.Nf3 …« bei der Frage nach 2.Nf3;
         Red-Team 2026-12-05: 58 von 256 Blitz-Stellungen)."""
-        title = self._tname(name)
-        self._chapter_info()
-        if self._chapter_title_counts.get(title, 0) > 1 and plies_played > 0:
-            moves = self._chapter_moves_text(name, max_plies=min(10, plies_played))
+        title = self._tname(ref)
+        if len(self._chapter_ids_by_title.get(title, [])) > 1 and plies_played > 0:
+            moves = self._chapter_moves_text(ref, max_plies=min(10, plies_played))
             if moves:
                 return f"{title} — {moves}"
         return title
 
     def _display_name(self, line) -> str:
-        return self._tname(line.name)
+        return self._tname(line.tree or line.name)
 
     def _library_title(self, line) -> str:
         """Titel in »Alle Eröffnungen«: ECO-Code + Eröffnungsname aus den Zügen
         (»B13 · Caro-Kann Defense: Exchange Variation«) statt des rohen Kapitelnamens.
         Nur wenn die Züge nichts hergeben, bleibt der Kapitelname."""
-        from opening_trainer.opening_id import eco_title
-        return eco_title(getattr(line, "moves_uci", None) or []) or self._display_name(line)
+        from opening_trainer.opening_id import title_for
+        headers = getattr(getattr(line, "tree", None), "headers", None)
+        return title_for(headers, getattr(line, "moves_uci", None) or []) or self._display_name(line)
 
     @staticmethod
     def _plain_label(text: str = "") -> QtWidgets.QLabel:
@@ -1261,7 +1282,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_tree_combo.blockSignals(True)
         self.editor_tree_combo.clear()
         from opening_trainer.catalog import picker_entries
-        items = [(self._tname_unique(tree.name) or t("(ohne Namen)", "(unnamed)"), tree.id)
+        items = [(self._tname_unique(tree) or t("(ohne Namen)", "(unnamed)"), tree.id)
                  for tree in self.tree_store.all()]
         for text, tid in picker_entries(items):     # nach ECO sortiert, keine zwei gleichen Zeilen
             self.editor_tree_combo.addItem(text, tid)
@@ -1306,7 +1327,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from opening_trainer.repertoire_tree import RepertoireTree
         if self.editor_tree is None:
             return
-        name = self._tname(self.editor_tree.name) or t("(ohne Namen)", "(unnamed)")
+        name = self._tname(self.editor_tree) or t("(ohne Namen)", "(unnamed)")
         if self.editor_tree.headers.get("_auto") == "1":
             # Kapitel aus einer PGN-Datei: Löschen in der App wäre nur scheinbar — beim
             # nächsten Start liest die Datei es wieder ein (Entscheidung 2026-12-06: klar sagen).
@@ -1863,7 +1884,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_learn_check.setVisible(False)   # Learn-Modus nur in der Tagessitzung
         self._drill_tree = tree
         self._drill_refresh_combo()
-        self.tree_drill_name.setText(self._tname_unique(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree))
         self.stack.setCurrentIndex(10)
         if tree.side not in ("white", "black"):
             self._tree_trainer = None
@@ -1896,7 +1917,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_combo.blockSignals(True)
         self.tree_drill_combo.clear()
         from opening_trainer.opening_id import eco_sort_key
-        entries = [(self._tname_unique(tr.name) or t("(ohne Namen)", "(unnamed)"), tr.id)
+        entries = [(self._tname_unique(tr) or t("(ohne Namen)", "(unnamed)"), tr.id)
                    for tr in self.tree_store.all()]
         entries.sort(key=lambda e: eco_sort_key(e[0]))      # aufsteigend nach ECO-Code
         for label, tid in entries:
@@ -1962,7 +1983,7 @@ class MainWindow(QtWidgets.QMainWindow):
         from opening_trainer.tree_session import tree_mainline_uci
         groups: dict = {}
         for r in rows:
-            groups.setdefault(self._tname(r["name"]), []).append(r["tree"])
+            groups.setdefault(self._tname(r["tree"]), []).append(r["tree"])
         texts: dict = {}
         for trees in groups.values():
             if len(trees) > 1:
@@ -2006,12 +2027,12 @@ class MainWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QHBoxLayout(w)
         lay.setContentsMargins(8, 5, 8, 5)
         lay.setSpacing(4)
-        name = self._plain_label(self._tname(r["name"]) or t("(ohne Namen)", "(unnamed)"))
+        name = self._plain_label(self._tname(r["tree"]) or t("(ohne Namen)", "(unnamed)"))
         name.setObjectName("duename")
         title_box = QtWidgets.QVBoxLayout()
         title_box.setSpacing(0)
         title_box.addWidget(name)
-        moves = line or self._chapter_moves_text(r["name"], max_plies=12)
+        moves = line or self._chapter_moves_text(r["tree"], max_plies=12)
         colour = t("Weiß", "White") if r["tree"].side == "white" else t("Schwarz", "Black")
         moves = f"{colour}  ·  {moves}" if moves else colour     # das Neu-Limit gilt je Farbe
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
@@ -3527,7 +3548,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_board.edit_mode = False
         self.tree_drill_board.train_color = color
         done = self._due_total - len(self._due_queue)
-        self.tree_drill_name.setText(self._tname_unique(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree))
         last = None
         if self._tree_trainer.last_move_uci:
             m = chess.Move.from_uci(self._tree_trainer.last_move_uci)
@@ -3592,7 +3613,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # Zugfolge »wie im Buch«: 1.e4 c6 2.d4 d5 (englische Notation, Entscheidung 2026-12-01)
         from opening_trainer.catalog import mainline_text
         moves = [mv.uci() for mv in tr.board.move_stack]
-        name = self._tname_drill(tr.tree.name, len(moves))
+        name = self._tname_drill(tr.tree, len(moves))
         if self._blitz:                          # Weiß/Schwarz wechseln zufällig
             name = (t("Du spielst Weiß", "You play White") if tr.side == chess.WHITE
                     else t("Du spielst Schwarz", "You play Black")) + " · " + name
@@ -3828,7 +3849,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.position_schedule.save(self.position_schedule_path)
             self._show_next_review(new_card, passed)
             if tr.switched_chapter:                 # Zugumstellung: richtig, anderes Kapitel
-                chap = self._tname(tr.switched_chapter)
+                chap = self._tname(tr.switched_tree or tr.switched_chapter)
                 note = (t(f"Dein Zug steht im Kapitel »{chap}«.", f"Your move is in the chapter »{chap}«.")
                         if self._due_session else
                         t(f"Dein Zug steht im Kapitel »{chap}« — dort geht es weiter.",
@@ -3968,7 +3989,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_board.train_color = color
         self.tree_drill_board.set_flipped(color == chess.BLACK)
         self.tree_drill_board.reset_user_flip()   # neue Linie: eigene Seite unten
-        self.tree_drill_name.setText(self._tname_unique(tree.name))
+        self.tree_drill_name.setText(self._tname_unique(tree))
         self._line_present_turn()
 
     def _line_present_turn(self) -> None:
@@ -5744,10 +5765,10 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QVBoxLayout(widget)
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
-        name = self._plain_label(self._tname(line.name))
+        name = self._plain_label(self._tname(line.tree or line.name))
         name.setObjectName("rowname")
         box.addWidget(name)
-        moves = self._chapter_moves_text(line.name)
+        moves = self._chapter_moves_text(line.tree or line.name)
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
@@ -6309,12 +6330,12 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QVBoxLayout(widget)
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
-        name = self._plain_label(self._tname(tree.name))
+        name = self._plain_label(self._tname(tree))
         name.setObjectName("rowname")
         sub = QtWidgets.QLabel(sub_text)
         sub.setObjectName("rowsub")
         box.addWidget(name)
-        moves = self._chapter_moves_text(tree.name)
+        moves = self._chapter_moves_text(tree)
         if moves:                                   # unterscheidet Kapitel mit gleichem ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
@@ -7203,7 +7224,7 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QVBoxLayout(widget)
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
-        name = self._plain_label(self._tname(problem["name"]))
+        name = self._plain_label(self._tname(problem.get("tree") or problem["name"]))
         name.setObjectName("rowname")
         played = problem.get("played")
         count = problem["count"]
@@ -7217,7 +7238,7 @@ class MainWindow(QtWidgets.QMainWindow):
         ))
         sub.setObjectName("rowsub")
         box.addWidget(name)
-        moves = self._chapter_moves_text(problem["name"])
+        moves = self._chapter_moves_text(problem.get("tree") or problem["name"])
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
@@ -7365,12 +7386,12 @@ class MainWindow(QtWidgets.QMainWindow):
         box = QtWidgets.QVBoxLayout(widget)
         box.setContentsMargins(14, 9, 14, 9)
         box.setSpacing(2)
-        name = self._plain_label(self._tname(tree.name) or t("(ohne Namen)", "(unnamed)"))
+        name = self._plain_label(self._tname(tree) or t("(ohne Namen)", "(unnamed)"))
         name.setObjectName("rowname")
         box.addWidget(name)
         if tree.side in ("white", "black"):
             side = t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black")
-            moves = self._chapter_moves_text(tree.name)
+            moves = self._chapter_moves_text(tree)
             sub = self._plain_label(f"{side}  ·  {moves}" if moves else side)
             sub.setObjectName("rowsub")
             box.addWidget(sub)
@@ -7386,8 +7407,8 @@ class MainWindow(QtWidgets.QMainWindow):
             trees = [tr for tr in trees if tr.side not in ("white", "black")]
         if self.search_query:
             trees = [tr for tr in trees
-                     if all(tok in (self._tname(tr.name) + " " + tr.name).casefold() for tok in self.search_query.split())]
-        return sorted(trees, key=lambda tr: self._tname(tr.name).casefold())
+                     if all(tok in (self._tname(tr) + " " + tr.name).casefold() for tok in self.search_query.split())]
+        return sorted(trees, key=lambda tr: self._tname(tr).casefold())
 
     # Reihenfolge der Spalten nach erstem Zug — sprachunabhängig per Zug-UCI
     # (nicht per Etikett, das je nach Sprache 1.Sf3/1.Nf3 heißt). Unbekannte erste

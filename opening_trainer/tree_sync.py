@@ -148,7 +148,8 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
                     detail=cause[:160]))
                 continue
             for tr in trees:
-                if (source_name, tr.name) in owned:
+                old_name = tr.headers.get("_legacy_name", tr.name)
+                if (source_name, tr.name) in owned or (source_name, old_name) in owned:
                     continue                       # vom Editor übernommen -> nicht doppeln
                 # Nur ECHTE Dubletten (gleicher Name UND gleicher Inhalt) überspringen —
                 # ein gleichnamiges Kapitel mit ANDEREM Inhalt (zwei verschiedene Dateien
@@ -160,7 +161,7 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
                 # Seite PRO KAPITEL: eine Datei kann Weiß- UND Schwarz-Kapitel
                 # enthalten; die per-Kapitel-Zuordnung schlägt die Datei-Mehrheit,
                 # damit Minderheits-Kapitel nicht auf der falschen Seite landen.
-                chap_side = sides.side_of(source_name, tr.name)
+                chap_side = sides.side_of(source_name, tr.name) or sides.side_of(source_name, old_name)
                 if chap_side in _SIDE_COLOR:
                     tr.side = chap_side
                 tr.headers[AUTO] = "1"
@@ -171,6 +172,8 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
                 if tr.side in _SIDE_COLOR:
                     report.sided += 1
                     card = schedule.card_for(source_name, tr.name)
+                    if is_new(card):
+                        card = schedule.card_for(source_name, old_name)
                     if not is_new(card):
                         _seed_missing(tr, _SIDE_COLOR[tr.side], card, position_schedule, report)
 

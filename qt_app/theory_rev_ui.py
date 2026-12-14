@@ -436,8 +436,8 @@ class RevisionPanelMixin:
                 continue
             raw = p.read_bytes()
             games = rc.read_games(raw.decode("utf-8", "replace"))
-            for i in rc.locate_chapters(games, chapter, history):
-                out.append((p, i, rc.chapter_fingerprint(raw, games, i)))
+            for i in rc.locate_chapters(games, chapter, history, p.name):
+                out.append((p, i, rc.chapter_fingerprint(raw, games, i, p.name)))
         return out
 
     def _choose_occurrence(self, occs: list, obj=None):

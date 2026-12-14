@@ -114,16 +114,17 @@ def unknown_tokens(chunk: str, tree) -> list:
     return bad
 
 
-def locate_chapter(text: str, name: str, before_paths: set, side) -> tuple[int, int]:
+def locate_chapter(text: str, name: str, before_paths: set, side,
+                   source_name: str = "") -> tuple[int, int]:
     """Den Ausschnitt des Kapitels finden. Zuordnung über die Reihenfolge in der
     Datei (die App nummeriert gleichnamige Kapitel intern, z. B. »? (2)«); Name UND
     Zugfolgen des Stands vor der Änderung müssen eindeutig passen."""
     from opening_trainer.pgn_tree_import import import_pgn_text
     slices = game_slices(text)
-    whole = import_pgn_text(text, side or "none")
+    whole = import_pgn_text(text, side or "none", source_name)
     if len(whole) != len(slices):
         raise WritebackError("Datei enthält Kapitel, die die App nicht lesen kann — Zuordnung unsicher")
-    hits = [k for k, tr in enumerate(whole) if tr.name == name and _paths(tr) == before_paths]
+    hits = [k for k, tr in enumerate(whole) if name in (tr.name, tr.headers.get("_legacy_name")) and _paths(tr) == before_paths]
     if not hits:
         raise WritebackError("Kapitel in der Datei nicht wiedergefunden (wurde die Datei inzwischen geändert?)")
     if len(hits) > 1:
@@ -144,7 +145,7 @@ def write_chapter_back(path, before_paths: set, after_tree, backup_dir, *, make_
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     side = after_tree.side if after_tree.side in ("white", "black") else None
-    start, end = locate_chapter(text, after_tree.name, before_paths, side)
+    start, end = locate_chapter(text, after_tree.name, before_paths, side, p.name)
     old = text[start:end]
     lead = old[: len(old) - len(old.lstrip())]
     trail = old[len(old.rstrip()):] or "\n"

@@ -42,6 +42,19 @@ def _clean_eval(raw) -> dict | None:
         return None
 
 
+def cached_position_keys(cache, depth: int) -> set:
+    """Stellungsschlüssel mit vollständiger Analyse bei dieser Tiefe (egal welche Engine-Kennung —
+    reine Vorschau; der Lauf selbst prüft die Kennung genau)."""
+    out = set()
+    for k, entry in cache.entries.items():
+        parts = k.split(_SEP, 2)
+        if len(parts) == 3 and parts[1] == str(int(depth)):
+            a = entry.get("analysis") if isinstance(entry, dict) else None
+            if isinstance(a, dict) and a.get("complete"):
+                out.add(parts[2])
+    return out
+
+
 class AnalysisCache:
     """Nur VOLLSTÄNDIGE Analysen gehören hier hinein (Aufrufer prüft das vor
     ``put_*``). Schlüssel = Engine-Fingerabdruck (Name, Binärdatei, Netz,

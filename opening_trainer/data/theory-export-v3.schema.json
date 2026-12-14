@@ -164,6 +164,12 @@
       "history"
      ]
     },
+    "max_plies": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
     "evaluation_basis_legend": {
      "type": "object"
     }

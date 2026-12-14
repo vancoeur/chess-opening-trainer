@@ -232,14 +232,66 @@ class ReferenceWorker(QtCore.QObject):
             self.finished.emit(res)
 
 
+def _has_line(tree, history_uci) -> bool:
+    """Enthält der Baum diese Zugfolge ab seiner Wurzel?"""
+    node = tree.root_id
+    for uci in history_uci:
+        node = next((c.id for c in tree.children_of(node) if c.move_uci == uci), None)
+        if node is None:
+            return False
+    return True
+
+
 class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
-    def _ch(self, chapter: str) -> str:
+    def _report_trees(self, chapter: str, obj=None) -> list:
+        """Die Bäume, die mit ``chapter`` in DIESEM Bericht gemeint sein können: nur aus den
+        geprüften Dateien, bei einer Ergebniszeile zusätzlich nur die, die ihre Zugfolge
+        enthalten. Kapitelnamen sind über Dateien hinweg NICHT eindeutig (»?«)."""
+        trees = [tr for tr in self.win.tree_store.all() if tr.name == chapter]
+        if self.report is None or len(trees) < 2:
+            return trees
+        files = {s.get("file") for s in self.report.sources}
+        trees = [tr for tr in trees if self.source_of(tr) in files] or trees
+        if len(trees) < 2:
+            return trees
+        if not hasattr(obj, "position_key"):            # Kapitelzeile: alle Fundstellen ansehen
+            positions = self.report.positions
+            path = None
+        else:
+            positions = [p for p in self.report.positions if p["position_key"] == obj.position_key]
+            path = getattr(obj, "path", None)
+        lines = [o["history_uci"] for p in positions for o in p["occurrences"]
+                 if o["chapter"] == chapter and (path is None or o["path"] == path)]
+        fits = [tr for tr in trees if any(_has_line(tr, h) for h in lines if h)]
+        return fits or trees
+
+    def _group_key(self, obj) -> tuple:
+        """Zwischenzeile einer Ergebniszeile: Kapitelname + gemeinter Baum — gleichnamige
+        Kapitel verschiedener Dateien werden nicht zusammengeworfen."""
+        chapter = obj.chapter or ""
+        trees = self._report_trees(chapter, obj) if chapter else []
+        return (chapter, trees[0].id if len(trees) == 1 else None)
+
+    def _group_title(self, key: tuple) -> str:
+        chapter, tid = key
+        tree = self.win.tree_store.get(tid) if tid else None
+        if tree is None:
+            return self._ch(chapter)
+        try:
+            return self.win._tname_unique(tree)
+        except Exception:  # noqa: BLE001 — Anzeige darf nie scheitern
+            return chapter
+
+    def _ch(self, chapter: str, obj=None) -> str:
         """Kapitel für die Anzeige: ECO-Code + Eröffnungsname wie überall in der App
-        (gleiche Titel mit Zugfolge unterschieden). Exporte behalten den Kapitelnamen."""
+        (gleiche Titel mit Zugfolge unterschieden). Exporte behalten den Kapitelnamen.
+        Lässt sich das Kapitel nicht eindeutig zuordnen, bleibt der Name stehen —
+        lieber kein Titel als ein falscher."""
         if not chapter:
             return chapter
         try:
-            return self.win._tname_unique(chapter)
+            trees = self._report_trees(chapter, obj)
+            return self.win._tname_unique(trees[0] if len(trees) == 1 else chapter)
         except Exception:  # noqa: BLE001 — Anzeige darf nie scheitern
             return chapter
 
@@ -329,6 +381,31 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         sel.addWidget(edit_prof, 3, 2)
         sel.addWidget(self.history, 4, 1, 1, 3)
         sel.addWidget(self.compare, 5, 1, 1, 3)
+        # Halbzug-Grenze: nur die Eröffnungsphase prüfen (spart Stunden)
+        self.ply_spin = QtWidgets.QSpinBox()
+        self.ply_spin.setRange(1, 999)
+        self.ply_spin.setValue(self.thresholds.max_plies or th.DEFAULT_MAX_PLIES)
+        self.ply_spin.setSuffix(t(" Halbzüge", " plies"))
+        self.ply_spin.setToolTip(t(
+            "Nur Stellungen prüfen, vor denen weniger als so viele Halbzüge liegen (1 Zug = 2 Halbzüge). "
+            "Alles Tiefere wird weder gerechnet noch bei den Meistern abgefragt noch gemeldet. "
+            "Bereits Gerechnetes im Zwischenspeicher bleibt gültig.",
+            "Only check positions with fewer plies than this before them (1 move = 2 plies). Anything deeper "
+            "is neither analysed, queried at the masters, nor reported. Results already in the cache stay valid."))
+        self.ply_unlimited = QtWidgets.QCheckBox(t("unbegrenzt (ganze Linien)", "unlimited (whole lines)"))
+        self.ply_unlimited.setChecked(self.thresholds.max_plies is None)
+        self.ply_spin.setEnabled(not self.ply_unlimited.isChecked())
+        sel.addWidget(QtWidgets.QLabel(t("Prüfen bis:", "Check up to:")), 6, 0)
+        sel.addWidget(self.ply_spin, 6, 1)
+        sel.addWidget(self.ply_unlimited, 6, 2, 1, 2)
+        self.preview = QtWidgets.QLabel("")
+        self.preview.setWordWrap(True)
+        self.preview.setObjectName("hint")
+        sel.addWidget(self.preview, 7, 1, 1, 3)
+        self._preview_timer = QtCore.QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(300)
+        self._preview_timer.timeout.connect(self.update_preview)
         sel.setColumnStretch(1, 3)                    # Auswahlfelder links bekommen den Platz,
         sel.setColumnStretch(3, 1)                    # nicht die kurze Farbauswahl rechts
         outer.addLayout(sel)
@@ -494,6 +571,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.scope.currentIndexChanged.connect(self.refresh_selection)
         self.file.currentIndexChanged.connect(self.refresh_selection)
         self.color.currentIndexChanged.connect(self._update_release)
+        self.ply_spin.valueChanged.connect(self._on_ply_changed)
+        self.ply_unlimited.toggled.connect(self._on_ply_changed)
+        self.history.toggled.connect(lambda _b: self._preview_timer.start())
+        self.profile.currentIndexChanged.connect(lambda _i: self._preview_timer.start())
         self.chapters.itemChanged.connect(lambda _i: self._update_release())
         self.view.currentIndexChanged.connect(self.fill_table)
         self.view.currentIndexChanged.connect(lambda _i: self._color_steps())
@@ -535,7 +616,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             for tr in trees:
                 if f and self.source_of(tr) != f:
                     continue
-                it = QtWidgets.QListWidgetItem(self._ch(tr.name) or t("(ohne Namen)", "(unnamed)"))
+                it = QtWidgets.QListWidgetItem(self.win._tname_unique(tr) or t("(ohne Namen)", "(unnamed)"))
                 it.setToolTip(tr.name or "")
                 it.setData(QtCore.Qt.UserRole, tr.id)
                 it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
@@ -648,7 +729,55 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         return True, t(f"✓ Freigegeben: {len(trees)} Kapitel, alle PGN-Dateien vollständig eingelesen.",
                        f"✓ Released: {len(trees)} chapter(s), all PGN files read completely.")
 
+    # ---------- Halbzug-Grenze ----------
+    def max_plies(self) -> int | None:
+        return None if self.ply_unlimited.isChecked() else int(self.ply_spin.value())
+
+    def _on_ply_changed(self, *_a) -> None:
+        self.ply_spin.setEnabled(not self.ply_unlimited.isChecked())
+        from dataclasses import replace
+        self.thresholds = replace(self.thresholds, max_plies=self.max_plies())
+        try:
+            self.thresholds.save(self.settings_path())
+        except OSError:
+            pass
+        self._preview_timer.start()
+
+    def preview_text(self, pv: "th.PlanPreview", sec_per_pos: float | None = None) -> str:
+        def n(x: int) -> str:
+            return f"{x:,}".replace(",", " " if t("d", "e") == "d" else ",")
+        if pv.max_plies is None:
+            txt = t(f"Ganze Linien: {n(pv.total_unlimited)} Stellungen", f"Whole lines: {n(pv.total_unlimited)} positions")
+            fresh = pv.total_unlimited - pv.cached_limited
+        else:
+            txt = t(f"Mit Grenze {pv.max_plies}: {n(pv.total_limited)} Stellungen · ohne Grenze: {n(pv.total_unlimited)}",
+                    f"With limit {pv.max_plies}: {n(pv.total_limited)} positions · without limit: {n(pv.total_unlimited)}")
+            fresh = pv.total_limited - pv.cached_limited
+        txt += t(f" · davon schon im Zwischenspeicher: {n(pv.cached_limited)} → neu zu rechnen: {n(max(fresh, 0))}",
+                 f" · already in the cache: {n(pv.cached_limited)} → to compute: {n(max(fresh, 0))}")
+        if sec_per_pos and fresh > 0:
+            mins = round(fresh * sec_per_pos / 60)
+            txt += t(f" · geschätzt ca. {mins} Min. (nach dem letzten Lauf)", f" · about {mins} min (based on the last run)")
+        return txt
+
+    def update_preview(self) -> None:
+        try:
+            trees = self.selected_trees()
+            if not trees:
+                self.preview.setText("")
+                return
+            from opening_trainer.analysis_cache import AnalysisCache
+            cache = AnalysisCache.load(self.win.analysis_cache_path) if self._thread is None else None
+            depth = int(self.win.engine_settings.profile(self.profile.currentData()).depth)
+            pv = th.plan_preview(trees, self.color.currentData(), self.history.isChecked(),
+                                 self.max_plies(), cache=cache, depth=depth)
+            spp = th.seconds_per_position(self.report.progress) if self.report is not None else None
+            self.preview.setText(self.preview_text(pv, spp))
+        except Exception:  # noqa: BLE001 — Vorschau ist nur Zugabe, nie ein Grund für einen Fehler
+            self.preview.setText("")
+
     def _update_release(self) -> None:
+        self._preview_timer.start()
         ok, text = self.release_status(self.selected_trees())
         self.release.setText(text + self.win._engine_fallback_note())
         self.start_btn.setEnabled(ok and self._thread is None)
@@ -871,11 +1000,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             raw = {g: {f: spins[(g, f)].value() for f in ("investigate", "high", "urgent")}
                    for g in ("relative", "absolute")}
             new = th.ThresholdSettings.from_dict(raw)
-            if new.to_dict() != raw:
+            if {g: new.to_dict()[g] for g in raw} != raw:
                 QtWidgets.QMessageBox.warning(dlg, t("Prüfschwellen", "Thresholds"), t(
                     "Die Werte müssen aufsteigen: untersuchen ≤ hoch ≤ dringend.",
                     "Values must ascend: investigate ≤ high ≤ urgent."))
                 return
+            from dataclasses import replace
+            new = replace(new, max_plies=self.thresholds.max_plies)    # Halbzug-Grenze bleibt
             self.thresholds = new
             try:
                 new.save(self.settings_path())
@@ -936,7 +1067,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.release.setText(text)
             return
         profile = self.win.engine_settings.profile(self.profile.currentData())
-        plan = th.build_plan(trees, self.color.currentData(), self.history.isChecked())
+        plan = th.build_plan(trees, self.color.currentData(), self.history.isChecked(),
+                             max_plies=self.max_plies())
         if plan.total == 0:
             self.status.setText(t("Die Auswahl enthält keine Züge.", "The selection contains no moves."))
             return
@@ -1081,7 +1213,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 loss = r.loss_cp
                 rows.append(([
                     (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
-                    (self._ch(r.chapter), r.chapter),
+                    (self._ch(r.chapter, r), r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (r.move_san, r.move_san), (r.best_san or "—", r.best_san or ""),
                     (eval_text(r.move_eval), _ev_key(r.move_eval)),
@@ -1106,7 +1238,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 best = r.strongest[0] if r.strongest else None
                 rows.append(([
                     (prio_text(r.priority), R[r.priority]), (prio_text(r.abs_priority), R[r.abs_priority]),
-                    (self._ch(r.chapter), r.chapter),
+                    (self._ch(r.chapter, r), r.chapter),
                     (r.path or t("(Start)", "(start)"), r.path), (str(r.move_number), r.move_number),
                     (existing, existing), (missing, missing), (best.san if best else "—", best.san if best else ""),
                     (eval_text(best.eval) if best else "—", _ev_key(best.eval) if best else 0),
@@ -1120,7 +1252,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         for r in self.report.endpoints:
             cont = " ".join(r.pv_san) if r.pv_san else ({"checkmate": t("Matt", "mate"),
                                                           "stalemate": t("Patt", "stalemate")}.get(r.terminal, "—"))
-            rows.append(([(prio_text(r.abs_priority), R[r.abs_priority]), (self._ch(r.chapter), r.chapter),
+            rows.append(([(prio_text(r.abs_priority), R[r.abs_priority]), (self._ch(r.chapter, r), r.chapter),
                           (r.path, r.path), (str(r.move_number), r.move_number),
                           (eval_text(r.eval), _ev_key(r.eval)),
                           (cont, cont), (str(r.reached_depth or "—"), r.reached_depth or 0)],
@@ -1243,7 +1375,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         if view == VIEW_SUM:
             groups = [(None, sorted(shown, key=key, reverse=desc))]
         else:
-            groups = ttab.group_by_chapter(shown, chapter=lambda s: s[3]["chapter"], rank=lambda s: s[2],
+            groups = ttab.group_by_chapter(shown, chapter=lambda s: self._group_key(s[1]) if s[3]["chapter"] else "", rank=lambda s: s[2],
                                            sort_key=key, descending=desc)
         tb = self.table
         tb.setSortingEnabled(False)
@@ -1265,7 +1397,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         for ch, items in groups:
             if ch is not None:
                 n = len(items)
-                head = _SortItem(f"{self._ch(ch) or t('(ohne Kapitel)', '(no chapter)')}  ·  "
+                head = _SortItem(f"{(self._group_title(ch) if ch else '') or t('(ohne Kapitel)', '(no chapter)')}  ·  "
                                  + t(f"{n} Stellung" + ("en" if n != 1 else ""),
                                      f"{n} position" + ("s" if n != 1 else "")))
                 head.setFlags(QtCore.Qt.ItemIsEnabled)
@@ -1368,8 +1500,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         info = getattr(self, "_info_by_obj", {}).get(id(obj)) or {}
         lines = []
         if info.get("chapter"):
-            lines.append(t("Eröffnung: ", "Opening: ") + self._ch(info["chapter"]))
-            if self._ch(info["chapter"]) != info["chapter"]:
+            opening = self._ch(info["chapter"], obj)
+            lines.append(t("Eröffnung: ", "Opening: ") + opening)
+            if opening != info["chapter"]:
                 lines.append(t("Kapitel in der PGN-Datei: ", "Chapter in the PGN file: ") + info["chapter"])
         if info.get("path") is not None:
             lines.append(t("Zugfolge: ", "Moves: ") + (info["path"] or t("(Start)", "(start)")))

@@ -83,7 +83,7 @@ def test_absolute_thresholds_are_configurable_and_persisted(tmp_path):
     s2 = th.ThresholdSettings.load(tmp_path / "t.json")
     assert s2 == s
     rep, _ = _run(abs_thresholds=s2.absolute, thresholds=s2.relative)
-    assert rep.thresholds == s.to_dict()
+    assert rep.thresholds == {"relative": s.to_dict()["relative"], "absolute": s.to_dict()["absolute"]}
     assert th.ThresholdSettings.from_dict({"absolute": {"investigate": 90, "high": 10, "urgent": 5}}).absolute \
         == th.AbsThresholds()                                       # unsinnige Reihenfolge -> Standard
     assert th.ThresholdSettings.load(tmp_path / "fehlt.json") == th.ThresholdSettings()

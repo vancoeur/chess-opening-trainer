@@ -14,6 +14,8 @@ Keine Netz-/Laufzeitabhängigkeit; die Datendatei wird mitgeliefert.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import functools
 import os
 import re
@@ -377,13 +379,55 @@ def eco_code_for_name(name: str) -> str | None:
     return _NAME_CODE.get(name)
 
 
-def eco_group_title(moves_uci, strip_family: bool = False) -> str | None:
+_HEADER_ECO = re.compile(r"^\s*([A-E]\d\d)(?!\d)")
+_CODE_NAME: dict | None = None
+
+
+def _name_for_code(code: str) -> str | None:
+    """Grundname eines ECO-Codes: die Familie, die unter diesem Code am häufigsten vorkommt
+    (E00 führt auch »Indian Defense«, gemeint ist vor allem Katalanisch), darin der Eintrag
+    mit der kürzesten Zugfolge."""
+    global _CODE_NAME
+    if _CODE_NAME is None:
+        by_code: dict = {}
+        for key, (eco, nm) in _eco_table().items():
+            if nm:
+                by_code.setdefault(eco, []).append((len(key), len(nm), nm))
+        _CODE_NAME = {}
+        for eco, rows in by_code.items():
+            families = Counter(r[2].split(":")[0] for r in rows)
+            family = families.most_common(1)[0][0]
+            _CODE_NAME[eco] = min(r for r in rows if r[2].split(":")[0] == family)[2]
+    return _CODE_NAME.get(code)
+
+
+def title_for(headers, moves_uci) -> str | None:
+    """``eco_title``; bei NAMENLOSEN Kapiteln (»?«, typisch ChessBase) hat der ECO-Code IN der
+    Datei Vorrang vor dem Raten aus den Zügen. Der Variantenname kommt aus den Zügen, wenn er
+    zu diesem Code passt, sonst nur die Eröffnungsfamilie. Benannte (gepflegte) Kapitel bleiben
+    wie bisher: dort passen die Kopf-Codes oft nur ungefähr (Red-Team 2026-12-12)."""
+    h = headers or {}
+    unnamed = str(h.get("Event", "?")).strip() in ("", "?") and not str(h.get("ChapterName", "")).strip()
+    m = _HEADER_ECO.match(str(h.get("ECO", "")))
+    if not m or not unnamed:
+        return eco_title(moves_uci)
+    code = m.group(1)
+    moves = list(moves_uci or ())
+    for n in range(min(len(moves), ECO_NAME_MAXPLY), 0, -1):
+        title = eco_title(moves[:n])
+        if title and title.startswith(code + " "):
+            return title
+    name = _name_for_code(code)
+    return f"{code} · {name.split(':')[0]}" if name else eco_title(moves_uci)
+
+
+def eco_group_title(moves_uci, strip_family: bool = False, headers=None) -> str | None:
     """Gruppen-Überschrift für die Baum-Übersicht, passend zu ``eco_title``: Code + Name,
     aber auf die Hauptvariante gekürzt (bis zum ersten Komma), damit Untervarianten
     zusammenlaufen: »B12 · Caro-Kann Defense: Advance Variation«. Der Code gehört zur
     gekürzten Variante (sonst der des Kapitels). ``strip_family`` lässt »Caro-Kann
     Defense:« weg. ``None``, wenn ``eco_title`` keinen ECO-Namen liefert (nur Familie)."""
-    title = eco_title(moves_uci)
+    title = title_for(headers, moves_uci)
     if not title or " · " not in title:
         return None
     code, name = title.split(" · ", 1)

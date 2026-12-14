@@ -48,6 +48,7 @@ STATE_FAILED = "fehlgeschlagen"
 KIND_OWN = "own"
 KIND_OPP = "opp"
 KIND_END = "end"
+DEFAULT_MAX_PLIES = 20          # Standard-Halbzug-Grenze der Theorieanalyse (None = unbegrenzt)
 
 
 @dataclass(frozen=True)
@@ -119,12 +120,16 @@ class AbsThresholds:
 
 @dataclass(frozen=True)
 class ThresholdSettings:
-    """Beide Schwellen-Sätze, gespeichert in ``theory_settings.json`` (Datenordner)."""
+    """Beide Schwellen-Sätze + Halbzug-Grenze, gespeichert in ``theory_settings.json``
+    (Datenordner). ``max_plies`` = nur Stellungen mit weniger als so vielen Halbzügen
+    davor prüfen; ``None`` = unbegrenzt."""
     relative: Thresholds = Thresholds()
     absolute: AbsThresholds = AbsThresholds()
+    max_plies: int | None = DEFAULT_MAX_PLIES
 
     def to_dict(self) -> dict:
-        return {"relative": self.relative.to_dict(), "absolute": self.absolute.to_dict()}
+        return {"relative": self.relative.to_dict(), "absolute": self.absolute.to_dict(),
+                "max_plies": self.max_plies}
 
     @classmethod
     def from_dict(cls, d) -> "ThresholdSettings":
@@ -137,8 +142,15 @@ class ThresholdSettings:
                 return default                       # unsinnige Reihenfolge -> Standard
             return kind(*vals)
         d = d if isinstance(d, dict) else {}
+        mp = DEFAULT_MAX_PLIES                         # Altdatei / unsinniger Wert -> Standard
+        if "max_plies" in d:
+            raw = d["max_plies"]
+            if raw is None:
+                mp = None
+            elif isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 9999:
+                mp = raw
         return cls(mk(Thresholds, d.get("relative"), Thresholds()),
-                   mk(AbsThresholds, d.get("absolute"), AbsThresholds()))
+                   mk(AbsThresholds, d.get("absolute"), AbsThresholds()), mp)
 
     @classmethod
     def load(cls, path) -> "ThresholdSettings":
@@ -199,6 +211,7 @@ class TheoryPlan:
     tasks: list                   # PositionTask in Durchlauf-Reihenfolge
     chapters: list                # Kapitelnamen
     occurrences: int = 0          # Stellungen inkl. Wiederholungen (vor dem Zusammenlegen)
+    max_plies: int | None = None  # Halbzug-Grenze (None = unbegrenzt)
 
     @property
     def total(self) -> int:
@@ -210,10 +223,15 @@ def _label(board: chess.Board, move: chess.Move) -> str:
     return f"{board.fullmove_number}{dots}{board.san(move)}"
 
 
-def build_plan(trees, color: chess.Color, history: bool = False) -> TheoryPlan:
+def build_plan(trees, color: chess.Color, history: bool = False,
+               max_plies: int | None = None) -> TheoryPlan:
     """Sammelt alle Stellungen der Bäume (iterativ). ``color`` = Repertoirefarbe
     (wessen Züge die »eigenen« sind). Ungültige Startstellungen und illegale
-    Baumzüge werden übersprungen (die strenge PGN-Freigabe verhindert sie vorher)."""
+    Baumzüge werden übersprungen (die strenge PGN-Freigabe verhindert sie vorher).
+    ``max_plies``: nur Stellungen mit weniger als so vielen Halbzügen davor (ihre Züge
+    liegen innerhalb der Grenze). Tiefere Stellungen werden weder geplant noch gemeldet;
+    ein nur durch die Grenze endender Zweig zählt NICHT als »Linie endet«. Der
+    Zwischenspeicher-Schlüssel bleibt unberührt."""
     tasks: dict[str, PositionTask] = {}
     order: list[str] = []
     chapters: list[str] = []
@@ -231,6 +249,8 @@ def build_plan(trees, color: chess.Color, history: bool = False) -> TheoryPlan:
         stack = [(tree.root_id, root_board.copy(stack=history), (), ())]
         while stack:
             node_id, board, moves, labels = stack.pop()
+            if max_plies is not None and len(moves) >= max_plies:
+                continue                                   # jenseits der Grenze
             kids = []
             for child in tree.children_of(node_id):
                 try:
@@ -264,7 +284,38 @@ def build_plan(trees, color: chess.Color, history: bool = False) -> TheoryPlan:
                 nb.push(mv)
                 stack.append((child.id, nb, moves + (mv.uci(),), labels + (lbl,)))
     return TheoryPlan(color=color, history=history, tasks=[tasks[k] for k in order],
-                      chapters=chapters, occurrences=n_occ)
+                      chapters=chapters, occurrences=n_occ, max_plies=max_plies)
+
+
+@dataclass(frozen=True)
+class PlanPreview:
+    """Mengenvorschau ohne Engine: Stellungen mit und ohne Halbzug-Grenze."""
+    total_unlimited: int
+    total_limited: int
+    cached_limited: int           # davon schon vollständig im Zwischenspeicher (bei gleicher Tiefe)
+    max_plies: int | None
+
+
+def plan_preview(trees, color: chess.Color, history: bool, max_plies: int | None,
+                 cache=None, depth: int | None = None) -> PlanPreview:
+    full = build_plan(trees, color, history)
+    lim = full if max_plies is None else build_plan(trees, color, history, max_plies)
+    cached = 0
+    if cache is not None and depth is not None:
+        from opening_trainer.analysis_cache import cached_position_keys
+        have = cached_position_keys(cache, depth)
+        cached = sum(1 for t in lim.tasks if t.key in have)
+    return PlanPreview(full.total, lim.total, cached, max_plies)
+
+
+def seconds_per_position(p) -> float | None:
+    """Gemessene Rechenzeit je NEU gerechneter Stellung aus einem früheren Lauf (sonst None)."""
+    if p is None:
+        return None
+    fresh = int(p.done) - int(p.from_cache)
+    if fresh <= 0 or float(p.elapsed_s) <= 0:
+        return None
+    return float(p.elapsed_s) / fresh
 
 
 # --- Ergebnisse -----------------------------------------------------------------
@@ -389,6 +440,7 @@ class TheoryReport:
     compare_same_conditions: bool = True
     chapters: list = field(default_factory=list)         # ausgewählte Kapitel
     occurrences: int = 0                                 # Fundstellen vor dem Zusammenlegen
+    max_plies: int | None = None                         # Halbzug-Grenze des Laufs (None = unbegrenzt)
     positions: list = field(default_factory=list)        # je eindeutige Stellung: Fundstellen + Status
     sources: list = field(default_factory=list)          # PGN-Quellen [{file, path, sha256}] (von der Oberfläche)
     pgn_validation: dict = field(default_factory=dict)   # Freigabe-Status zum Startzeitpunkt
@@ -560,7 +612,8 @@ class TheoryRunner:
                               thresholds={"relative": self.thresholds.to_dict(),
                                           "absolute": self.abs_thresholds.to_dict()},
                               compare_same_conditions=self.compare,
-                              chapters=list(self.plan.chapters), occurrences=self.plan.occurrences)
+                              chapters=list(self.plan.chapters), occurrences=self.plan.occurrences,
+                              max_plies=self.plan.max_plies)
         status: dict = {}                     # Stellungsschlüssel -> (vollständig, aus Cache, Tiefe)
         t0 = time.monotonic()
         last_save = t0

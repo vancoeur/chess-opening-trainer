@@ -216,12 +216,15 @@ def source_sha256(data) -> str:
     return hashlib.sha256(data if isinstance(data, bytes) else str(data).encode("utf-8")).hexdigest()
 
 
-def chapter_names(games) -> tuple[list, list]:
+def chapter_names(games, source_name: str = "") -> tuple[list, list]:
     """(Grundnamen, App-Namen) je Spiel — genau wie der Import sie vergibt: Name aus
     ChapterName/Event/…, gleichnamige Kapitel einer Datei als »X«, »X (2)«, …; Spiele mit
     ungültiger Startstellung übernimmt der Import nicht (None)."""
     from opening_trainer.pgn_loader import _build_name
+    from opening_trainer.pgn_tree_import import unique_names
     base: list = []
+    raw: list = []
+    heads: list = []
     for g in games:
         try:
             b = g.board()
@@ -232,15 +235,14 @@ def chapter_names(games) -> tuple[list, list]:
         for mv in g.mainline_moves():
             sans.append(b.san(mv))
             b.push(mv)
-        base.append(_build_name({str(k): str(v) for k, v in g.headers.items()}, sans, None))
-    seen: dict = {}
-    shown: list = []
-    for n in base:
-        if n is None:
-            shown.append(None)
-            continue
-        seen[n] = seen.get(n, 0) + 1
-        shown.append(n if seen[n] == 1 else (f"{n} ({seen[n]})" if n else f"({seen[n]})"))
+        headers = {str(k): str(v) for k, v in g.headers.items()}
+        raw.append(_build_name(headers, sans, None))
+        heads.append(headers)
+        base.append(len(raw) - 1)
+    from opening_trainer.pgn_tree_import import header_name
+    final = unique_names(raw, heads, source_name)
+    shown = [None if i is None else final[i] for i in base]
+    base = [None if i is None else header_name(raw[i], heads[i], source_name) for i in base]
     return base, shown
 
 
@@ -250,8 +252,8 @@ def chapter_sha256(game) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def chapter_fingerprint(raw, games, index: int) -> dict:
-    base, _shown = chapter_names(games)
+def chapter_fingerprint(raw, games, index: int, source_name: str = "") -> dict:
+    base, _shown = chapter_names(games, source_name)
     return {"source_sha256": source_sha256(raw), "chapter_sha256": chapter_sha256(games[index]),
             "chapter_base": base[index]}
 
@@ -264,9 +266,9 @@ def _has_path(game, path_uci) -> bool:
         return False
 
 
-def locate_chapters(games, chapter: str, path_uci: list) -> list:
+def locate_chapters(games, chapter: str, path_uci: list, source_name: str = "") -> list:
     """Alle Kapitelindizes, deren App-Name ``chapter`` ist UND die die Zugfolge enthalten."""
-    _base, shown = chapter_names(games)
+    _base, shown = chapter_names(games, source_name)
     return [i for i, g in enumerate(games) if shown[i] == chapter and _has_path(g, path_uci)]
 
 
@@ -276,7 +278,8 @@ def resolve_chapter(games, p: dict, current_sha: str) -> tuple[int, str]:
     Verändert: zuerst das inhaltsgleiche Kapitel (Kapitel-Prüfsumme), sonst Name — jeweils nur
     bei GENAU einem Treffer; Mehrdeutigkeit oder kein Treffer -> ChangeError (blockiert)."""
     idx, name, path = int(p.get("chapter_index", -1)), p.get("chapter", ""), p.get("path_uci", [])
-    base, shown = chapter_names(games)
+    source_name = p.get("file", "")
+    base, shown = chapter_names(games, source_name)
     if p.get("source_sha256") and p["source_sha256"] == current_sha:
         if 0 <= idx < len(games) and shown[idx] == name and _has_path(games[idx], path):
             return idx, ""
@@ -297,7 +300,7 @@ def resolve_chapter(games, p: dict, current_sha: str) -> tuple[int, str]:
     if len(same_base) > 1:
         raise ChangeError(f"Quelldatei verändert und mehrere Kapitel heißen »{grund}« — Zuordnung nicht "
                           "eindeutig, Vorschlag blockiert (bitte neu anlegen)")
-    hits = [i for i in locate_chapters(games, name, path)]
+    hits = [i for i in locate_chapters(games, name, path, source_name)]
     if len(hits) != 1:
         raise ChangeError(f"Quelldatei verändert: Kapitel »{name}« mit dieser Zugfolge "
                           + ("nicht mehr gefunden" if not hits else "mehrdeutig") + " — Vorschlag blockiert")
@@ -531,7 +534,7 @@ def apply_confirmed(pgn_text: str, proposals: list, color: chess.Color | None = 
     reread = read_games(exporter_text)
     reimport_errors = [f"Kapitel {i + 1}: {g.errors[0]}" for i, g in enumerate(reread) if g.errors]
     ok = not errors and not unintended and not coverage_losses and not reimport_errors and bool(todo)
-    names = [n or f"Kapitel {i + 1}" for i, n in enumerate(chapter_names(before_games)[1])]
+    names = [n or f"Kapitel {i + 1}" for i, n in enumerate(chapter_names(before_games, file or (todo[0]["file"] if todo else ""))[1])]
 
     def fmt(line):
         i, path = line

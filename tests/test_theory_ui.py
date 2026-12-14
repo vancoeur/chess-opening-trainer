@@ -206,3 +206,23 @@ def test_headers_left_aligned_and_cross_check_shown_in_detail(tmp_path, monkeypa
     text = page.detail.text()
     assert "468" in text and ("Gegenprobe" in text or "Cross-check" in text)
     assert "in Ordnung" not in text.split("\n")[3] and "fine" not in text.split("\n")[3]
+
+
+def test_ply_limit_input_is_persisted_and_used(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    assert page.max_plies() == th.DEFAULT_MAX_PLIES and page.ply_spin.isEnabled()
+    page.ply_spin.setValue(7)
+    assert page.max_plies() == 7
+    assert th.ThresholdSettings.load(page.settings_path()).max_plies == 7
+    page.ply_unlimited.setChecked(True)
+    assert page.max_plies() is None and not page.ply_spin.isEnabled()
+    assert th.ThresholdSettings.load(page.settings_path()).max_plies is None
+    page.ply_unlimited.setChecked(False)
+    page.ply_spin.setValue(4)
+    page.update_preview()
+    pv = th.plan_preview(page.selected_trees(), chess.WHITE, False, 4)
+    assert str(pv.total_limited) in page.preview.text() and str(pv.total_unlimited) in page.preview.text()
+    page.start()
+    _wait(page)
+    assert page.report.max_plies == 4
+    assert page.report.progress.total == pv.total_limited

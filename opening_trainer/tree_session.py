@@ -298,7 +298,7 @@ def variation_outline(trees, side, misc_label: str = "Study material",
         else:
             # Gleiche Bezeichnung wie überall in der App (ECO-Code + Name aus der
             # Stellungs-Suche, also auch bei Zugumstellung), auf die Hauptvariante gekürzt.
-            nm = eco_group_title(tree_mainline_uci(tr), strip_family=strip_family)
+            nm = eco_group_title(tree_mainline_uci(tr), strip_family=strip_family, headers=tr.headers)
             if not nm:
                 # ECO kennt nur die Familie (z. B. London-/Torre-Aufbau unter fremdem
                 # ECO-Namen) oder nichts: den (gesäuberten) Kapitelnamen nehmen.
@@ -633,6 +633,7 @@ def open_error_positions(trees, side, stats_store) -> list[dict]:
                 "expected_uci": expected_uci,
                 "expected_san": pos.expected_san,
                 "played": pos.last_played_san,
+                "tree": tree,
                 "name": tree.name,
                 "source": tree.name,
                 "line": tree.name,

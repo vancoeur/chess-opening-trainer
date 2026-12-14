@@ -6,10 +6,13 @@ tree branch (``variations[0]`` stays the main line) and ``node.comment`` is kept
 """
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 
 import chess.pgn
 
+from opening_trainer.comments import is_instructional
 from opening_trainer.pgn_loader import _build_name
 from opening_trainer import pgn_errors
 from opening_trainer.repertoire_tree import RepertoireTree
@@ -46,6 +49,30 @@ def tree_from_game(game: chess.pgn.Game, side: str) -> RepertoireTree:
     return tree
 
 
+LEGACY_NAME = "_legacy_name"       # Name, den frühere Fassungen vergeben hätten (nur wenn abweichend)
+# Spielerfelder, die nichts über die Eröffnung sagen
+_GENERIC_PLAYERS = {"", "?", "weiss", "weiß", "schwarz", "white", "black", "gegner", "repertoire"}
+_ECO_HEADER = re.compile(r"^\s*([A-E]\d\d(?:/\d+)?)\s*$")
+
+
+def header_name(base: str, headers: dict, source_name: str = "") -> str:
+    """Namenlose Kapitel (»?«) heißen nach den Angaben IN der Datei: Spielerfeld (z. B.
+    »Katalanisch«) oder sonst Dateiname, davor der ECO-Code. Alle anderen behalten ``base``."""
+    if (base or "").strip() not in ("", "?"):
+        return base
+    players = [v for v in (str(headers.get(k, "")).strip() for k in ("White", "Black"))
+               if v.lower() not in _GENERIC_PLAYERS]
+    label = " – ".join(players) or (Path(source_name).stem if source_name else "")
+    # keine Tabs/Umbrüche (Trennzeichen der Seiten-Datei), nicht endlos lang
+    label = " ".join(label.split())[:80].strip()
+    # Heißt ein Spieler/eine Datei zufällig »Summary«, »Quiz« …, darf das Kapitel dadurch nicht
+    # als Lehrmaterial aus dem Üben fallen
+    if is_instructional(label):
+        label = ""
+    eco = _ECO_HEADER.match(str(headers.get("ECO", "")))
+    return " · ".join(x for x in (eco.group(1) if eco else "", label) if x) or base   # ECO immer vorne
+
+
 def _dedupe_names(trees: list[RepertoireTree]) -> None:
     """Macht Kapitelnamen INNERHALB einer Quelle eindeutig (»X«, »X (2)«, …).
     Sonst teilten sich gleichnamige Kapitel (z. B. mehrere namenlose Studien-Spiele,
@@ -57,6 +84,41 @@ def _dedupe_names(trees: list[RepertoireTree]) -> None:
         seen[base] = seen.get(base, 0) + 1
         if seen[base] > 1:
             tr.name = f"{base} ({seen[base]})" if base else f"({seen[base]})"
+
+
+def unique_names(raw: list, headers: list, source_name: str = "") -> list:
+    """Endgültige, innerhalb der Datei WIRKLICH eindeutige Kapitelnamen. Echte Namen aus
+    der Datei haben Vorrang; erzeugte Namen und Wiederholungen weichen mit »(2)«, »(3)« … aus.
+    Gemeinsam für Import und neue Fassungen (``revision_changes``)."""
+    wanted = [header_name(b, h, source_name) for b, h in zip(raw, headers)]
+    out: list = [None] * len(wanted)
+    used: set = set()
+    for i, (b, n) in enumerate(zip(raw, wanted)):          # 1. echte Namen, je das erste Vorkommen
+        if n == b and n not in used:
+            out[i] = n
+            used.add(n)
+    for i, n in enumerate(wanted):                         # 2. alles Übrige
+        if out[i] is not None:
+            continue
+        cand, k = n, 1
+        while not cand or cand in used:
+            k += 1
+            cand = f"{n} ({k})" if n else f"({k})"
+        out[i] = cand
+        used.add(cand)
+    return out
+
+
+def _apply_names(trees: list, source_name: str) -> None:
+    """Endgültige Kapitelnamen; merkt den früheren Namen für Seite/Lernplan/Zurückschreiben."""
+    raw = [tr.name for tr in trees]
+    _dedupe_names(trees)
+    old = [tr.name for tr in trees]
+    new = unique_names(raw, [tr.headers for tr in trees], source_name)
+    for tr, name, before in zip(trees, new, old):
+        tr.name = name
+        if tr.name != before:
+            tr.headers[LEGACY_NAME] = before
 
 
 def import_pgn_text(pgn_text: str, side: str = "none", source_name: str = "",
@@ -82,7 +144,7 @@ def import_pgn_text(pgn_text: str, side: str = "none", source_name: str = "",
             continue
         tree = tree_from_game(game, side)
         kept.append((tree, game))
-    _dedupe_names([tr for tr, _g in kept])
+    _apply_names([tr for tr, _g in kept], source_name)
     trees: list[RepertoireTree] = []
     for tree, game in kept:
         log.extend(pgn_errors.issues_for_game(game, source_name, tree.name))

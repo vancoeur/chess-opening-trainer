@@ -34,6 +34,7 @@ class PositionTrainer:
         self._alt_book = alt_book or {}
         self._alt_trees = alt_trees or {}
         self.switched_chapter: str | None = None   # Name, wenn zuletzt ins andere Kapitel gewechselt
+        self.switched_tree = None                    # derselbe Wechsel als Baum (Namen sind nicht eindeutig)
         self.side = side
         # auto_opponent=True: Gegnerzüge werden automatisch gespielt (Standard).
         # False: der Nutzer spielt die Gegnerzüge selbst (muss ein vorbereiteter Ast sein).
@@ -152,6 +153,7 @@ class PositionTrainer:
             self.tree = tree
             self.node = tree.nodes[node.parent_id]
             self.switched_chapter = tree.name
+            self.switched_tree = tree
             return True
         return False
 
@@ -180,6 +182,7 @@ class PositionTrainer:
         played_san = self.board.san(played)
         sol = self.expected_solution()
         self.switched_chapter = None
+        self.switched_tree = None
         if played.uci() not in self.expected_moves() and self._switch_to_other_chapter(played.uci()):
             pass                                   # richtig — steht in einem anderen Kapitel
         elif played.uci() not in self.expected_moves():

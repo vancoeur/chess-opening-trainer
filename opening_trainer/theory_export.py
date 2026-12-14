@@ -324,6 +324,7 @@ def build_export(report: th.TheoryReport, program_version: str = "", commit: str
         "compare_same_conditions": report.compare_same_conditions,
         "thresholds": report.thresholds,
         "analysis_mode": "history" if report.history else "position",
+        "max_plies": report.max_plies,       # None = ganze Linien; sonst nur bis zu dieser Halbzug-Grenze
         "evaluation_basis_legend": BASIS_LEGEND,
     }
     status = {
@@ -383,6 +384,7 @@ def report_from_export(doc: dict) -> th.TheoryReport:
         engine_info={k: v for k, v in m["engine"].items() if k != "fingerprint"},
         thresholds=m.get("thresholds", {}), compare_same_conditions=m.get("compare_same_conditions", True),
         chapters=list(m.get("chapters", [])), occurrences=st.get("occurrences", 0),
+        max_plies=m.get("max_plies"),
         positions=list(doc.get("positions", [])), sources=list(m.get("pgn_sources", [])),
         pgn_validation=st.get("pgn_validation", {}))
     for r in doc.get("own_moves", []):
