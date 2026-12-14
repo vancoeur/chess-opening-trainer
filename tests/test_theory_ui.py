@@ -226,3 +226,22 @@ def test_ply_limit_input_is_persisted_and_used(tmp_path, monkeypatch):
     _wait(page)
     assert page.report.max_plies == 4
     assert page.report.progress.total == pv.total_limited
+
+
+def test_long_chapter_heading_does_not_widen_the_first_column(tmp_path, monkeypatch):
+    """Achims Fund 2026-12-14: eine lange Zwischenzeile machte »Priorität« so breit, dass die
+    Begründung kaum noch zu sehen war."""
+    win, page, _ = _win(tmp_path, monkeypatch)
+    page.start()
+    _wait(page)
+    win.resize(1280, 800)
+    win.show()
+    QtWidgets.QApplication.processEvents()
+    page._fit_columns()
+    before = page.table.columnWidth(0)
+    head = next(page.table.item(r, 0) for r in range(page.table.rowCount())
+                if page.table.item(r, 0).data(tp._HEADER_ROLE))
+    text = head.text() + " — 1.d4 d5 2.c4 e6 3.Nf3 Nf6 4.g3 Nc6 5.Bg2 Bd6 6.O-O O-O 7.Nc3 dxc4" * 2
+    head.setText(text)
+    page._fit_columns()
+    assert page.table.columnWidth(0) == before and head.text() == text

@@ -1435,11 +1435,19 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         shrink, stretch = getattr(self, "_fit", (set(), n - 1))
         hh = tb.horizontalHeader()
         hh.setStretchLastSection(False)
+        # Kapitel-Zwischenzeilen spannen alle Spalten, Qt misst ihren Text aber in Spalte 0 mit:
+        # während des Messens leeren
+        heads = [(it, it.text()) for it in (tb.item(r, 0) for r in range(tb.rowCount()))
+                 if it is not None and it.data(_HEADER_ROLE)]
+        for it, _text in heads:
+            it.setText("")
         widths = []
         for c in range(n):
             hh.setSectionResizeMode(c, QtWidgets.QHeaderView.ResizeToContents)
             widths.append(hh.sectionSize(c))
             hh.setSectionResizeMode(c, QtWidgets.QHeaderView.Interactive)
+        for it, text in heads:
+            it.setText(text)
         # Platz für die senkrechte Bildlaufleiste immer freihalten (sie erscheint erst
         # nach dem Füllen — sonst stünde die letzte Spalte ein paar Punkte über)
         avail = tb.width() - 2 * tb.frameWidth() - tb.verticalScrollBar().sizeHint().width()
