@@ -22,6 +22,7 @@ unabhängig davon, was vorher gerechnet wurde (langsamer).
 from __future__ import annotations
 
 import hashlib
+import struct
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +38,9 @@ _IRRELEVANT_OPTIONS = {"Debug Log File", "Ponder", "Move Overhead", "nodestime",
 _NETWORK_OPTIONS = ("EvalFile", "EvalFileSmall")
 
 _sha_memo: dict = {}
+
+
+_identity_memo: dict = {}
 
 
 def file_sha256(path: str | Path) -> str | None:
@@ -111,17 +115,101 @@ def analysis_key(board: chess.Board, history: bool = False) -> str:
     return f"{position_key(board)} hist:{hashlib.sha256(trail.encode()).hexdigest()[:16]}"
 
 
+# Stockfish 18 der App: dieselben Rechenbytes, je nach macOS-Version anders signiert. Unter dieser
+# Kennung liegen die bisherigen Analysen (SHA-256 der bis Dezember 2026 ausgelieferten Datei).
+_KNOWN_BUILDS = {
+    "5676a276dc1da99da657c968e2c0a2b1d3e86e113cea3579b40595632b887987":
+        "7701f2224a3d34711629d0398ade63fc50261a70c282bec90f3e909326ec757f",
+}
+
+
+def _macho_sections(fh, base: int):
+    """(Name, Dateioffset, Länge) aller Abschnitte eines 64-Bit-Mach-O ab ``base``."""
+    fh.seek(base)
+    head = fh.read(32)
+    if len(head) < 32 or head[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("kein Mach-O")
+    cputype, cpusubtype, _type, ncmds, sizeofcmds = struct.unpack_from("<5I", head, 4)
+    cmds = fh.read(sizeofcmds)
+    pos, sections = 0, []
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", cmds, pos)
+        if cmd == 0x19:                                                   # LC_SEGMENT_64
+            nsects = struct.unpack_from("<I", cmds, pos + 64)[0]
+            for i in range(nsects):
+                at = pos + 72 + 80 * i
+                length, offset = struct.unpack_from("<QI", cmds, at + 40)
+                name = f"{cputype}.{cpusubtype}." + cmds[at:at + 32].hex()
+                sections.append((name, base + offset if offset else 0, length))
+        if size < 8:
+            raise ValueError("kaputtes Mach-O")
+        pos += size
+    if not sections:
+        raise ValueError("Mach-O ohne Abschnitte")
+    return sections
+
+
+def _macho_code_sha256(path: Path) -> str | None:
+    """SHA-256 nur über Code und Daten eines Mach-O — unabhängig von der Signatur, die sich
+    beim Bauen der App ändern kann. None, wenn es kein lesbares Mach-O ist."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+            if head[:4] == b"\xca\xfe\xba\xbe":                            # mehrere Prozessoren
+                count = struct.unpack(">I", head[4:8])[0]
+                if not 0 < count <= 8:
+                    return None
+                table = fh.read(20 * count)
+                bases = [struct.unpack_from(">I", table, 20 * i + 8)[0] for i in range(count)]
+            else:
+                bases = [0]
+            h = hashlib.sha256()
+            for base in bases:
+                for name, offset, length in _macho_sections(fh, base):
+                    h.update(f"{name}:{length};".encode())
+                    if not offset:                                        # nur Platzhalter (bss)
+                        continue
+                    fh.seek(offset)
+                    while length:
+                        chunk = fh.read(min(length, 1 << 20))
+                        if not chunk:
+                            return None
+                        h.update(chunk)
+                        length -= len(chunk)
+    except (OSError, ValueError, struct.error):
+        return None
+    return h.hexdigest()
+
+
+def binary_identity(path: str | Path) -> str | None:
+    """Kennung der Engine-Datei für den Zwischenspeicher: beim Mac-Programm ohne Signatur,
+    sonst die SHA-256 der ganzen Datei. None, wenn nicht lesbar."""
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    memo_key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
+    if memo_key not in _identity_memo:
+        code = _macho_code_sha256(p)
+        ident = _KNOWN_BUILDS.get(code, f"code:{code}") if code else file_sha256(p)
+        if ident is None:
+            return None
+        _identity_memo[memo_key] = ident
+    return _identity_memo[memo_key]
+
+
 def engine_fingerprint(engine, path: str | None = None, multipv: int = 1,
                        clear_hash: bool = False, history: bool = False) -> str:
     """Kurzer, stabiler Schlüssel für »dieselbe Engine unter denselben Bedingungen«.
 
-    Enthält: Name/Autor, SHA-256 der Binärdatei (falls Pfad bekannt), die
+    Enthält: Name/Autor, Kennung der Binärdatei (``binary_identity``, falls Pfad bekannt), die
     verwendeten neuronalen Netze (eingebettet bzw. SHA-256 externer Dateien),
     alle ergebnisrelevanten UCI-Optionen, MultiPV, »Hash leeren« und die
     Analyseart (stellungs-/historienbezogen)."""
     parts = [str(engine.id.get("name", "")), str(engine.id.get("author", ""))]
     if path:
-        sha = file_sha256(path)
+        sha = binary_identity(path)
         parts.append(f"bin:{sha}" if sha else f"bin?:{path}")
     parts.append(repr(sorted(network_files(engine, path).items())))
     config = {}

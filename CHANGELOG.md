@@ -12,6 +12,9 @@ The interface is bilingual (English/German); version numbers follow
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.
 
+**Fixed: a new code signature no longer invalidates the stored engine analyses.** The engine is now identified
+by its code and data, not by the whole file; analyses stored so far are used again.
+
 **Changed: unnamed chapters are named from the data in the file.** A chapter called »?« (typical for ChessBase
 exports) is now named after its player field or file name preceded by the ECO code (»E05/01 · Katalanisch«), and for
 these chapters the ECO code in the file wins over guessing from the moves. Named chapters keep their titles.
