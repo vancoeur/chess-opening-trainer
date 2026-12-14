@@ -99,7 +99,10 @@ class RepertoireTree:
             if nags and not existing.nags:
                 existing.nags = list(nags)
             return existing
-        node = RepertoireNode(id=_new_id(), move_uci=move_uci, parent_id=parent_id,
+        nid = _new_id()
+        while nid in self.nodes:       # 32-Bit-Zufall: in großen Kapiteln kommt das vor —
+            nid = _new_id()            # sonst überschreibt der neue Zug still einen alten
+        node = RepertoireNode(id=nid, move_uci=move_uci, parent_id=parent_id,
                               comment=comment, nags=list(nags or []))
         self.nodes[node.id] = node
         self.nodes[parent_id].children_ids.append(node.id)
