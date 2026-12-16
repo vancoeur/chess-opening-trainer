@@ -12,6 +12,14 @@ The interface is bilingual (English/German); version numbers follow
 A large release: a new look, a much faster start, a restructured start page, the theory analysis
 (Stockfish and master practice over your whole repertoire) and many fixes since 1.6.3.
 
+**Please note when updating: the editor now writes your changes back into your PGN file.** Only the changed
+chapter is rewritten; before the first change a copy of the old file is put into `PGN-Sicherungen` in the data
+folder. If a chapter cannot be written safely, the change stays in the app only. The sample openings are never
+written.
+
+**Added: a settings page** (language, appearance, board colour, evaluation bar) and a new typeface (Hanken
+Grotesk).
+
 **Changed: new look for all pages**, following a fresh design.
 
 **Changed: Home and Due today no longer show the same thing.** Home now shows the next gap in your repertoire (or,
@@ -83,8 +91,8 @@ continuation is not a mistake. Misses and newly learned moves return at the end 
 line. Weak spots, Blitz and single-position drills are unchanged.
 
 **Changed: much faster pages.** Start page 2.3 s → 0.04 s, »Drill weak spots« 2.8 s → 0.04 s,
-Progress 2.5 s → 0.3 s, Accuracy & mistakes 1.9 s → 0.2 s, app start 3.1 s → 1.0 s, language switch
-6 s → 2 s (measured with the author's real data). Training events are indexed by position, each
+Progress 2.5 s → 0.3 s, Accuracy & mistakes 1.9 s → 0.2 s, language switch
+6 s → 2 s (measured with a large repertoire). Training events are indexed by position, each
 chapter's own positions are cached until the chapter changes, ECO titles are memoized per move
 sequence. Results unchanged.
 
@@ -97,11 +105,7 @@ without a code at the end). Chapters with the same ECO title show their moves un
 (at least 10 plies); if that would take more than 16 plies or the main lines are identical, the
 own chapter name is added in brackets — no two entries look alike any more.
 
-**Added: language switch always visible.** »Deutsch | English« buttons at the bottom of the
-sidebar (same labels in both languages, active one highlighted) — one click back to German
-without searching the View menu.
-
-**Changed: practice that doesn't overwhelm (Stufe 1 of the 2026-12-08 review).**
+**Changed: practice that doesn't overwhelm.**
 - **No new positions while the backlog is large:** with more than **60** reviews due, »Due
   today« brings no new positions; the home page says so. New positions return once the pile
   is smaller.

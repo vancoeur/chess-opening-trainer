@@ -284,7 +284,7 @@ Hier **baust und korrigierst** du Bäume.
 - Oben den Baum wählen oder **„Neuer Baum"** (fragt die Seite).
 - **Zug aufs Brett spielen** = anhängen oder navigieren. So baust du Varianten: an einer Stellung einen zweiten eigenen Zug oder weitere Gegner-Antworten hinzufügen.
 - Die **eingerückte Zugliste** rechts ist klickbar (💬 = Kommentar).
-- Knöpfe: **„Zur Hauptlinie"**, **„Zug löschen"**, **„✏ Kommentar"**, **Seite**, **„Als PGN exportieren"**, **„🗑 Baum löschen"**. Jede Änderung wird sofort gespeichert.
+- Knöpfe: **„Zur Hauptlinie"**, **„Zug löschen"**, **„✏ Kommentar"**, **Seite**, **„Als PGN exportieren"**, **„🗑 Baum löschen"**. Jede Änderung wird sofort gespeichert. Stammt das Kapitel aus einer PGN-Datei, schreibt die App **genau dieses Kapitel in die Datei zurück**; vor der ersten Änderung legt sie eine Kopie der alten Datei im Ordner **PGN-Sicherungen** (Datenordner) an. Geht das nicht sicher, bleibt die Änderung nur in der App (mit Hinweis). Die mitgelieferten Beispiele werden nie beschrieben.
 - **„Zug löschen"** fragt vorher nach und sagt, wie viele Züge dahinter mitgehen. **„Rückgängig"** (⌘Z) nimmt die letzten Änderungen zurück (Zug eintragen, löschen, zur Hauptlinie, Kommentar, Seite). Bloßes Anklicken eines vorhandenen Zuges ändert nichts.
 
 ---
@@ -360,9 +360,8 @@ sofort um und merkt sich die Wahl; im Dunkelmodus stellt sie automatisch ein pas
 Brett ein), **Brettfarbe** (Grün/Holz/Blau/Grau), **Sprache** (Deutsch/English,
 sofort umschaltbar) und **»Bewertungsbalken zeigen«**.
 
-**Sprache immer sichtbar:** Ganz unten in der Seitenleiste stehen zwei Knöpfe **»Deutsch«** und
-**»English«** (die aktive Sprache ist farbig). Ein Klick schaltet um — die Knöpfe heißen in beiden
-Sprachen gleich, so findet man den Rückweg auch in der englischen Oberfläche.
+**Einstellungen:** Ganz unten in der Seitenleiste führt **„Einstellungen"** auf eine Seite mit
+Sprache, Erscheinungsbild, Brettfarbe und Bewertungsbalken an einem Ort.
 
 **Bewertungsbalken und Drehknopf an jedem Brett:** Alle Bretter (Editor, Üben,
 Repertoire-Baum, Gegen Stockfish, Explorer, Partie-Betrachter, Theorieanalyse) haben links
@@ -414,7 +413,7 @@ Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
 
 - **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ Freigegeben …"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
 - **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
-- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *Tiefe in Halbzügen*; das Suchprofil (Standard „Theorieanalyse" = Tiefe 22) steht in den **Feineinstellungen** von Schritt ①.
+- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *Tiefe in Halbzügen*; das Suchprofil (Standard „Theorieanalyse" = Tiefe 22) steht unter **Feineinstellungen → Weitere Einstellungen → Genauigkeit & Quellen …**.
 
 ### 16.2 Die drei Arbeitsschritte
 

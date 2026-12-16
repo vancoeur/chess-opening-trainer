@@ -84,7 +84,7 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
   can drill exactly those, most-missed first.
 - **Build & edit repertoires — with variations:** loading a PGN keeps its
   **branches and comments**; or build and correct a repertoire move by move in
-  the **in-app editor** (add lines, promote a variation to the main line, delete,
+  the **in-app editor** (changes to a loaded file are written back into that PGN, with a backup copy first; add lines, promote a variation to the main line, delete,
   comment, export back to PGN).
 - **Practice on the board** (drag or click-click) with automatic opponent
   replies; or **free-play a tree** to step through a whole line end to end —

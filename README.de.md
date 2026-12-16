@@ -86,7 +86,7 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
   Fehler*), damit du gezielt genau die übst — die häufigsten Fehler zuerst.
 - **Repertoires bauen & bearbeiten — mit Varianten:** beim Laden einer PGN
   bleiben **Verzweigungen und Kommentare** erhalten; oder du baust und korrigierst
-  ein Repertoire Zug für Zug im **eingebauten Editor** (Linien anhängen, eine
+  ein Repertoire Zug für Zug im **eingebauten Editor** (Änderungen an geladenen Dateien werden in die PGN zurückgeschrieben, vorher mit Sicherungskopie; Linien anhängen, eine
   Variante zur Hauptlinie machen, löschen, kommentieren, als PGN exportieren).
 - **Am Brett üben** (Ziehen oder Klick-Klick) mit automatischen Gegnerzügen; oder
   einen **Baum frei durchspielen** — eine ganze Linie am Stück wiederholen, auf

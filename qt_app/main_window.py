@@ -1697,6 +1697,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if path is None:
                 raise WritebackError(t(f"die Datei »{src_name}« ist nicht (eindeutig) geladen",
                                        f"the file »{src_name}« is not (uniquely) loaded"))
+            if path.resolve() == sample_pgn_path().resolve():   # liegt im App-Paket: nie hineinschreiben
+                raise WritebackError(t("die Beispiel-Datei gehört zum Programm",
+                                       "the sample file is part of the program"))
             first = path not in self._wb_backed_up
             res = write_chapter_back(path, before_paths, tr, data_dir() / "PGN-Sicherungen",
                                      make_backup=first)

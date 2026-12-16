@@ -101,3 +101,13 @@ def test_file_changed_outside_falls_back_to_app_only(tmp_path, monkeypatch):
     assert caro.headers.get("_from_source") == "Schwarz.pgn"
     assert "⚠" in win.editor_file_note.text()
     assert not (data / "PGN-Sicherungen").exists()
+
+
+def test_sample_file_in_the_program_is_never_written(tmp_path, monkeypatch):
+    import qt_app.main_window as mw
+    win, pgn, data, caro = _win(tmp_path, monkeypatch)
+    monkeypatch.setattr(mw, "sample_pgn_path", lambda: pgn)
+    win._editor_goto_node(_node(caro, "e2e4", "c7c6", "d2d4", "d7d5").id)
+    _play(win, "e4e5")
+    assert pgn.read_text(encoding="utf-8") == PGN
+    assert "⚠" in win.editor_file_note.text()
