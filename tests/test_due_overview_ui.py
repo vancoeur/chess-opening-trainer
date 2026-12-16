@@ -43,7 +43,7 @@ def test_overview_lists_openings_and_forecast(tmp_path, monkeypatch):
     win._open_due_overview()
     assert win.stack.currentIndex() == 11
     ftext = win.due_overview_forecast.text()
-    assert "Due today:" in ftext and "this week:" in ftext
+    assert "today" in ftext and "next seven days" in ftext
     # zwei Eröffnungen als Zeilen (mit Knopf-Widgets)
     rows = [win.due_overview_list.item(i) for i in range(win.due_overview_list.count())]
     widgets = [win.due_overview_list.itemWidget(it) for it in rows]
@@ -84,10 +84,10 @@ def test_due_badge_only_for_due_openings(tmp_path, monkeypatch):
     tree = win.tree_store.all()[0]
     row = {"tree": tree, "name": tree.name, "due": 3, "new": 1, "recall": 0}
     due_row = win._due_overview_row(row)                       # Referenz halten (Qt räumt sonst ab)
-    badges = due_row.findChildren(QtWidgets.QLabel, "duebadge")
-    assert [b.text() for b in badges] == ["3 due"]
+    nums = due_row.findChildren(QtWidgets.QLabel, "duenum")
+    assert [b.text() for b in nums] == ["3"]
     idle_row = win._due_overview_row({**row, "due": 0})
-    assert not idle_row.findChildren(QtWidgets.QLabel, "duebadge")
+    assert not idle_row.findChildren(QtWidgets.QLabel, "duenum")
 
 
 def test_line_labels_make_equal_titles_distinct():
@@ -144,7 +144,7 @@ def test_row_and_big_button_numbers_match_what_is_asked(tmp_path, monkeypatch):
         shown += [int(x.split()[0]) for x in texts if x.endswith(" new")]
         assert not any(x.endswith(" due") for x in texts)        # nichts fällig -> keine »0 due«
     assert sorted(shown) == expected
-    assert f"({len(win._due_items())} new)" in win.due_overview_all_btn.text()
+    assert f"{len(win._due_items())} new" in win.due_overview_all_btn.toolTip()
     assert "at most" in win.due_overview_rules.text()
 
 

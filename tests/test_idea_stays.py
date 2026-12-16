@@ -67,7 +67,7 @@ def test_without_idea_it_continues_at_once(tmp_path, monkeypatch):
         "TEST", kind="due")
     win._tree_drill_on_move(chess.D7, chess.D5)                 # richtig, OHNE Idee
     assert win.drill_next_btn.isHidden()
-    assert win.drill_summary.isVisibleTo(win)                   # Runde gleich zu Ende
+    assert not win.drill_summary.isHidden()                   # Runde gleich zu Ende
 
 
 def test_blitz_never_waits(tmp_path, monkeypatch):

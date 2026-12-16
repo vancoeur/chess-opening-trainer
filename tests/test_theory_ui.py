@@ -65,7 +65,9 @@ def test_scopes_select_the_right_chapters(tmp_path, monkeypatch):
     assert page.selected_trees() == [] and not page.start_btn.isEnabled()
     page.color.setCurrentIndex(0)
     page.scope.setCurrentIndex(1)
-    assert page.file.currentData() == "Weiss.pgn" and len(page.selected_trees()) == 2
+    assert page.file.currentData() is None and page.selected_trees() == [] and not page.start_btn.isEnabled()
+    page.file.setCurrentIndex(page.file.findData("Weiss.pgn"))
+    assert len(page.selected_trees()) == 2
     page.scope.setCurrentIndex(2)
     assert page.chapters.count() == 2 and page.selected_trees() == []
     page.chapters.item(1).setCheckState(QtCore.Qt.Checked)
@@ -245,3 +247,33 @@ def test_long_chapter_heading_does_not_widen_the_first_column(tmp_path, monkeypa
     head.setText(text)
     page._fit_columns()
     assert page.table.columnWidth(0) == before and head.text() == text
+
+
+def test_results_of_another_ply_limit_are_marked_as_outdated(tmp_path, monkeypatch):
+    """Achims Fund 2026-12-14: Grenze auf 10 gestellt, die Liste zeigte weiter den Lauf mit 11 —
+    ohne jeden Hinweis."""
+    win, page, _ = _win(tmp_path, monkeypatch)
+    page.start()
+    _wait(page)
+    assert page.step_states()[0] == "done" and page.stale_lbl.isHidden()
+    page.ply_spin.setValue(3)
+    assert not page.stale_lbl.isHidden() and "20" in page.stale_lbl.text() and "3" in page.stale_lbl.text()
+    assert page.step_states() == ["next", "later", "later"] and "✓" not in page.start_btn.text()
+    page.ply_spin.setValue(20)
+    assert page.stale_lbl.isHidden() and page.step_states()[0] == "done"
+    page.ply_unlimited.setChecked(True)
+    assert not page.stale_lbl.isHidden()
+
+
+def test_progress_shows_the_variation_in_book_notation(tmp_path, monkeypatch):
+    _w, page, _ = _win(tmp_path, monkeypatch)
+    text = page.progress_text(th.Progress(total=1, current_chapter="K", current_path="1.c4 1…e6 2.g3 2…d5"))
+    assert "1.c4 e6 2.g3 d5" in text and "1…e6" not in text
+
+
+def test_findings_default_to_revision_list_from_high_priority(tmp_path, monkeypatch):
+    """Achim: standardmäßig nur Revisionen und hohe Priorität — kein »Keine Beanstandung«."""
+    _win_, page, _e = _win(tmp_path, monkeypatch)
+    assert page.view.currentData() == tp.VIEW_REV
+    assert page.min_prio.currentData() == th.PRIO_RANK[th.PRIO_HIGH]
+    assert page.tabs.currentIndex() == 0 and page.tabs._btns[0].isChecked()

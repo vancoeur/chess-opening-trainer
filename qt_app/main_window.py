@@ -8,6 +8,7 @@ import random
 import json
 
 import chess
+import html
 import chess.pgn
 from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork
 
@@ -35,7 +36,10 @@ from qt_app.board_view import (
     set_ui_palette,
 )
 from qt_app import i18n
+from qt_app import fonts
 from qt_app.board_panel import BoardPanel, EvalService
+from qt_app.ui_blocks import ElidedLabel, MoveGrid, ThinProgress
+from qt_app.fonts import qss
 from qt_app import ui_style
 from qt_app.i18n import n_, plural_, t
 from opening_trainer.mastery import mastery_bucket, summarize_mastery
@@ -51,29 +55,63 @@ UI_THEMES = {
     # Richtung »Modern macOS« (Design-Team 2026-12-01): EINE Akzentfarbe (Blau) für Hell und Dunkel,
     # ruhige Grautöne, alle Schrift/Grund-Paare ≥ 4,5 : 1 (tests/test_ui_style.py prüft das).
     "light": dict(
-        bg="#f4f6f9", card="#ffffff", side="#eef1f5", header="#eef1f5",
-        text="#1d1f23", muted="#5b6470", border="#dfe3e9", neutral="#d5dae1",
-        accent="#2c69ad", accent_h="#255b97", accent_dis="#c9d6e6", on_accent_dis="#ffffff",
-        hover="#e8edf3", press="#dde4ec", sel="#e4edf8", scroll="#c3cbd5", herotint="#e8f0fa",
-        on_accent="#ffffff", ok="#276b43", okbg="#e3f2e8", bad="#b3261e", name="light",
+        bg="#ffffff", card="#ffffff", side="#eceef1", header="#eceef1",
+        text="#171b22", muted="#545c69", border="#d8dce2", field="#b9c0ca", neutral="#d8dce2",
+        accent="#1f5fae", accent_h="#174a89", accent_dis="#c9d6e6", on_accent_dis="#ffffff",
+        hover="#dfe3e8", press="#d3d8df", sel="#e3ecf7", scroll="#c3cbd5", herotint="#f4f6f8",
+        on_accent="#ffffff", ok="#1e6b43", okbg="#e3f2e8", bad="#b3261e", warn="#b45309", name="light",
     ),
     "dark": dict(
         bg="#1f2226", card="#2a2e33", side="#24282d", header="#24282d",
-        text="#eceef1", muted="#9aa0a8", border="#3a3f46", neutral="#3a3f46",
+        text="#eceef1", muted="#9aa0a8", border="#3a3f46", field="#505760", neutral="#3a3f46",
         accent="#5b9be0", accent_h="#74abe6", accent_dis="#34495f", on_accent_dis="#9aa0a8",
         hover="#30353b", press="#363c43", sel="#212d3b", scroll="#4a5059", herotint="#26354a",
-        on_accent="#0f1720", ok="#7cc79a", okbg="#22352b", bad="#f08a7e", name="dark",
+        on_accent="#0f1720", ok="#7cc79a", okbg="#22352b", bad="#f08a7e", warn="#e0a15a", name="dark",
     ),
 }
 # Passende Brettfarbe je Oberflächen-Theme (klassisches Grün passt zu beiden).
-THEME_BOARD = {"light": "green", "dark": "green"}
+THEME_BOARD = {"light": "modern", "dark": "modern"}
 
 
 # Typografie: durchgängig klare, serifenlose Schrift (Lucida Grande — klassischer,
 # ruhiger Mac-App-Look), auch für Überschriften. FONT_SERIF zeigt bewusst auf
 # dieselbe Schrift, damit nirgends Serifen erscheinen.
-FONT_SANS = "'Lucida Grande', -apple-system, 'Helvetica Neue', Arial, sans-serif"
+FONT_SANS = "'Hanken Grotesk', '.AppleSystemUIFont', 'Helvetica Neue', Arial, sans-serif"
 FONT_SERIF = FONT_SANS
+
+
+NAV_ICONS = {
+    "home": '<path d="M3 9l7-6 7 6v8H3z"/>',
+    "due": '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4M13 2v4"/>',
+    "blitz": '<circle cx="10" cy="11" r="6.5"/><path d="M10 7.5V11l2 2M8 2h4"/>',
+    "free": '<path d="M6 4l10 6-10 6z"/>',
+    "tree": '<circle cx="5" cy="10" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="15" cy="15" r="2"/><path d="M7 9l6-3M7 11l6 3"/>',
+    "all": '<path d="M4 5h12M4 10h12M4 15h12"/>',
+    "editor": '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
+    "progress": '<path d="M3 15l5-5 3 3 6-7"/>',
+    "stats": '<circle cx="10" cy="10" r="7"/><path d="M7.5 7.5l5 5M12.5 7.5l-5 5"/>',
+    "games": '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M10 3v14M3 10h14"/>',
+    "check": '<path d="M4 10l4 4 8-9"/>',
+    "explorer": '<circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/>',
+    "engine": '<rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/>',
+    "theory": '<path d="M4 17V9M10 17V3M16 17v-5"/>',
+    "settings": '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>',
+}
+
+
+def nav_icon_dir(theme: dict) -> str:
+    """Schreibt die Seitenleisten-Symbole (Linienbilder) in der Textfarbe des Themes."""
+    import tempfile
+    from pathlib import Path
+    d = Path(tempfile.gettempdir()) / "opening_trainer_ui" / ("nav_" + theme.get("name", "x"))
+    d.mkdir(parents=True, exist_ok=True)
+    for key, body in NAV_ICONS.items():
+        txt = (f'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" '
+               f'stroke="{theme["text"]}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{body}</svg>')
+        f = d / f"{key}.svg"
+        if not f.exists() or f.read_text(encoding="utf-8") != txt:
+            f.write_text(txt, encoding="utf-8")
+    return d.as_posix()
 
 
 def build_style(t: dict) -> str:
@@ -85,7 +123,7 @@ def build_style(t: dict) -> str:
 
 def _base_style(t: dict, R: int) -> str:
     return f"""
-QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: {FONT_SANS}; font-size: 14px; }}
+QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: {FONT_SANS}; font-size: 15px; }}
 QLabel#name, QLabel#brand, QLabel#heroT, QLabel#cardN, QLabel#cathead, QLabel#navgroup {{ font-family: {FONT_SERIF}; }}
 QLabel {{ background: transparent; color: {t['text']}; }}
 QLabel[tone="ok"] {{ color: {t['ok']}; font-weight: bold; }}
@@ -93,57 +131,127 @@ QLabel[tone="bad"] {{ color: {t['bad']}; font-weight: bold; }}
 QLabel#heroT[tone="bad"] {{ color: {t['bad']}; }}
 QLabel#status[tone="ok"] {{ color: {t['ok']}; }}
 QLabel#status[tone="bad"] {{ color: {t['bad']}; }}
-QLabel#eyebrow {{ color: {t['accent']}; font-size: 12px; font-weight: 700; }}
-QLabel#pagehead {{ background: {t['header']}; color: {t['text']}; font-size: 15px; font-weight: 700; padding: 11px 20px; border-bottom: 1px solid {t['border']}; }}
-QLabel#name    {{ font-size: 27px; font-weight: 800; color: {t['text']}; }}
-QLabel#drillname {{ font-size: 15px; font-weight: 600; color: {t['text']}; }}
-QLabel#hint    {{ color: {t['muted']}; font-size: 14px; }}
-QLabel#note    {{ color: {t['muted']}; font-size: 13px; font-style: italic; }}
-QLabel#status  {{ font-size: 15px; color: {t['text']}; }}
-QLabel#due     {{ color: {t['muted']}; font-size: 13px; }}
-QLabel#empty   {{ color: {t['muted']}; font-size: 16px; }}
-QLabel#rowname {{ font-size: 15px; font-weight: 600; color: {t['text']}; }}
-QLabel#rowsub  {{ font-size: 12px; color: {t['muted']}; }}
-QLabel#duebadge {{ font-size: 12px; font-weight: 700; background: {t['accent']}; color: {t['on_accent']}; border-radius: 9px; padding: 2px 9px; }}
-QLabel#duename {{ font-size: 13px; font-weight: 600; color: {t['text']}; }}
-QLabel#cathead {{ color: {t['text']}; font-size: 18px; font-weight: 800; padding: 14px 4px 6px 4px; }}
-QLabel#subhead {{ color: {t['accent']}; font-size: 14px; font-weight: 700; padding: 8px 4px 3px 22px; }}
+QLabel#drilleyebrow {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#stepnum {{ {qss("knopf")} border-radius: 18px; background: {t['border']}; color: {t['muted']}; }}
+QLabel#stepnum[step_state="next"] {{ background: {t['accent']}; color: {t['on_accent']}; }}
+QLabel#stepnum[step_state="done"] {{ background: {t['ok']}; color: {t['on_accent']}; }}
+QLabel#steptitle {{ {qss("text_gross")} font-weight: 600; }}
+QFrame#evalcard {{ border: 1px solid {t['border']}; border-radius: 10px; }}
+QFrame#evalcard QLabel {{ border: none; }}
+QListWidget#findlist {{ border: none; }}
+QListWidget#findlist::item {{ border-radius: 10px; }}
+QListWidget#findlist::item:selected {{ background: {t['sel']}; }}
+QPushButton#linkbtn {{ background: transparent; border: none; color: {t['accent']}; padding: 4px 0; {qss("knopf")} }}
+QPushButton#linkbtn:hover {{ text-decoration: underline; }}
+QFrame#rule {{ background: {t['border']}; border: none; }}
+QPushButton#seg2 {{ background: transparent; border: none; border-radius: 10px; padding: 8px 18px; {qss("knopf")} }}
+QLabel#bignum2 {{ {qss('hinweistitel')} color: {t['text']}; }}
+QLabel#linklabel {{ color: {t['accent']}; {qss('klein_fett')} }}
+QLabel#stepnum {{ background: {t['field']}; border-radius: 14px; {qss('klein_fett')} color: {t['text']}; }}
+QLabel#okeyebrow {{ color: {t['ok']}; {qss('knopf')} }}
+QFrame#statcard {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; }}
+QFrame#statcard[checked="true"] {{ border: 2px solid {t['accent']}; }}
+QLabel#bignum3 {{ {qss("hinweistitel")} color: {t['text']}; background: transparent; }}
+QPushButton#danger {{ color: {t['bad']}; }}
+QPushButton#dangerlink {{ background: transparent; border: none; color: {t['bad']}; padding: 4px 0; {qss("knopf")} }}
+QPushButton#dangerlink:hover {{ text-decoration: underline; }}
+QFrame#hline {{ background: {t['border']}; border: none; }}
+QToolButton#swatch {{ background: transparent; border: 2px solid transparent; border-radius: {R}px; padding: 6px; color: {t['text']}; {qss('klein')} }}
+QToolButton#swatch:checked {{ border: 2px solid {t['accent']}; }}
+QPushButton#seg2:checked {{ background: {t['card']}; color: {t['text']}; }}
+QWidget#segwrap {{ background: {t['side']}; border-radius: 12px; }}
+QLabel#drillhint {{ {qss("text_gross")} color: {t['muted']}; }}
+QLabel#drillhint[tone="ok"] {{ color: {t['ok']}; }}
+QLabel#drillhint[tone="bad"] {{ color: {t['bad']}; }}
+QFrame#sumcard {{ background: {t['side']}; border: none; border-radius: 10px; }}
+QLabel#bignum[tone="bad"] {{ color: {t['bad']}; }}
+QLabel#bignum {{ {qss("kennzahl")} color: {t['text']}; }}
+QLabel#bigcap {{ {qss("text_gross")} color: {t['text']}; }}
+QLabel#relnote {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#relnote[tone="ok"] {{ color: {t['ok']}; }}
+QLabel#relnote[tone="bad"] {{ color: {t['bad']}; }}
+QLabel#sectitle {{ {qss("hinweistitel")} color: {t['text']}; }}
+QLabel#drilltitle {{ {qss("aufgabe")} color: {t['text']}; }}
+QLabel#drilltitle[tone="ok"] {{ color: {t['ok']}; }}
+QLabel#drilltitle[tone="bad"] {{ color: {t['bad']}; }}
+QLabel#progresstext {{ {qss("text")} color: {t['text']}; }}
+QLabel#zugtitle {{ {qss("knopf")} color: {t['text']}; }}
+QFrame#zugbox {{ border: none; border-top: 1px solid {t['border']}; background: transparent; }}
+QLabel#mgnum {{ {qss("text_gross")} color: {t['muted']}; }}
+QLabel#mgmove {{ {qss("text_gross")} color: {t['text']}; }}
+QLabel#mgmove[last="true"] {{ {qss("zugfolge_aktuell")} }}
+QLabel#mgask {{ {qss("zugfolge_aktuell")} color: {t['accent']}; }}
+QLabel#eyebrow {{ color: {t['accent']}; {qss("schild")} }}
+QLabel#pagehead {{ background: {t['header']}; color: {t['text']}; {qss("knopf")} padding: 11px 20px; border-bottom: 1px solid {t['border']}; }}
+QWidget#tabbar {{ background: {t['bg']}; border-bottom: 1px solid {t['border']}; }}
+QPushButton#tabbtn {{ background: transparent; color: {t['muted']}; padding: 10px 20px; border: none; border-bottom: 2px solid transparent; border-radius: 0; {qss("klein_fett")} }}
+QPushButton#tabbtn:hover {{ color: {t['text']}; background: transparent; }}
+QPushButton#tabbtn:checked {{ color: {t['accent']}; border-bottom: 2px solid {t['accent']}; background: transparent; }}
+QLabel#name    {{ {qss("befundsatz")} color: {t['text']}; }}
+QLabel#drillname {{ {qss("unterabschnitt")} color: {t['text']}; }}
+QLabel#hint    {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#note    {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#status  {{ {qss("text")} color: {t['text']}; }}
+QLabel#due     {{ color: {t['muted']}; {qss("beschriftung")} }}
+QLabel#empty   {{ color: {t['muted']}; {qss("text")} }}
+QLabel#rowname {{ {qss("klein_fett")} color: {t['text']}; }}
+QLabel#rowsub  {{ {qss("beschriftung")} color: {t['muted']}; }}
+QLabel#duebadge {{ {qss("schild")} background: {t['accent']}; color: {t['on_accent']}; border-radius: 9px; padding: 2px 9px; }}
+QListWidget#plainlist {{ background: transparent; border: none; outline: none; }}
+QListWidget#plainlist::item {{ background: transparent; border: none; border-bottom: 1px solid {t['border']}; margin: 0; }}
+QListWidget#plainlist::item:hover {{ background: {t['hover']}; }}
+QListWidget#plainlist::item:selected {{ background: {t['sel']}; border-bottom: 1px solid {t['border']}; }}
+QLabel#duenum {{ {qss("zahl_fett")} color: {t['text']}; }}
+QLabel#duename {{ {qss("klein_fett")} color: {t['text']}; }}
+QLabel#cathead {{ color: {t['text']}; {qss("hinweistitel")} padding: 14px 4px 6px 4px; }}
+QLabel#subhead {{ color: {t['accent']}; {qss("klein_fett")} padding: 8px 4px 3px 22px; }}
 
-QPushButton {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; font-weight: 600; }}
+QPushButton {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; {qss("knopf")} }}
 QPushButton:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton:pressed {{ background: {t['press']}; }}
 QPushButton:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
-QPushButton#primary {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; font-weight: 700; padding: 7px 18px; }}
+QPushButton#primary {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; {qss("knopf_haupt")} padding: 7px 18px; }}
 QPushButton#primary:hover {{ background: {t['accent_h']}; border-color: {t['accent_h']}; }}
 QPushButton#primary:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
-QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; font-weight: 600; }}
+QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 15px; color: {t['text']}; {qss("knopf")} }}
 QPushButton#more:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#more:pressed {{ background: {t['press']}; }}
 QPushButton#more:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
 QPushButton#boardflip {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 0px; color: {t['text']}; font-size: 14px; font-weight: 700; }}
 QPushButton#boardflip:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#boardflip:pressed {{ background: {t['press']}; }}
-QPushButton#link {{ background: transparent; border: none; padding: 2px 0; color: {t['accent']}; font-size: 12px; text-align: left; }}
+QPushButton#link {{ background: transparent; border: none; padding: 2px 0; color: {t['accent']}; {qss("klein_fett")} text-align: left; }}
 QPushButton#link:hover {{ color: {t['accent_h']}; text-decoration: underline; }}
 QPushButton#seg {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 7px 14px; color: {t['text']}; }}
 QPushButton#seg:hover {{ background: {t['hover']}; }}
-QPushButton#seg:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; font-weight: 700; }}
+QPushButton#seg:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; color: {t['on_accent']}; {qss("knopf")} }}
 
 /* Seitenleiste (feste Navigation links) */
 QWidget#sidebar {{ background: {t['side']}; border-right: 1px solid {t['border']}; }}
 QScrollArea#sidebarscroll, QScrollArea#sidebarscroll > QWidget > QWidget {{ background: {t['side']}; border: none; }}
-QLabel#brand {{ font-size: 17px; font-weight: 800; color: {t['text']}; padding: 2px 6px 2px 6px; }}
-QLabel#navgroup {{ color: {t['accent']}; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 13px 8px 4px 8px; }}
-QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['text']}; font-size: 14px; font-weight: 500; }}
-QPushButton#nav:hover {{ background: {t['sel']}; }}
-QPushButton#navon {{ text-align: left; background: {t['accent']}; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['on_accent']}; font-size: 14px; font-weight: 700; }}
+QLabel#brand {{ {qss("programmname")} color: {t['text']}; padding: 2px 6px 2px 6px; }}
+QLabel#navgroup {{ color: {t['muted']}; {qss("navigation_gruppe")} padding: 14px 12px 4px 12px; }}
+QPushButton#nav {{ text-align: left; background: transparent; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['text']}; {qss("navigation")} }}
+QPushButton#nav:hover {{ background: {t['hover']}; }}
+QPushButton#navon {{ text-align: left; background: {t['card']}; border: none; border-radius: {R}px; padding: 7px 12px; color: {t['text']}; {qss("klein_fett")} }}
 
 /* Dashboard-Karten der Startseite */
 QFrame#hero {{ background: {t['herotint']}; border: 1px solid {t['accent']}; border-radius: 16px; }}
 QFrame#statcard {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: 14px; }}
-QLabel#heroT {{ font-size: 21px; font-weight: 800; color: {t['text']}; }}
-QLabel#cardN {{ font-size: 26px; font-weight: 800; color: {t['text']}; }}
-QLabel#cardL {{ font-size: 13px; color: {t['muted']}; }}
+QLabel#heroT {{ {qss("abschnitt")} color: {t['text']}; }}
+QPushButton#tlink {{ background: transparent; border: none; padding: 4px 0 4px 10px; color: {t['accent']}; {qss("klein_fett")} }}
+QPushButton#tlink:hover {{ color: {t['accent_h']}; text-decoration: underline; }}
+QLabel#navbadge {{ background: transparent; color: {t['accent']}; {qss("schild")} }}
+QLabel#thead {{ color: {t['muted']}; {qss("tabellenkopf")} }}
+QLabel#bighead {{ {qss("befundsatz")} color: {t['text']}; }}
+QLabel#lead {{ {qss("einleitung")} color: {t['muted']}; }}
+QLabel#h2 {{ {qss("abschnitt")} color: {t['text']}; }}
+QLabel#statn {{ {qss("zahl_fett")} color: {t['text']}; }}
+QLabel#trname {{ {qss("klein_fett")} }}
+QLabel#trcount {{ {qss("klein_fett")} color: {t['text']}; }}
+QFrame#trow {{ border-top: 1px solid {t['border']}; }}
+QLabel#cardN {{ {qss("befundsatz")} color: {t['text']}; }}
+QLabel#cardL {{ {qss("klein")} color: {t['muted']}; }}
 
 QWidget#libraryrow {{ background: transparent; }}
 QListWidget#library {{ background: transparent; border: none; }}
@@ -534,6 +642,15 @@ class SideColumn(QtWidgets.QWidget):
         return QtCore.QSize(self._width(), super().minimumSizeHint().height())
 
 
+class _CommentEdit(QtWidgets.QPlainTextEdit):
+    """Kommentarfeld: meldet, wenn der Fokus verlassen wird (dann wird gespeichert)."""
+    focusLost = QtCore.Signal()
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self.focusLost.emit()
+
+
 class MainWindow(QtWidgets.QMainWindow):
     _sparRequested = QtCore.Signal(str, int, int)
     _sparEvalRequested = QtCore.Signal(str)
@@ -555,7 +672,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.line_notes = LineNotes.load(self.notes_path)
         self._side_filter = None  # None=alle, "white", "black", "none"
         self.search_query = ""
-        self._progress_filter = "alle"  # Fortschritt-Filter: alle | sitzt | wackelt | neu
+        self._progress_filter = "wackelt"  # (Entwurf: startet bei »Wackelt«)  # Fortschritt-Filter: alle | sitzt | wackelt | neu
         self._explorer_board = None      # chess.Board des Explorer-Browsens
         self._explorer_seed_plies = 0
         self._explorer_cache: dict = {}  # fen -> ExplorerResult (schont die API)
@@ -666,9 +783,9 @@ class MainWindow(QtWidgets.QMainWindow):
         _sys_lang = "de" if QtCore.QLocale.system().name().startswith("de") else "en"
         i18n.set_language(self._eval_settings.value("language", _sys_lang, type=str))
         # Brettfarbe aus den Einstellungen anwenden, bevor die Bretter gebaut werden.
-        self._board_theme = self._eval_settings.value("board_theme", "green", type=str)
+        self._board_theme = self._eval_settings.value("board_theme", "modern", type=str)
         if self._board_theme not in BOARD_THEMES:
-            self._board_theme = "green"
+            self._board_theme = "modern"
         set_board_theme(self._board_theme)
         # Oberflächen-Theme (hell/dunkel) — wird im Stylesheet angewandt.
         self._ui_theme = self._eval_settings.value("ui_theme", "light", type=str)
@@ -722,8 +839,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # der größten Zeilen-Schrift (15 px), damit nichts klemmt.
         _app0 = QtWidgets.QApplication.instance()
         if _app0 is not None:
-            _f = QtGui.QFont("Avenir Next")
-            _f.setPixelSize(16)
+            fonts.load_fonts()                          # Hanken Grotesk (aus assets/fonts)
+            _f = fonts.font("text")
+            _f.setPixelSize(17)                         # etwas größer als die Zeilen-Schrift
             _app0.setFont(_f)
         self._build_ui()
         self._build_menu()
@@ -752,8 +870,8 @@ class MainWindow(QtWidgets.QMainWindow):
         folder_act.setShortcut(QtGui.QKeySequence("Shift+Ctrl+O"))         # ⇧⌘O
         folder_act.triggered.connect(lambda: self._load_folder_dialog())
         file_menu.addSeparator()
-        manage_act = file_menu.addAction(t("Geladene Repertoires verwalten …", "Manage loaded repertoires …"))
-        manage_act.triggered.connect(self._manage_sources)
+        manage_act = file_menu.addAction(t("Geladene Dateien verwalten …", "Manage loaded files …"))
+        manage_act.triggered.connect(self._open_sources_page)
         trees_act = file_menu.addAction(t("Eigene Bäume verwalten/aufräumen …", "Manage/clean custom trees …"))
         trees_act.triggered.connect(self._manage_trees)
         reset_act = file_menu.addAction(t("Repertoire leeren …", "Clear repertoire …"))
@@ -790,6 +908,7 @@ class MainWindow(QtWidgets.QMainWindow):
         theme_group = QtGui.QActionGroup(self)
         self._board_actions = {}
         for code, label in [
+            ("modern", t("Modern (grau)", "Modern (grey)")),
             ("green", t("Grün", "Green")),
             ("brown", t("Holz", "Wood")),
             ("blue", t("Blau", "Blue")),
@@ -928,6 +1047,12 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self.stack.setCurrentIndex(min(idx, self.stack.count() - 1))
         self._restore_pages_after_rebuild(theory_snap, tuv_was_running, viewer_was_analysing, tuv_shown_sig)
+        if self.stack.currentIndex() in (15, 16, 17, 18):
+            self._refresh_subpage(self.stack.currentIndex())
+        try:
+            self._refresh_home()                 # füllt auch die Zahl neben »Heute fällig« in der Seitenleiste
+        except Exception:  # noqa: BLE001
+            pass
         self._editor_update_undo()          # neuer »Rückgängig«-Knopf: Zustand der Historie zeigen
         self._nav_history[:] = keep_history
         self._nav_current = self.stack.currentIndex()
@@ -1156,67 +1281,92 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- Repertoire-Editor (Bäume bauen/korrigieren) --------------------
     def _build_editor_page(self) -> QtWidgets.QWidget:
+        from qt_app.ui_blocks import SegCombo
         page = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(24)
+        top = QtWidgets.QHBoxLayout(page)
+        top.setContentsMargins(44, 36, 44, 24)
+        top.setSpacing(30)
 
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(10)
+        left.addWidget(self._lbl("name", t("Repertoire-Editor", "Repertoire editor")))
+        left.addSpacing(8)
         self.editor_board = BoardView(square_size=62)   # 62: Platz für Balken + Drehknopf
         self.editor_board.edit_mode = True
         self.editor_board.moveRequested.connect(self._editor_on_move)
         self.editor_panel = BoardPanel(self.editor_board, self.eval_service)
-        layout.addWidget(self.editor_panel, 0, QtCore.Qt.AlignTop)
+        self.editor_panel.setMaximumWidth(50 * 8 + 80)     # Entwurf: Brett deutlich kleiner, damit die Zugliste Platz hat
+        left.addWidget(self.editor_panel, 0, QtCore.Qt.AlignTop)
+
+        nav = QtWidgets.QHBoxLayout()
+        nav.setSpacing(8)
+        prev_btn = QtWidgets.QPushButton("‹")
+        next_btn = QtWidgets.QPushButton("›")
+        for b_, d in ((prev_btn, -1), (next_btn, 1)):
+            b_.setObjectName("more")
+            b_.setFixedWidth(44)
+            b_.setCursor(QtCore.Qt.PointingHandCursor)
+            b_.clicked.connect(lambda _=False, dd=d: self._editor_step(dd))
+            nav.addWidget(b_)
+        start_btn = QtWidgets.QPushButton(t("Grundstellung", "Start position"))
+        start_btn.setObjectName("more")
+        start_btn.clicked.connect(self._editor_goto_root)
+        self.editor_undo_btn = QtWidgets.QPushButton(t("Rückgängig", "Undo"))
+        self.editor_undo_btn.setObjectName("more")
+        self.editor_undo_btn.setEnabled(False)
+        self.editor_undo_btn.clicked.connect(self._editor_undo)
+        self._page_shortcut(page, QtGui.QKeySequence.StandardKey.Undo, self._editor_undo)   # ⌘Z
+        nav.addWidget(start_btn)
+        nav.addWidget(self.editor_undo_btn)
+        nav.addStretch(1)
+        left.addLayout(nav)
+        self.editor_hint = self._plain_label(t(
+            "Spiel einen Zug auf dem Brett, um ihn anzuhängen. Ein anderer Zug an derselben Stelle "
+            "wird zur Nebenvariante.",
+            "Play a move on the board to add it. A different move at the same place becomes a side line."))
+        self.editor_hint.setObjectName("hint")
+        self.editor_hint.setWordWrap(True)
+        self.editor_hint.setMaximumWidth(520)
+        left.addWidget(self.editor_hint)
+        left.addStretch(1)
+        top.addLayout(left, 0)
 
         side = QtWidgets.QVBoxLayout()
-        side.setSpacing(10)
+        side.setSpacing(12)
+        self.editor_tree_combo = ui_style.Combo()
+        self.editor_tree_combo.setMinimumWidth(490)   # lange ECO-Namen lesbar
+        self.editor_tree_combo.currentIndexChanged.connect(self._editor_combo_changed)
+        side.addWidget(self.editor_tree_combo)
 
-        eyebrow = QtWidgets.QLabel(t("REPERTOIRE-EDITOR", "REPERTOIRE EDITOR"))
-        eyebrow.setObjectName("eyebrow")
-        side.addWidget(eyebrow)
+        self.editor_side_combo = SegCombo()
+        for code, label in [("white", t("Weiß", "White")), ("black", t("Schwarz", "Black")), ("none", t("Keine", "None"))]:
+            self.editor_side_combo.addItem(label, code)
+        self.editor_side_combo.currentIndexChanged.connect(self._editor_side_changed)
+        seg_row = QtWidgets.QHBoxLayout()
+        seg_row.addWidget(self.editor_side_combo, 0)
+        seg_row.addStretch(1)
+        side.addLayout(seg_row)
 
         row = QtWidgets.QHBoxLayout()
-        self.editor_tree_combo = ui_style.Combo()
-        self.editor_tree_combo.setMinimumWidth(490)   # lange ECO-Namen lesbar; das Brett gibt Platz ab
-        self.editor_tree_combo.currentIndexChanged.connect(self._editor_combo_changed)
-        new_btn = QtWidgets.QPushButton(t("＋ Neuer Baum", "＋ New tree"))
-        new_btn.setObjectName("more")
+        row.setSpacing(22)
+        self.editor_train_btn = QtWidgets.QPushButton(t("Diesen Baum üben", "Train this tree"))
+        self.editor_train_btn.setObjectName("linkbtn")
+        self.editor_train_btn.clicked.connect(lambda: self._start_tree_drill(self.editor_tree))
+        new_btn = QtWidgets.QPushButton(t("Neuer Baum", "New tree"))
+        new_btn.setObjectName("linkbtn")
         new_btn.clicked.connect(self._editor_new_tree)
-        del_tree_btn = QtWidgets.QPushButton(t("🗑 Baum löschen", "🗑 Delete tree"))
-        del_tree_btn.setObjectName("more")
+        export_btn = QtWidgets.QPushButton(t("Als PGN exportieren", "Export as PGN"))
+        export_btn.setObjectName("linkbtn")
+        export_btn.clicked.connect(self._editor_export)
+        del_tree_btn = QtWidgets.QPushButton(t("Baum löschen", "Delete tree"))
+        del_tree_btn.setObjectName("dangerlink")
         del_tree_btn.clicked.connect(self._editor_delete_tree)
-        # Baumname bekommt die volle Breite (kein abgeschnittener Name); Knöpfe darunter
-        side.addWidget(self.editor_tree_combo)
-        row.addWidget(new_btn, 0)
-        row.addWidget(del_tree_btn, 0)
+        for b_ in (self.editor_train_btn, new_btn, export_btn, del_tree_btn):
+            b_.setCursor(QtCore.Qt.PointingHandCursor)
+            row.addWidget(b_)
         row.addStretch(1)
         side.addLayout(row)
 
-        side_row = QtWidgets.QHBoxLayout()
-        side_row.addWidget(QtWidgets.QLabel(t("Seite:", "Side:")))
-        self.editor_side_combo = ui_style.Combo()
-        for code, label in [("white", t("Weiß", "White")), ("black", t("Schwarz", "Black")), ("none", "—")]:
-            self.editor_side_combo.addItem(label, code)
-        self.editor_side_combo.currentIndexChanged.connect(self._editor_side_changed)
-        side_row.addWidget(self.editor_side_combo, 0)
-        side_row.addStretch(1)
-        side.addLayout(side_row)
-
-        self.editor_train_btn = QtWidgets.QPushButton(t("▶  Diesen Baum üben", "▶  Train this tree"))
-        self.editor_train_btn.setObjectName("primary")
-        self.editor_train_btn.clicked.connect(lambda: self._start_tree_drill(self.editor_tree))
-        side.addWidget(self.editor_train_btn, 0, QtCore.Qt.AlignLeft)
-
-        self.editor_hint = self._plain_label(t(
-            "Spiel Züge aufs Brett, um Varianten anzuhängen. Klick einen Zug im Zugtext, "
-            "um dorthin zu springen. Für eine zweite Gegner-Antwort: zum Zug davor "
-            "zurückspringen und einen anderen Zug spielen — er erscheint eingerückt als Nebenvariante (⎇).",
-            "Play moves on the board to add lines. Click a move in the move text to jump there. "
-            "For a second opponent reply: jump back to the move before and play a different "
-            "move — it appears indented as a side line (⎇).",
-        ))
-        self.editor_hint.setObjectName("hint")
-        self.editor_hint.setWordWrap(True)
-        side.addWidget(self.editor_hint)
         # Ergebnis des Zurückschreibens in die PGN-Datei (B6) — Hinweiszeile statt Fenster
         self.editor_file_note = self._plain_label("")
         self.editor_file_note.setObjectName("hint")
@@ -1229,42 +1379,85 @@ class MainWindow(QtWidgets.QMainWindow):
         self.editor_moves.moveActivated.connect(lambda _g, n: self._editor_goto_node(n["node_id"]))
         side.addWidget(self.editor_moves, 1)
 
-        actions = QtWidgets.QHBoxLayout()
-        for label_de, label_en, slot in [
-            ("Zur Hauptlinie", "To main line", self._editor_promote),
-            ("Zug löschen", "Delete move", self._editor_delete),
-            ("✏ Kommentar", "✏ Comment", self._editor_comment),
-        ]:
-            b = QtWidgets.QPushButton(t(label_de, label_en))
-            b.setObjectName("more")
-            b.clicked.connect(lambda _=False, s=slot: s())
-            actions.addWidget(b)
-        side.addLayout(actions)
+        head = QtWidgets.QHBoxLayout()
+        head.setSpacing(22)
+        self.editor_move_title = self._lbl("rowname", "")
+        head.addWidget(self.editor_move_title, 1)
+        self.editor_promote_btn = QtWidgets.QPushButton(t("Zur Hauptlinie machen", "Make main line"))
+        self.editor_promote_btn.setObjectName("linkbtn")
+        self.editor_promote_btn.clicked.connect(lambda: self._editor_promote())
+        self.editor_delete_btn = QtWidgets.QPushButton(t("Zug löschen", "Delete move"))
+        self.editor_delete_btn.setObjectName("dangerlink")
+        self.editor_delete_btn.clicked.connect(lambda: self._editor_delete())
+        for b_ in (self.editor_promote_btn, self.editor_delete_btn):
+            b_.setCursor(QtCore.Qt.PointingHandCursor)
+            head.addWidget(b_)
+        side.addLayout(head)
+        side.addWidget(self._lbl("hint", t("Kommentar", "Comment")))
+        self.editor_comment_edit = _CommentEdit()
+        self.editor_comment_edit.setFixedHeight(84)
+        self.editor_comment_edit.setPlaceholderText(t("Kommentar zu diesem Zug …", "Comment on this move …"))
+        self.editor_comment_edit.focusLost.connect(self._editor_comment_commit)
+        side.addWidget(self.editor_comment_edit)
+        self.editor_save_note = self._plain_label(t(
+            "Änderungen schreibt der Editor in deine PGN-Datei zurück und legt vorher eine Sicherung an.",
+            "The editor writes changes back to your PGN file and makes a backup first."))
+        self.editor_save_note.setObjectName("hint")
+        self.editor_save_note.setWordWrap(True)
+        side.addWidget(self.editor_save_note)
 
-        nav = QtWidgets.QHBoxLayout()
-        start_btn = QtWidgets.QPushButton(t("⟲ Grundstellung", "⟲ Start position"))
-        start_btn.setObjectName("more")
-        start_btn.clicked.connect(self._editor_goto_root)
-        export_btn = QtWidgets.QPushButton(t("Als PGN exportieren …", "Export as PGN …"))
-        export_btn.setObjectName("more")
-        export_btn.clicked.connect(self._editor_export)
-        self.editor_undo_btn = QtWidgets.QPushButton(t("Rückgängig", "Undo"))
-        self.editor_undo_btn.setObjectName("more")
-        self.editor_undo_btn.setEnabled(False)
-        self.editor_undo_btn.clicked.connect(self._editor_undo)
-        self._page_shortcut(page, QtGui.QKeySequence.StandardKey.Undo, self._editor_undo)   # ⌘Z
-        nav.addWidget(self.editor_undo_btn)
-        nav.addWidget(start_btn)
-        nav.addWidget(export_btn)
-        side.addLayout(nav)
-
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        side.addWidget(back, 0, QtCore.Qt.AlignLeft)
-
-        layout.addLayout(side, 1)
+        top.addLayout(side, 1)
         return page
+
+    def _editor_step(self, d: int) -> None:
+        """‹ › : einen Zug zurück / vor (vor = Hauptlinie)."""
+        tr = self.editor_tree
+        if tr is None or self.editor_node not in tr.nodes:
+            return
+        node = tr.nodes[self.editor_node]
+        if d < 0 and node.parent_id is not None:
+            self._editor_goto_node(node.parent_id)
+        elif d > 0 and node.children_ids:
+            self._editor_goto_node(node.children_ids[0])
+
+    def _editor_show_node(self) -> None:
+        """Kopf über dem Kommentarfeld: gewählter Zug + dessen Kommentar."""
+        tr = self.editor_tree
+        on_move = (tr is not None and self.editor_node in tr.nodes and self.editor_node != tr.root_id)
+        for w in (self.editor_promote_btn, self.editor_delete_btn, self.editor_comment_edit):
+            w.setEnabled(on_move)
+        self.editor_comment_edit.blockSignals(True)
+        if not on_move:
+            self.editor_move_title.setText(t("Kein Zug gewählt", "No move selected"))
+            self.editor_comment_edit.setPlainText("")
+        else:
+            node = tr.nodes[self.editor_node]
+            try:
+                board = chess.Board()
+                for u in tr.path_to(node.id)[:-1]:
+                    board.push_uci(u)
+                san = board.san(chess.Move.from_uci(node.move_uci))
+                num = f"{board.fullmove_number}." if board.turn == chess.WHITE else f"{board.fullmove_number}…"
+                self.editor_move_title.setText(num + self._reptree_germ(san))
+            except Exception:  # noqa: BLE001
+                self.editor_move_title.setText(node.move_uci or "")
+            if self.editor_comment_edit.toPlainText() != node.comment:
+                self.editor_comment_edit.setPlainText(node.comment)
+        self.editor_comment_edit.blockSignals(False)
+
+    def _editor_comment_commit(self) -> None:
+        tr = self.editor_tree
+        if tr is None or self.editor_node not in tr.nodes or self.editor_node == tr.root_id:
+            return
+        node = tr.nodes[self.editor_node]
+        text = self.editor_comment_edit.toPlainText().strip()
+        if text == (node.comment or "").strip():
+            return
+        self._editor_snapshot(t("Kommentar", "Comment"))
+        self._editor_make_permanent()
+        node.comment = text
+        self._editor_save()
+        self._editor_render_list()
 
     def _open_editor(self) -> None:
         trees = self.tree_store.all()
@@ -1338,7 +1531,7 @@ class MainWindow(QtWidgets.QMainWindow):
                   "gelesen. Hier löschen hätte deshalb keine dauerhafte Wirkung.\n\n"
                   "So wirst du es los:\n"
                   "• das Kapitel in der PGN-Datei entfernen, oder\n"
-                  "• die ganze Datei ausladen: Datei → Geladene Repertoires verwalten.",
+                  "• die ganze Datei ausladen: Einstellungen → Geladene Dateien.",
                   f"»{name}« comes from the file »{src}« and is read from it again at every "
                   "start, so deleting it here would have no lasting effect.\n\n"
                   "To get rid of it:\n"
@@ -1419,6 +1612,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "Setz oben die Seite (Weiß/Schwarz), um diesen Baum zu üben.",
             "Set the side (White/Black) above to train this tree."))
         self._editor_render_list()
+        self._editor_show_node()
 
     def _editor_make_permanent(self) -> None:
         """Vor der ersten Änderung eines Kapitels aus einer PGN-Datei den Stand merken.
@@ -1667,27 +1861,52 @@ class MainWindow(QtWidgets.QMainWindow):
     # ---- Baum üben (positions-basiert, additiv neben dem normalen Training) ----
     def _build_tree_drill_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(24)
+        pv = QtWidgets.QVBoxLayout(page)
+        pv.setContentsMargins(44, 36, 44, 30)
+        pv.setSpacing(20)
+        # Kopfzeile wie im Entwurf: »Runde beenden« · Stand · dünner Fortschrittsbalken
+        self.drill_top = QtWidgets.QWidget()
+        top = QtWidgets.QHBoxLayout(self.drill_top)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(20)
+        self.drill_back_btn = QtWidgets.QPushButton(t("Runde beenden", "End round"))
+        self.drill_back_btn.setObjectName("more")
+        self.drill_back_btn.clicked.connect(self._go_back)   # zur vorigen Seite
+        top.addWidget(self.drill_back_btn)
+        self.drill_progress_lbl = QtWidgets.QLabel("")
+        self.drill_progress_lbl.setObjectName("progresstext")
+        self.drill_progress_lbl.setTextFormat(QtCore.Qt.RichText)
+        top.addWidget(self.drill_progress_lbl)
+        self.drill_progress_bar = ThinProgress()
+        self._style_drill_bar()
+        top.addWidget(self.drill_progress_bar, 1)
+        pv.addWidget(self.drill_top)
+        layout = QtWidgets.QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(44)
+        pv.addLayout(layout, 1)
 
         self.tree_drill_board = BoardView(square_size=70)
+        self.tree_drill_board.set_preferred_square(70)
         self.tree_drill_board.moveRequested.connect(self._tree_drill_on_move)
         self.drill_panel = BoardPanel(self.tree_drill_board, self.eval_service)
-        layout.addWidget(self.drill_panel, 0, QtCore.Qt.AlignTop)
+        layout.addWidget(self.drill_panel, 5, QtCore.Qt.AlignTop)
 
         side = QtWidgets.QVBoxLayout()
-        side.setSpacing(12)
-        self.drill_eyebrow = QtWidgets.QLabel(t("BAUM ÜBEN", "TRAIN TREE"))
-        self.drill_eyebrow.setObjectName("eyebrow")
-        side.addWidget(self.drill_eyebrow)
+        side.setSpacing(24)
+        head = QtWidgets.QVBoxLayout()
+        head.setSpacing(4)
+        self.drill_eyebrow = QtWidgets.QLabel(t("Baum üben", "Train tree"))
+        self.drill_eyebrow.setObjectName("drilleyebrow")
+        head.addWidget(self.drill_eyebrow)
+        side.addLayout(head)
         # Blitz-Anzeige: Uhr + Punktestand (nur im Blitz-Modus sichtbar).
         self.blitz_bar = QtWidgets.QWidget()
         bb = QtWidgets.QHBoxLayout(self.blitz_bar)
         bb.setContentsMargins(0, 0, 0, 0)
         bb.setSpacing(16)
-        self.blitz_clock = QtWidgets.QLabel("⏱ 60")
-        self.blitz_clock.setObjectName("heroT")
+        self.blitz_clock = QtWidgets.QLabel("60")
+        self.blitz_clock.setObjectName("bignum")
         self.blitz_score_label = QtWidgets.QLabel(t("Punkte: 0", "Score: 0"))
         self.blitz_score_label.setObjectName("heroT")
         bb.addWidget(self.blitz_clock)
@@ -1717,12 +1936,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_name = self._plain_label("—")
         self.tree_drill_name.setObjectName("drillname")   # kleiner als ein Seitentitel
         self.tree_drill_name.setWordWrap(True)
-        side.addWidget(self.tree_drill_name)
+        head.addWidget(self.tree_drill_name)
+        self.drill_free_head = QtWidgets.QWidget()
+        fh = QtWidgets.QVBoxLayout(self.drill_free_head)
+        fh.setContentsMargins(0, 0, 0, 0)
+        fh.setSpacing(2)
+        fh.addWidget(self._lbl("name", t("Frei durchspielen", "Free-play")))
+        fh.addWidget(self._lbl("hint", t("Ohne Uhr und ohne Lernplan.", "No clock, no schedule.")))
+        self.drill_free_head.setVisible(False)
+        self.drill_title = QtWidgets.QLabel(t("Du bist am Zug", "Your move"))
+        self.drill_title.setObjectName("drilltitle")
+        self.drill_title.setWordWrap(True)
+        side.addWidget(self.drill_title)
         # Linien-Kontext: die Züge bis zur aktuellen Stellung (»wo bin ich?«).
-        self.tree_drill_line = self._plain_label("")
-        self.tree_drill_line.setObjectName("hint")
-        self.tree_drill_line.setWordWrap(True)
-        side.addWidget(self.tree_drill_line)
+        self.tree_drill_line = MoveGrid()
+        zug_box = QtWidgets.QFrame()
+        zug_box.setObjectName("zugbox")
+        zb = QtWidgets.QVBoxLayout(zug_box)
+        zb.setContentsMargins(0, 18, 0, 0)
+        zb.setSpacing(10)
+        zh = QtWidgets.QLabel(t("Zugfolge", "Move list"))
+        zh.setObjectName("zugtitle")
+        zb.addWidget(zh)
+        zb.addWidget(self.tree_drill_line)
+        self.drill_zugbox = zug_box
+        side.addWidget(zug_box)
         # »Idee zu dieser Stellung«: Kommentar des vorgesehenen Zuges (falls vorhanden).
         self.tree_drill_note = self._plain_label("")
         self.tree_drill_note.setObjectName("note")
@@ -1730,9 +1968,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_note.setVisible(False)
         side.addWidget(self.tree_drill_note)
         self.tree_drill_status = self._plain_label("")
-        self.tree_drill_status.setObjectName("status")
+        self.tree_drill_status.setObjectName("drillhint")
         self.tree_drill_status.setWordWrap(True)
-        self.tree_drill_status.setMinimumHeight(48)
+        self.tree_drill_status.setMinimumHeight(30)
         side.addWidget(self.tree_drill_status)
         # Bleibende Feedback-Zeile (überdauert den Wechsel zur nächsten Stellung):
         # zeigt nach jeder Antwort, wann die Stellung wieder fällig wird.
@@ -1790,13 +2028,10 @@ class MainWindow(QtWidgets.QMainWindow):
         again.clicked.connect(self._tree_drill_restart)
         btns.addWidget(sol)
         btns.addWidget(again)
+        btns.addStretch(1)
         side.addWidget(self.drill_action_row)
         side.addStretch(1)
 
-        self.drill_back_btn = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        self.drill_back_btn.setObjectName("more")
-        self.drill_back_btn.clicked.connect(self._go_back)   # zur vorigen Seite
-        side.addWidget(self.drill_back_btn, 0, QtCore.Qt.AlignLeft)
 
         # Tasten beim Üben (nur auf dieser Seite): Lösung zeigen = Anfangsbuchstabe in
         # der Oberflächensprache (DE »L«ösung, EN »S«how solution; der Sprachwechsel baut
@@ -1808,7 +2043,18 @@ class MainWindow(QtWidgets.QMainWindow):
                            ("Space", self._drill_continue)):
             self._page_shortcut(page, keys, slot)
 
-        layout.addLayout(side, 1)
+        # Reihenfolge wie im Entwurf: Kopf · Titel + Hinweis · Knöpfe · Zugfolge · Häkchen
+        while side.count():
+            side.takeAt(0)
+        for w in (self.blitz_bar, self.blitz_go_btn, self.tree_drill_combo, self.drill_title,
+                  self.tree_drill_status, self.tree_drill_note, self.drill_next_btn,
+                  self.drill_action_row, self.tree_drill_feedback, self.drill_summary,
+                  self.drill_zugbox, self.drill_manual_check, self.drill_learn_check):
+            side.addWidget(w, 0, QtCore.Qt.AlignLeft if w in (self.blitz_go_btn, self.drill_next_btn) else QtCore.Qt.Alignment())
+        side.insertLayout(0, head)
+        side.insertWidget(0, self.drill_free_head)
+        side.addStretch(1)
+        layout.addLayout(side, 4)
         return page
 
     def _page_shortcut(self, page: QtWidgets.QWidget, keys, slot) -> None:
@@ -1855,7 +2101,18 @@ class MainWindow(QtWidgets.QMainWindow):
         tree = self._drill_tree or self.editor_tree
         if tree is None or tree.id not in self.tree_store.trees:
             trees = self.tree_store.all()
-            tree = trees[0] if trees else None
+            tree = None
+            if len(trees) == 1:
+                tree = trees[0]
+            elif trees:                       # nicht still einen Baum wählen: du suchst ihn aus
+                names = [self._tname(tr) for tr in trees]
+                pick, ok = QtWidgets.QInputDialog.getItem(
+                    self, t("Frei durchspielen", "Free play"),
+                    t("Welche Eröffnung möchtest du durchspielen?", "Which opening do you want to play through?"),
+                    names, 0, False)
+                if not ok:
+                    return
+                tree = trees[names.index(pick)]
         if tree is None:
             QtWidgets.QMessageBox.information(
                 self, t("Keine Bäume", "No trees"),
@@ -1878,7 +2135,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_learn_active = False           # Lern-Modus einer Tagessitzung nicht mitschleppen (sonst Brett taub)
         self._drill_manual = self.drill_manual_check.isChecked()  # Häkchen ist maßgeblich (Tagessitzung setzte es intern auf False)
         self.tree_drill_feedback.setText("")
-        self.drill_eyebrow.setText(t("BAUM ÜBEN", "TRAIN TREE"))
+        self._set_drill_mode(t("BAUM ÜBEN", "TRAIN TREE"))
         self.tree_drill_combo.setVisible(True)
         self.drill_manual_check.setVisible(True)
         self.drill_learn_check.setVisible(False)   # Learn-Modus nur in der Tagessitzung
@@ -1936,45 +2193,72 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- „Heute fällig": Übersicht + stellungs-basierte Tagessitzung ----
     def _build_due_overview_page(self) -> QtWidgets.QWidget:
+        """»Heute fällig« wie im Entwurf: Titel + Zählzeile links, großer Knopf rechts, darunter eine
+        ruhige Tabelle (Eröffnung · Farbe · Fällig · Üben)."""
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
-
-        # Kopf wie die anderen Listen-Seiten: Zurück oben-links + Titel.
-        header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        outer.addLayout(header)
+        outer.setContentsMargins(44, 36, 44, 24)
+        outer.setSpacing(6)
+        head = QtWidgets.QHBoxLayout()
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(6)
         title = QtWidgets.QLabel(t("Heute fällig", "Due today"))
         title.setObjectName("name")
-        outer.addWidget(title)
-
+        left.addWidget(title)
         self.due_overview_forecast = self._plain_label("")
         self.due_overview_forecast.setObjectName("hint")
-        self.due_overview_forecast.setWordWrap(True)
-        outer.addWidget(self.due_overview_forecast)
-
+        self.due_overview_forecast.setTextFormat(QtCore.Qt.RichText)
+        left.addWidget(self.due_overview_forecast)
+        head.addLayout(left, 1)
+        self.due_overview_all_btn = QtWidgets.QPushButton(t("Alle üben", "Train all"))
+        self.due_overview_all_btn.setObjectName("primary")
+        self.due_overview_all_btn.clicked.connect(lambda: self._start_due_session())
+        head.addWidget(self.due_overview_all_btn, 0, QtCore.Qt.AlignTop)
+        outer.addLayout(head)
+        self.due_rules_toggle = QtWidgets.QPushButton(t("▸ So wird gezählt", "▸ How this is counted"))
+        self.due_rules_toggle.setObjectName("linkbtn")
+        self.due_rules_toggle.setCursor(QtCore.Qt.PointingHandCursor)
+        outer.addWidget(self.due_rules_toggle, 0, QtCore.Qt.AlignLeft)
         self.due_overview_rules = self._plain_label("")      # wie die Zahlen zustande kommen
         self.due_overview_rules.setObjectName("rowsub")
         self.due_overview_rules.setWordWrap(True)
+        self.due_overview_rules.setVisible(False)
         outer.addWidget(self.due_overview_rules)
 
-        self.due_overview_all_btn = QtWidgets.QPushButton(t("▶  Alles üben", "▶  Train all"))
-        self.due_overview_all_btn.setObjectName("primary")
-        self.due_overview_all_btn.clicked.connect(lambda: self._start_due_session())
-        outer.addWidget(self.due_overview_all_btn, 0, QtCore.Qt.AlignLeft)
-
+        def _toggle_rules() -> None:
+            on = not self.due_overview_rules.isVisible()
+            self.due_overview_rules.setVisible(on)
+            self.due_rules_toggle.setText(t("▾ So wird gezählt", "▾ How this is counted") if on
+                                          else t("▸ So wird gezählt", "▸ How this is counted"))
+        self.due_rules_toggle.clicked.connect(_toggle_rules)
+        outer.addSpacing(10)
+        # Kopfzeile der Tabelle
+        self.due_table_head = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(self.due_table_head)
+        hl.setContentsMargins(8, 0, 8, 4)
+        self.due_count_lbl = QtWidgets.QLabel("")
+        self.due_count_lbl.setObjectName("hint")
+        hl.addWidget(self.due_count_lbl, 1)
+        for text, width in ((t("Farbe", "Colour"), self._DUE_COL_COLOUR), (t("Fällig", "Due"), self._DUE_COL_DUE),
+                            ("", self._DUE_COL_BTN)):
+            h = QtWidgets.QLabel(text)
+            h.setObjectName("hint")
+            h.setFixedWidth(width)
+            if text == t("Fällig", "Due"):
+                h.setAlignment(QtCore.Qt.AlignRight)
+                h.setContentsMargins(0, 0, 18, 0)
+            hl.addWidget(h)
+        outer.addWidget(self.due_table_head)
         self.due_overview_list = QtWidgets.QListWidget()
-        self.due_overview_list.setObjectName("library")
-        self.due_overview_list.setSpacing(2)
-        # Zeilen passen in die Breite -> kein horizontaler Scrollbalken nötig.
+        self.due_overview_list.setObjectName("plainlist")
         self.due_overview_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.due_overview_list.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
         outer.addWidget(self.due_overview_list, 1)
         return page
+
+    _DUE_COL_COLOUR = 150
+    _DUE_COL_DUE = 110
+    _DUE_COL_BTN = 70
 
     def _due_line_texts(self, rows: list) -> dict:
         """Baum-ID → Zugfolge-Zeile für Zeilen, deren Titel mehrfach vorkommt."""
@@ -2015,33 +2299,49 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _due_heading(self, text: str) -> None:
         label = self._plain_label(text)
-        label.setObjectName("subhead")
+        label.setObjectName("rowsub")
+        label.setContentsMargins(8, 12, 8, 6)
         item = QtWidgets.QListWidgetItem()
         item.setFlags(QtCore.Qt.NoItemFlags)
-        item.setSizeHint(QtCore.QSize(200, 36))
+        item.setSizeHint(QtCore.QSize(200, 44))
         self.due_overview_list.addItem(item)
         self.due_overview_list.setItemWidget(item, label)
 
     def _due_overview_row(self, r: dict, line: str | None = None) -> QtWidgets.QWidget:
+        """Eine Tabellenzeile: Name (fett) + ECO-Code, Zugfolge darunter | Farbe | Fällig | Üben."""
         w = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(w)
-        lay.setContentsMargins(8, 5, 8, 5)
-        lay.setSpacing(4)
-        name = self._plain_label(self._tname(r["tree"]) or t("(ohne Namen)", "(unnamed)"))
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(0)
+        full = self._tname(r["tree"]) or t("(ohne Namen)", "(unnamed)")
+        name_txt, code = full, ""
+        if len(full) > 6 and full[3:6] == " · ":
+            code, name_txt = full.split(" · ", 1)
+        muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
+        import html as _html
+        name = QtWidgets.QLabel(_html.escape(name_txt) + (f" <span style='color:{muted}; font-weight:400'>{code}</span>"
+                                                          if code else ""))
+        name.setTextFormat(QtCore.Qt.RichText)
         name.setObjectName("duename")
+        title_row = QtWidgets.QHBoxLayout()
+        title_row.addWidget(name, 1)
         title_box = QtWidgets.QVBoxLayout()
-        title_box.setSpacing(0)
-        title_box.addWidget(name)
+        title_box.setSpacing(2)
+        title_box.addLayout(title_row)
         moves = line or self._chapter_moves_text(r["tree"], max_plies=12)
-        colour = t("Weiß", "White") if r["tree"].side == "white" else t("Schwarz", "Black")
-        moves = f"{colour}  ·  {moves}" if moves else colour     # das Neu-Limit gilt je Farbe
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
             title_box.addWidget(mv)
-        # Nur was der Knopf dieser Zeile wirklich fragt; Nullen bleiben leer.
-        due = QtWidgets.QLabel(t(f"{r['due']} fällig", f"{r['due']} due") if r["due"] else "")
-        due.setObjectName("duebadge" if r["due"] else "rowsub")    # blaues Schildchen nur bei Fälligem
+        colour = QtWidgets.QLabel(t("Weiß", "White") if r["tree"].side == "white" else t("Schwarz", "Black"))
+        colour.setFixedWidth(self._DUE_COL_COLOUR)
+        # Fällig-Spalte: Zahl der fälligen Stellungen; Neues/Nochmal klein darunter (nie »0 fällig«)
+        due_box = QtWidgets.QVBoxLayout()
+        due_box.setSpacing(0)
+        due = QtWidgets.QLabel(str(r["due"]) if r["due"] else "–")
+        due.setObjectName("duenum" if r["due"] else "rowsub")
+        due.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        due_box.addWidget(due)
         rest = []
         if r["new"]:
             rest.append(t(f"{r['new']} neu", f"{r['new']} new"))
@@ -2049,23 +2349,24 @@ class MainWindow(QtWidgets.QMainWindow):
             rest.append(t(f"{r['recall']} nochmal", f"{r['recall']} again"))
         counts = QtWidgets.QLabel("  ·  ".join(rest))
         counts.setObjectName("rowsub")
-        # Gleiche Spaltenbreiten (Schrift wie im Stylesheet: 12 px), damit die Zahlen
-        # aller Zeilen untereinander stehen, ohne dem Namen Platz zu nehmen.
-        due.setAlignment(QtCore.Qt.AlignCenter)
-        for label, widest, bold, pad in ((due, t("99 fällig", "99 due"), True, 10),
-                                         (counts, t("99 neu", "99 new"), False, 4)):
-            font = QtGui.QFont(label.font())
-            font.setPixelSize(12)
-            font.setBold(bold)
-            label.setMinimumWidth(QtGui.QFontMetrics(font).horizontalAdvance(widest) + pad)
-        btn = QtWidgets.QPushButton(t("▶ üben", "▶ train"))
+        counts.setAlignment(QtCore.Qt.AlignRight)
+        if rest:
+            due_box.addWidget(counts)
+        due_wrap = QtWidgets.QWidget()
+        due_wrap.setFixedWidth(self._DUE_COL_DUE)
+        due_wrap.setLayout(due_box)
+        due_box.setContentsMargins(0, 0, 18, 0)
+        btn = QtWidgets.QPushButton(t("Üben", "Train"))
+        btn.setObjectName("linkbtn")
+        btn.setCursor(QtCore.Qt.PointingHandCursor)
+        btn.setFixedWidth(self._DUE_COL_BTN)
+        btn.setStyleSheet("text-align: right;")
         btn.setEnabled((r["due"] + r["new"] + r["recall"]) > 0)
         btn.clicked.connect(lambda _=False, tr=r["tree"]: self._start_due_session(only_tree=tr))
-        lay.addLayout(title_box, 0)
-        lay.addStretch(1)
-        lay.addWidget(due, 0, QtCore.Qt.AlignVCenter)
-        lay.addWidget(counts, 0)
-        lay.addWidget(btn, 0)
+        lay.addLayout(title_box, 1)
+        lay.addWidget(colour, 0, QtCore.Qt.AlignVCenter)
+        lay.addWidget(due_wrap, 0, QtCore.Qt.AlignVCenter)
+        lay.addWidget(btn, 0, QtCore.Qt.AlignVCenter)
         return w
 
     def _open_due_overview(self) -> None:
@@ -2094,9 +2395,13 @@ class MainWindow(QtWidgets.QMainWindow):
         due_n, new_n, recall_n = self._round_counts(allowance=allowance)
         total = due_n + new_n + recall_n
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 7 Tagen
+        def _num(x: int) -> str:
+            return f"{x:,}".replace(",", "." if t("d", "e") == "d" else ",")
         self.due_overview_forecast.setText(t(
-            f"Heute fällig: {fc['today']}   ·   diese Woche: {week_cum}   ·   noch nie geübt: {fc['new']}",
-            f"Due today: {fc['today']}   ·   this week: {week_cum}   ·   never trained: {fc['new']}"))
+            f"<b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> heute, "
+            f"{_num(week_cum)} in den nächsten sieben Tagen, {_num(fc['new'])} noch nie geübt",
+            f"<b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> today, "
+            f"{_num(week_cum)} in the next seven days, {_num(fc['new'])} never trained"))
 
         from opening_trainer.position_schedule_store import NEW_PER_DAY
         white, black = allowance["white"], allowance["black"]
@@ -2119,31 +2424,32 @@ class MainWindow(QtWidgets.QMainWindow):
             "What you get wrong or had forgotten can stay due — so the number may even go up while you practise."))
         self.due_overview_rules.setText("\n".join(rules))
 
-        suffix = f"  ({self._round_text(due_n, new_n, recall_n)})" if total else ""
-        self.due_overview_all_btn.setText(t("▶  Alles üben", "▶  Train all") + suffix)
+        self.due_overview_all_btn.setText(t(f"Alle {total} üben", f"Train all {total}") if total
+                                          else t("Alle üben", "Train all"))
+        self.due_overview_all_btn.setToolTip(self._round_text(due_n, new_n, recall_n) if total else "")
         self.due_overview_all_btn.setEnabled(total > 0)
+        n_due_rows = sum(1 for r in rows if r.get("due", 0) > 0)
+        self.due_count_lbl.setText(
+            n_(n_due_rows or len(rows), "Eröffnung", "Eröffnungen", "opening", "openings")
+            + t(" mit Fälligem", " with due positions"))
+        self.due_table_head.setVisible(bool(rows))
 
         self.due_overview_list.clear()
         if not rows:
-            item = QtWidgets.QListWidgetItem(t("Nichts fällig — schau morgen wieder vorbei. 🎉",
-                                               "Nothing due — come back tomorrow. 🎉"))
+            item = QtWidgets.QListWidgetItem(
+                t("Nichts fällig — schau morgen wieder vorbei. 🎉", "Nothing due — come back tomorrow. 🎉")
+                if self.tree_store.all() else
+                t("Noch kein Repertoire — lade eine PGN-Datei unter Einstellungen → Geladene Dateien.",
+                  "No repertoire yet — load a PGN file under Settings → Loaded files."))
             item.setFlags(QtCore.Qt.NoItemFlags)
             self.due_overview_list.addItem(item)
         else:
             # Platz für den vertikalen Scrollbalken lassen -> kein horizontaler Überlauf.
             width = max(self.due_overview_list.viewport().width() - 18, 600)
             lines = self._due_line_texts(rows)
-            waiting = sum(1 for r in rows if r["due"] + r["recall"])
-            heading = None
-            for r in rows:
-                section = bool(r["due"] + r["recall"])
-                if section != heading:
-                    heading = section
-                    self._due_heading(
-                        t(f"Heute dran — {n_(waiting, 'Eröffnung', 'Eröffnungen', 'opening', 'openings')}",
-                          f"Due today — {n_(waiting, 'Eröffnung', 'Eröffnungen', 'opening', 'openings')}")
-                        if section else
-                        t("Nichts fällig — hier höchstens Neues", "Nothing due — new positions at most"))
+            shown = [r for r in rows if r["due"] + r["recall"]] or rows
+            rest_n = len(rows) - len(shown)
+            for r in shown:
                 row = self._due_overview_row(r, lines.get(r["tree"].id))
                 item = QtWidgets.QListWidgetItem()
                 # Mindesthöhe, damit der „üben"-Knopf nicht gestaucht wird und sein
@@ -2152,6 +2458,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.due_overview_list.addItem(item)
                 self.due_overview_list.setItemWidget(item, row)
                 self._fit_row(item, row)
+            if rest_n:
+                self._due_heading(t(
+                    f"Die übrigen {rest_n} Eröffnungen haben heute nichts Fälliges.",
+                    f"The other {rest_n} openings have nothing due today."))
 
     def _trainable_trees(self, side_name: str) -> list:
         """Kapitel einer Seite für »Heute fällig« und dessen Zahlen — OHNE Lehrmaterial
@@ -2228,26 +2538,57 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- Repertoire-Baum: alle Linien einer Seite als EIN verzweigter Baum ----
     def _build_repertoire_tree_page(self) -> QtWidgets.QWidget:
+        from qt_app.ui_blocks import SegCombo
         page = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(24)
+        top = QtWidgets.QVBoxLayout(page)
+        top.setContentsMargins(44, 36, 44, 24)
+        top.setSpacing(6)
+        top.addWidget(self._lbl("name", t("Repertoire-Baum", "Repertoire tree")))
+        self.reptree_hint = QtWidgets.QLabel("")
+        self.reptree_hint.setObjectName("hint")
+        self.reptree_hint.setWordWrap(True)
+        top.addWidget(self.reptree_hint)
+        top.addSpacing(10)
+        layout = QtWidgets.QHBoxLayout()
+        layout.setSpacing(30)
+        top.addLayout(layout, 1)
 
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(6)
         self.reptree_board = BoardView(square_size=58)
         self.reptree_panel = BoardPanel(self.reptree_board, self.eval_service)
-        layout.addWidget(self.reptree_panel, 0, QtCore.Qt.AlignTop)
+        left.addWidget(self.reptree_panel, 0, QtCore.Qt.AlignTop)
+        left.addSpacing(8)
+        self.reptree_title = ElidedLabel("")
+        self.reptree_title.setObjectName("rowname")
+        self.reptree_sub = QtWidgets.QLabel("")
+        self.reptree_sub.setObjectName("hint")
+        left.addWidget(self.reptree_title)
+        left.addWidget(self.reptree_sub)
+        left.addSpacing(6)
+        # EIN anpassbarer Haupt-Button: übt genau das, was markiert ist (ganzes
+        # Repertoire / eine Variante / eine Stellung). Immer sinnvoll & aktiv.
+        self._reptree_target = ("repertoire", None)
+        self.reptree_train_btn = QtWidgets.QPushButton(t("Ganzes Repertoire üben", "Train whole repertoire"))
+        self.reptree_train_btn.setObjectName("primary")
+        self.reptree_train_btn.clicked.connect(lambda: self._reptree_primary_action())
+        self.reptree_gap_btn = QtWidgets.QPushButton(t("⚠  Im Editor ergänzen", "⚠  Add in editor"))
+        self.reptree_gap_btn.setObjectName("more")
+        self.reptree_gap_btn.setEnabled(False)
+        self.reptree_gap_btn.clicked.connect(self._reptree_fill_gap)
+        btn_row = QtWidgets.QHBoxLayout()
+        btn_row.addWidget(self.reptree_train_btn)
+        btn_row.addWidget(self.reptree_gap_btn)
+        btn_row.addStretch(1)
+        left.addLayout(btn_row)
+        left.addStretch(1)
+        layout.addLayout(left, 0)
 
         col = QtWidgets.QVBoxLayout()
         col.setSpacing(10)
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        col.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        eyebrow = QtWidgets.QLabel(t("REPERTOIRE-BAUM", "REPERTOIRE TREE"))
-        eyebrow.setObjectName("eyebrow")
-        col.addWidget(eyebrow)
         side_row = QtWidgets.QHBoxLayout()
-        self.reptree_side_combo = ui_style.Combo()
+        side_row.setSpacing(14)
+        self.reptree_side_combo = SegCombo()
         self.reptree_side_combo.addItem(t("Weiß", "White"), "white")
         self.reptree_side_combo.addItem(t("Schwarz", "Black"), "black")
         self.reptree_side_combo.currentIndexChanged.connect(self._reptree_side_changed)
@@ -2257,10 +2598,6 @@ class MainWindow(QtWidgets.QMainWindow):
         side_row.addWidget(self.reptree_side_combo, 0)
         side_row.addWidget(self.reptree_family_combo, 1)
         col.addLayout(side_row)
-        self.reptree_hint = QtWidgets.QLabel("")
-        self.reptree_hint.setObjectName("hint")
-        self.reptree_hint.setWordWrap(True)
-        col.addWidget(self.reptree_hint)
         # Zugfolgen »wie im Buch« (eine Zeile pro gerader Strecke, eingerückt nur an
         # Verzweigungen) statt einer Treppe aus Halbzügen — kein seitliches Scrollen.
         from qt_app.move_text import MoveTextView
@@ -2269,21 +2606,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_tree.moveActivated.connect(self._reptree_move_selected)
         self.reptree_tree.trainRequested.connect(self._reptree_train_group)
         col.addWidget(self.reptree_tree, 1)
-        btn_row = QtWidgets.QHBoxLayout()
-        # EIN anpassbarer Haupt-Button: übt genau das, was markiert ist (ganzes
-        # Repertoire / eine Variante / eine Stellung). Immer sinnvoll & aktiv.
-        self._reptree_target = ("repertoire", None)
-        self.reptree_train_btn = QtWidgets.QPushButton(t("▶  Ganzes Repertoire üben", "▶  Train whole repertoire"))
-        self.reptree_train_btn.setObjectName("primary")
-        self.reptree_train_btn.clicked.connect(lambda: self._reptree_primary_action())
-        self.reptree_gap_btn = QtWidgets.QPushButton(t("⚠  Im Editor ergänzen", "⚠  Add in editor"))
-        self.reptree_gap_btn.setObjectName("more")
-        self.reptree_gap_btn.setEnabled(False)
-        self.reptree_gap_btn.clicked.connect(self._reptree_fill_gap)
-        btn_row.addWidget(self.reptree_train_btn)
-        btn_row.addWidget(self.reptree_gap_btn)
-        btn_row.addStretch(1)
-        col.addLayout(btn_row)
 
         holder = QtWidgets.QWidget()
         holder.setLayout(col)
@@ -2426,7 +2748,7 @@ class MainWindow(QtWidgets.QMainWindow):
         abgesichert, damit eine fehlschlagende die Datenänderung nicht sabotiert."""
         for fn in (self._refresh_library, self._reptree_refresh_families,
                    self._refresh_repertoire_tree, self._refresh_home,
-                   self._refresh_due_overview):
+                   self._refresh_due_overview, lambda: self.sources_page.refresh()):
             try:
                 fn()
             except Exception:  # noqa: BLE001 — Anzeige-Auffrischung darf die Operation nie brechen
@@ -2466,6 +2788,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_board.set_board(chess.Board())
         self.reptree_train_btn.setEnabled(bool(groups))
         if not groups:
+            self.reptree_title.setText("")
+            self.reptree_sub.setText("")
             self.reptree_hint.setText(t(
                 "Für diese Auswahl ist kein Repertoire geladen.",
                 "No repertoire loaded for this selection."))
@@ -2485,12 +2809,9 @@ class MainWindow(QtWidgets.QMainWindow):
         gaps_de = f" · ⚠ {gaps_n} {luecke}" if gaps_n else ""
         gaps_en = f" · ⚠ {gaps_n} {gap_en}" if gaps_n else ""
         self.reptree_hint.setText(t(
-            f"{scope}: {nvar} {nv_de} · {variations} {var_de}{gaps_de}. "
-            "Klick einen Variantennamen (auf-/zuklappen) oder einen Zug — der Knopf unten übt genau das; "
-            "»▶ üben« übt die Variante sofort. Fett = deine Züge, ⎇ = Verzweigung, ⚠ = Lücke (»Im Editor ergänzen«).",
-            f"{scope}: {nvar} {nv_en} · {variations} {var_en}{gaps_en}. "
-            "Click a variation name (expand/collapse) or a move — the button below trains exactly that; "
-            "»▶ train« trains the variation right away. Bold = your moves, ⎇ = branch, ⚠ = gap (»Add in editor«)."))
+            f"{nvar} {nv_de} mit {variations} {var_de}{gaps_de}. Fett gedruckt sind deine eigenen Züge.",
+            f"{nvar} {nv_en} with {variations} {var_en}{gaps_en}. Bold moves are your own."))
+        self._reptree_show_scope(scope, variations)
         # Nicht stillschweigend verschwinden lassen: Bäume ohne zugeordnete Seite
         # tauchen in keiner Seitenauswahl auf -> sichtbar machen.
         unassigned = sum(1 for tr in self.tree_store.all()
@@ -2502,6 +2823,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"  ⚠ {unassigned} opening(s) with no side assigned — set White/Black in "
                 "»All openings« so they show up here."))
         self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
+        self.reptree_tree.activate_group(0)    # Entwurf: die erste Variante ist aufgeklappt und gewählt
 
     @staticmethod
     def _fit_row(item, widget) -> None:
@@ -2524,7 +2846,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _reptree_colors(self) -> dict:
         th = UI_THEMES[self._ui_theme]
         return {"accent": th["accent"], "muted": th["muted"], "text": th["text"], "sel": th["sel"],
-                "on_accent": th["on_accent"],
+                "on_accent": th["on_accent"], "line": th["border"],
                 "bad": "#c0392b" if self._ui_theme == "light" else "#ef8a7d"}
 
     def _reptree_group_user_fens(self, group) -> list:
@@ -2602,14 +2924,36 @@ class MainWindow(QtWidgets.QMainWindow):
         so ist er nie ein grauer »kaputt aussehender« Knopf, sondern immer klar."""
         if kind == "variation":
             self._reptree_target = ("variation", group)
-            label = t("▶  Diese Variante üben", "▶  Train this variation")
+            label = t("Variante üben", "Train variation")
         elif kind == "position":
             self._reptree_target = ("position", (group, fen))
-            label = t("▶  Diese Stellung üben", "▶  Drill this position")
+            label = t("Stellung üben", "Drill position")
         else:
             self._reptree_target = ("repertoire", None)
-            label = t("▶  Ganzes Repertoire üben", "▶  Train whole repertoire")
+            label = t("Ganzes Repertoire üben", "Train whole repertoire")
         self.reptree_train_btn.setText(label)
+        self._reptree_describe(kind, group)
+
+    def _reptree_show_scope(self, scope: str, lines: int) -> None:
+        self._reptree_scope = (scope, lines)
+        if getattr(self, "_reptree_target", ("repertoire", None))[0] == "repertoire":
+            self._reptree_describe("repertoire", None)
+
+    def _reptree_describe(self, kind, group) -> None:
+        """Name und Größe der gewählten Variante unter dem Brett (wie im Entwurf)."""
+        if kind in ("variation", "position") and group:
+            raw = group.get("name") or ""
+            code = ""
+            if " · " in raw[:8]:
+                code, raw = raw.split(" · ", 1)
+            self.reptree_title.setText(raw)
+            n = group.get("lines", 0)
+            lw = t("Linie", "line") if n == 1 else t("Linien", "lines")
+            self.reptree_sub.setText((code + ", " if code else "") + f"{n} {lw}")
+        else:
+            scope, lines = getattr(self, "_reptree_scope", ("", 0))
+            self.reptree_title.setText(scope[:1].upper() + scope[1:])
+            self.reptree_sub.setText(f"{lines} " + (t("Linie", "line") if lines == 1 else t("Linien", "lines")))
 
     def _reptree_primary_action(self) -> None:
         kind, payload = self._reptree_target
@@ -2721,16 +3065,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_home_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(36, 30, 36, 30)
+        outer.setContentsMargins(44, 36, 44, 30)
         outer.setSpacing(18)
 
-        title = QtWidgets.QLabel(t("Start", "Home"))
-        title.setObjectName("name")
-        outer.addWidget(title)
-        self.home_sub = QtWidgets.QLabel(t("Willkommen zurück — hier ist dein Überblick.",
-                                           "Welcome back — here's your overview."))
-        self.home_sub.setObjectName("hint")
-        outer.addWidget(self.home_sub)
+        self.home_sub = QtWidgets.QLabel("")          # nur noch als Anker (Entwurf hat keinen Titel)
+        self.home_sub.hide()
 
         # Hinweis, wenn beim Einlesen etwas NICHT (vollständig) übernommen wurde —
         # nichts soll beim automatischen Abgleich kommentarlos wegfallen.
@@ -2747,151 +3086,233 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_pgn_warn.setVisible(False)
         outer.addWidget(self.home_pgn_warn)
 
-        # --- Hero-Karte: heutige Übung (sichtbar, sobald ein Repertoire da ist) ---
-        self.home_hero = QtWidgets.QFrame()
-        self.home_hero.setObjectName("hero")
+        # --- Kopfbereich nach dem Entwurf: große Aussage, Knöpfe, daneben die nächste Stellung ---
+        self.home_hero = QtWidgets.QWidget()
         hero = QtWidgets.QHBoxLayout(self.home_hero)
-        hero.setContentsMargins(26, 22, 26, 22)
-        hero.setSpacing(16)
+        hero.setContentsMargins(0, 0, 0, 0)
+        hero.setSpacing(48)
         col = QtWidgets.QVBoxLayout()
-        col.setSpacing(4)
-        hero_title = QtWidgets.QLabel(t("Heute fällig", "Due today"))
-        hero_title.setObjectName("heroT")
-        col.addWidget(hero_title)
+        col.setSpacing(0)
+        col.addSpacing(68)                  # Entwurf: Text beginnt unterhalb der Brett-Oberkante
+        self.home_headline = fonts.Headline("befundsatz")
+        self.home_headline.setObjectName("bighead")
+        col.addWidget(self.home_headline)
+        col.addSpacing(24)
         self.home_forecast = self._plain_label("")
-        self.home_forecast.setObjectName("cardL")
+        self.home_forecast.setObjectName("lead")
         self.home_forecast.setWordWrap(True)
         col.addWidget(self.home_forecast)
-        # Dezenter Zweitweg zur Aufschlüsselung pro Eröffnung (entmachtete Übersicht).
+        col.addSpacing(26)
+        btns = QtWidgets.QHBoxLayout()
+        btns.setSpacing(12)
+        # Haupt-Aktion: startet die Lernplan-Sitzung DIREKT.
+        self.home_due_btn = QtWidgets.QPushButton(t("Heute üben", "Train today"))
+        self.home_due_btn.setObjectName("primary")
+        self.home_due_btn.setMinimumHeight(48)
+        # Lambda: das clicked(bool)-Argument NICHT an _start_due_session durchreichen.
+        self.home_due_btn.clicked.connect(lambda: self._start_due_session())
+        btns.addWidget(self.home_due_btn)
+        # Schwächen + Blitz: gleichrangige Zweitknöpfe (je in einem Behälter, damit sie einzeln
+        # ein- und ausgeblendet werden können).
+        self.home_weak = QtWidgets.QWidget()
+        wl = QtWidgets.QHBoxLayout(self.home_weak)
+        wl.setContentsMargins(0, 0, 0, 0)
+        self.home_weak_btn = QtWidgets.QPushButton(t("Schwächen üben", "Drill weak spots"))
+        self.home_weak_btn.setObjectName("more")
+        self.home_weak_btn.setMinimumHeight(48)
+        self.home_weak_btn.clicked.connect(self._start_weak_session)
+        wl.addWidget(self.home_weak_btn)
+        btns.addWidget(self.home_weak)
+        self.home_blitz = QtWidgets.QWidget()
+        bl = QtWidgets.QHBoxLayout(self.home_blitz)
+        bl.setContentsMargins(0, 0, 0, 0)
+        self.home_blitz_btn = QtWidgets.QPushButton(t("Blitz starten", "Start blitz"))
+        self.home_blitz_btn.setObjectName("more")
+        self.home_blitz_btn.setMinimumHeight(48)
+        self.home_blitz_btn.clicked.connect(self._start_blitz_session)
+        bl.addWidget(self.home_blitz_btn)
+        btns.addWidget(self.home_blitz)
+        btns.addStretch(1)
+        col.addLayout(btns)
+        col.addSpacing(14)
+        self.home_weak_label = self._plain_label("")
+        self.home_weak_label.setObjectName("cardL")
+        self.home_weak_label.setWordWrap(True)
+        col.addWidget(self.home_weak_label)
+        self.home_blitz_desc = self._plain_label(t(
+            f"Blitz: {BLITZ_SECONDS} Sekunden, zählt nicht für den Lernplan.",
+            f"Blitz: {BLITZ_SECONDS} seconds, does not count for the schedule."))
+        self.home_blitz_desc.setObjectName("cardL")
+        self.home_blitz_desc.setWordWrap(True)
+        self.home_blitz_desc.hide()
+        col.addWidget(self.home_blitz_desc)
+        # Dezenter Zweitweg zur Aufschlüsselung pro Eröffnung.
         self.home_breakdown_btn = QtWidgets.QPushButton(
             t("Aufschlüsselung pro Eröffnung ansehen", "See the per-opening breakdown"))
         self.home_breakdown_btn.setObjectName("link")
         self.home_breakdown_btn.setCursor(QtCore.Qt.PointingHandCursor)
         self.home_breakdown_btn.clicked.connect(self._open_due_overview)
+        self.home_breakdown_btn.hide()                 # im Entwurf nicht vorhanden (»Alle … zeigen« rechts)
         col.addWidget(self.home_breakdown_btn, 0, QtCore.Qt.AlignLeft)
-        hero.addLayout(col, 1)
-        # Haupt-Aktion: startet die Lernplan-Sitzung DIREKT (kein Umweg über die
-        # Übersichtsseite mehr).
-        self.home_due_btn = QtWidgets.QPushButton(t("▶  Heute üben", "▶  Train today"))
-        self.home_due_btn.setObjectName("primary")
-        # Lambda: das clicked(bool)-Argument NICHT an _start_due_session durchreichen
-        # (dessen optionales only_tree würde sonst das Bool schlucken).
-        self.home_due_btn.clicked.connect(lambda: self._start_due_session())
-        hero.addWidget(self.home_due_btn, 0, QtCore.Qt.AlignVCenter)
-        outer.addWidget(self.home_hero)
+        col.addStretch(1)
+        hero.addLayout(col, 7)
+        # rechts: die nächste fällige Stellung
+        side = QtWidgets.QVBoxLayout()
+        side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(10)
+        self.home_board = BoardView(square_size=42, margin=0)
+        self.home_board.set_preferred_square(42)
+        self.home_board.setMaximumSize(42 * 8, 42 * 8)   # Höhe nie größer als das Brett selbst (Beschriftung bleibt direkt darunter)
+        self.home_board.set_rounded(True)             # Entwurf: abgerundet, ohne Balken und Drehknopf
+        side.addWidget(self.home_board, 0, QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
+        self.home_board_cap = QtWidgets.QLabel("")
+        self.home_board_cap.setWordWrap(True)
+        side.addWidget(self.home_board_cap)
+        side.addStretch(1)
+        self.home_board_box = QtWidgets.QWidget()
+        self.home_board_box.setLayout(side)
+        hero.addWidget(self.home_board_box, 3)
+        self.home_hero.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
+        outer.addWidget(self.home_hero, 0, QtCore.Qt.AlignTop)
+        outer.addSpacing(30)
 
-        # --- Kennzahl-Karten ---
+        # --- unten: »Heute dran« (Tabelle) + »Dein Repertoire« (Kennzahlen) ---
         self.home_stats = QtWidgets.QWidget()
-        stats = QtWidgets.QHBoxLayout(self.home_stats)
-        stats.setContentsMargins(0, 0, 0, 0)
-        stats.setSpacing(16)
-        self._home_stat_labels = []
-        for caption in (t("Repertoires", "Repertoires"),
-                        t("Stellungen im Repertoire", "Positions in repertoire"),
-                        t("Diese Woche fällig", "Due this week")):
-            card = QtWidgets.QFrame()
-            card.setObjectName("statcard")
-            cv = QtWidgets.QVBoxLayout(card)
-            cv.setContentsMargins(22, 18, 22, 18)
-            cv.setSpacing(4)
+        lower = QtWidgets.QHBoxLayout(self.home_stats)
+        lower.setContentsMargins(0, 0, 0, 0)
+        lower.setSpacing(48)
+        left = QtWidgets.QVBoxLayout()
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
+        lh = QtWidgets.QHBoxLayout()
+        h2 = QtWidgets.QLabel(t("Heute dran", "Due today"))
+        h2.setObjectName("h2")
+        lh.addWidget(h2)
+        lh.addStretch(1)
+        self.home_all_btn = QtWidgets.QPushButton("")
+        self.home_all_btn.setObjectName("tlink")
+        self.home_all_btn.setCursor(QtCore.Qt.PointingHandCursor)
+        self.home_all_btn.clicked.connect(self._open_due_overview)
+        lh.addWidget(self.home_all_btn)
+        left.addLayout(lh)
+        self.home_rows = QtWidgets.QVBoxLayout()
+        self.home_rows.setSpacing(0)
+        left.addLayout(self.home_rows)
+        left.addStretch(1)
+        lower.addLayout(left, 7)
+        right = QtWidgets.QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        h3 = QtWidgets.QLabel(t("Dein Repertoire", "Your repertoire"))
+        h3.setObjectName("h2")
+        h3.setMinimumHeight(34)
+        right.addWidget(h3)
+        right.addSpacing(6)
+        right.setSpacing(0)
+        self.home_mastery = MasteryBar(height=22)
+        self.home_mastery.setMinimumWidth(120)
+        right.addWidget(self.home_mastery)
+        right.addSpacing(14)
+        self._home_mastery_labels = []
+        for dot, caption in (("#1e6b43", t("sitzen", "solid")), ("#d8a657", t("wackeln", "shaky")),
+                             ("#c9ced6", t("sind neu", "are new"))):
+            line = QtWidgets.QHBoxLayout()
+            line.setSpacing(8)
             n = QtWidgets.QLabel("0")
-            n.setObjectName("cardN")
-            cv.addWidget(n)
-            lab = QtWidgets.QLabel(caption)
-            lab.setObjectName("cardL")
-            cv.addWidget(lab)
-            stats.addWidget(card)
-            self._home_stat_labels.append(n)
-        outer.addWidget(self.home_stats)
-
-        # --- Schwächen-Karte: offene Fehlerstellungen gezielt üben ---
-        # Nur sichtbar, wenn es offene Fehler gibt; unabhängig vom Lernplan
-        # (eine Stellung kann »nicht fällig«, aber trotzdem wacklig sein).
-        self.home_weak = QtWidgets.QFrame()
-        self.home_weak.setObjectName("hero")
-        weak = QtWidgets.QHBoxLayout(self.home_weak)
-        weak.setContentsMargins(26, 22, 26, 22)
-        weak.setSpacing(16)
-        wcol = QtWidgets.QVBoxLayout()
-        wcol.setSpacing(4)
-        weak_title = QtWidgets.QLabel(t("Das sitzt noch nicht", "Not solid yet"))
-        weak_title.setObjectName("heroT")
-        wcol.addWidget(weak_title)
-        self.home_weak_label = self._plain_label("")
-        self.home_weak_label.setObjectName("cardL")
-        self.home_weak_label.setWordWrap(True)
-        wcol.addWidget(self.home_weak_label)
-        weak.addLayout(wcol, 1)
-        self.home_weak_btn = QtWidgets.QPushButton(t("▶  Schwächen üben", "▶  Drill weak spots"))
-        self.home_weak_btn.setObjectName("primary")
-        self.home_weak_btn.clicked.connect(self._start_weak_session)
-        weak.addWidget(self.home_weak_btn, 0, QtCore.Qt.AlignVCenter)
-        outer.addWidget(self.home_weak)
-
-        # --- Blitz-Karte: kurze Tempo-Auffrischung ---
-        self.home_blitz = QtWidgets.QFrame()
-        self.home_blitz.setObjectName("hero")
-        blitz = QtWidgets.QHBoxLayout(self.home_blitz)
-        blitz.setContentsMargins(26, 22, 26, 22)
-        blitz.setSpacing(16)
-        bcol = QtWidgets.QVBoxLayout()
-        bcol.setSpacing(4)
-        blitz_title = QtWidgets.QLabel(t("⏱ Blitz-Auffrischung", "⏱ Blitz refresh"))
-        blitz_title.setObjectName("heroT")
-        bcol.addWidget(blitz_title)
-        blitz_desc = self._plain_label(t(
-            f"{BLITZ_SECONDS} Sekunden Tempo — so viele richtige Züge wie möglich. Zählt nur den Spaß, "
-            "nicht den Lernplan.",
-            f"{BLITZ_SECONDS} seconds against the clock — as many correct moves as you can. Just for fun, "
-            "the schedule stays untouched."))
-        blitz_desc.setObjectName("cardL")
-        blitz_desc.setWordWrap(True)
-        bcol.addWidget(blitz_desc)
-        blitz.addLayout(bcol, 1)
-        self.home_blitz_btn = QtWidgets.QPushButton(t("▶  Blitz starten", "▶  Start blitz"))
-        self.home_blitz_btn.setObjectName("primary")
-        self.home_blitz_btn.clicked.connect(self._start_blitz_session)
-        blitz.addWidget(self.home_blitz_btn, 0, QtCore.Qt.AlignVCenter)
-        outer.addWidget(self.home_blitz)
+            n.setObjectName("trcount")
+            n.setMinimumHeight(30)
+            n.setMinimumWidth(40)
+            n.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            line.addWidget(n)
+            d = QtWidgets.QLabel("●")
+            d.setStyleSheet(f"color: {dot}; background: transparent;")
+            line.addWidget(d)
+            line.addWidget(QtWidgets.QLabel(caption), 1)
+            right.addLayout(line)
+            self._home_mastery_labels.append(n)
+        right.addSpacing(10)
+        self.home_rep_note = QtWidgets.QLabel("")
+        self.home_rep_note.setObjectName("cardL")
+        self.home_rep_note.setWordWrap(True)
+        right.addWidget(self.home_rep_note)
+        self._home_stat_labels = [QtWidgets.QLabel("0") for _ in range(3)]   # Kennzahlen (unsichtbar, für Tests/Texte)
+        right.addStretch(1)
+        lower.addLayout(right, 3)
+        lower.setAlignment(QtCore.Qt.AlignTop)
+        self.home_stats.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
+        page.installEventFilter(self)
+        self._home_page = page
+        self._home_fit_n = 0
+        outer.addWidget(self.home_stats, 0, QtCore.Qt.AlignTop)
 
         # --- Leer-Zustand (kein Repertoire): sanfter Erst-Einstieg in 3 Schritten ---
-        self.home_empty = QtWidgets.QFrame()
-        self.home_empty.setObjectName("hero")
-        ev = QtWidgets.QVBoxLayout(self.home_empty)
+        self.home_empty = QtWidgets.QWidget()      # Erster Start: ganze Seite wie im Entwurf
+        eh = QtWidgets.QHBoxLayout(self.home_empty)
+        eh.setContentsMargins(0, 40, 0, 0)
+        eh.setSpacing(40)
+        ev = QtWidgets.QVBoxLayout()
         ev.setSpacing(12)
-        welcome = QtWidgets.QLabel(t("Willkommen! 👋", "Welcome! 👋"))
-        welcome.setObjectName("heroT")
+        welcome = fonts.Headline("befundsatz")
+        welcome.setObjectName("bighead")
+        welcome.setText(t("Lade dein erstes Repertoire", "Load your first repertoire"))
         ev.addWidget(welcome)
-        # Statischer, selbst kontrollierter Text -> RichText für Fett/Nummern ok.
-        self.home_new_hint = QtWidgets.QLabel(t(
-            "In 3 Schritten loslegen:<br>"
-            "<b>1. Repertoire laden</b> — ein PGN (z. B. eine Lichess-Studie) über den Knopf "
-            "unten, oder gleich die Beispiele ausprobieren.<br>"
-            "<b>2. Seite zuordnen</b> — Weiß oder Schwarz. Wird aus dem Dateinamen erkannt und "
-            "ist in »Alle Eröffnungen« jederzeit änderbar.<br>"
-            "<b>3. Heute üben</b> — die App plant die Wiederholungen; du drückst nur »Heute üben«.",
-            "Get going in 3 steps:<br>"
-            "<b>1. Load a repertoire</b> — a PGN (e.g. a Lichess study) via the button below, "
-            "or just try the samples.<br>"
-            "<b>2. Assign a side</b> — White or Black. Auto-detected from the file name and "
-            "adjustable any time in »All openings«.<br>"
-            "<b>3. Train today</b> — the app schedules the reviews; you just press »Train today«."))
-        self.home_new_hint.setTextFormat(QtCore.Qt.TextFormat.RichText)
-        self.home_new_hint.setWordWrap(True)
-        ev.addWidget(self.home_new_hint)
+        intro = self._plain_label(t(
+            "Eine PGN-Datei genügt, zum Beispiel eine exportierte Lichess-Studie. "
+            "Oder du beginnst mit den Beispiel-Eröffnungen.",
+            "One PGN file is enough, for example an exported Lichess study. "
+            "Or start with the sample openings."))
+        intro.setObjectName("lead")
+        intro.setWordWrap(True)
+        ev.addWidget(intro)
         row = QtWidgets.QHBoxLayout()
-        self.home_sample_btn = QtWidgets.QPushButton(
-            t("🎁  Beispiele ausprobieren", "🎁  Try the samples"))
-        self.home_sample_btn.setObjectName("primary")
-        self.home_sample_btn.clicked.connect(self._load_sample_lines)
-        self.home_load_btn = QtWidgets.QPushButton(
-            t("📂  Eigenes PGN laden …", "📂  Load your PGN …"))
-        self.home_load_btn.setObjectName("more")
+        self.home_load_btn = QtWidgets.QPushButton(t("PGN laden", "Load PGN"))
+        self.home_load_btn.setObjectName("primary")
         self.home_load_btn.clicked.connect(lambda: self._load_pgn_dialog())
-        row.addWidget(self.home_sample_btn)
+        self.home_sample_btn = QtWidgets.QPushButton(t("Beispiele ausprobieren", "Try the samples"))
+        self.home_sample_btn.setObjectName("more")
+        self.home_sample_btn.clicked.connect(self._load_sample_lines)
         row.addWidget(self.home_load_btn)
+        row.addWidget(self.home_sample_btn)
         row.addStretch(1)
         ev.addLayout(row)
+        ev.addSpacing(16)
+        steps = (
+            (t("Repertoire laden", "Load a repertoire"),
+             t("Verzweigungen aus der Datei übernimmt das Programm.", "The program takes the branches from the file.")),
+            (t("Farbe zuordnen", "Assign a colour"),
+             t("Weiß oder Schwarz erkennt es am Dateinamen. Ändern kannst du das jederzeit.",
+               "White or Black is recognised from the file name. You can change it any time.")),
+            (t("Täglich üben", "Practise daily"),
+             t("Das Programm fragt dich ab und plant die Wiederholungen von selbst.",
+               "The program quizzes you and plans the reviews by itself.")),
+        )
+        self.home_new_hint = QtWidgets.QWidget()
+        sl = QtWidgets.QVBoxLayout(self.home_new_hint)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(14)
+        for i, (head, body) in enumerate(steps, 1):
+            line = QtWidgets.QHBoxLayout()
+            line.setSpacing(12)
+            num = QtWidgets.QLabel(str(i))
+            num.setObjectName("stepnum")
+            num.setAlignment(QtCore.Qt.AlignCenter)
+            num.setFixedSize(28, 28)
+            txt = QtWidgets.QVBoxLayout()
+            txt.setSpacing(2)
+            txt.addWidget(self._lbl("rowname", head))
+            bl = self._lbl("rowsub", body)
+            bl.setWordWrap(True)
+            txt.addWidget(bl)
+            line.addWidget(num, 0, QtCore.Qt.AlignTop)
+            line.addLayout(txt, 1)
+            sl.addLayout(line)
+        ev.addWidget(self.home_new_hint)
+        ev.addStretch(1)
+        eh.addLayout(ev, 1)
+        self.home_empty_board = BoardView(square_size=48, margin=0)
+        self.home_empty_board.set_preferred_square(48)
+        self.home_empty_board.setMaximumSize(48 * 8, 48 * 8)
+        self.home_empty_board.set_rounded(True)
+        eh.addWidget(self.home_empty_board, 0, QtCore.Qt.AlignTop)
         outer.addWidget(self.home_empty)
 
         outer.addStretch(1)
@@ -2929,7 +3350,7 @@ class MainWindow(QtWidgets.QMainWindow):
         _rd = n_(due_part, "Wiederholung", "Wiederholungen", "review", "reviews")
         _nw = n_(new_part, "neue Stellung", "neue Stellungen", "new position", "new positions")
         if total and self._new_paused():
-            round_de = f"\nHeutige Runde: {_rd}. " + self._new_pause_hint()
+            round_de = (f"{self._day().practised} hast du heute schon geübt. " if self._day().practised else "") + self._new_pause_hint()
             round_en = f"\nToday's round: {_rd}. " + self._new_pause_hint()
         else:
             round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
@@ -2940,13 +3361,16 @@ class MainWindow(QtWidgets.QMainWindow):
             round_en += (" Plus 1 just-learned move to check once more." if recall_n == 1
                          else f" Plus {recall_n} just-learned moves to check once more.")
         practised = self._day().practised
-        if practised:
+        if practised and not (total and self._new_paused()):
             round_de += f"\nHeute schon geübt: {practised}."
             round_en += f"\nAlready practised today: {practised}."
-        self.home_forecast.setText(t(
-            f"heute {fc['today']} fällig   ·   diese Woche {week_cum}   ·   noch nie geübt {fc['new']}" + round_de,
-            f"today {fc['today']} due   ·   this week {week_cum}   ·   never trained {fc['new']}" + round_en))
-        self.home_due_btn.setText(t(f"▶  Heute üben  ({total})", f"▶  Train today  ({total})"))
+        self.home_forecast.setText(t(round_de.strip(), round_en.strip()))
+        if getattr(self, "_nav_badge", None) is not None:
+            self._nav_badge.setText(str(total) if total else "")
+        self.home_headline.setText(t(
+            f"{total} Stellungen sind heute fällig" if total != 1 else "1 Stellung ist heute fällig",
+            f"{total} positions are due today" if total != 1 else "1 position is due today"))
+        self.home_due_btn.setText(t("Heute üben", "Train today"))
         self.home_due_btn.setEnabled(total > 0)
         # Kennzahl-Karten füllen. »Repertoires« = benannte Eröffnungen JE SEITE
         # (Familie via _tree_family), NICHT Kapitel/Bäume; Lehrmaterial zählt nicht.
@@ -2961,35 +3385,166 @@ class MainWindow(QtWidgets.QMainWindow):
                      + len(build_user_position_index(self.tree_store.all(), chess.BLACK)))
         for label, value in zip(self._home_stat_labels, (reps, positions, week_cum)):
             label.setText(str(value))
+        self._refresh_home_mastery(reps, positions)
         # Schwächen-Karte: nur zeigen, wenn es offene Fehler gibt.
         weak = len(self._weak_fens())
         this_round = min(weak, WEAK_SESSION_LIMIT)      # eine Runde ist gedeckelt
-        if weak > WEAK_SESSION_LIMIT:
+        blitz_de = f"Blitz: {BLITZ_SECONDS} Sekunden, zählt nicht für den Lernplan."
+        blitz_en = f"Blitz: {BLITZ_SECONDS} seconds, does not count for the schedule."
+        if weak > 0:
             self.home_weak_label.setText(t(
-                f"{weak} Stellungen wackeln noch — diese Runde übst du die "
-                f"{this_round} hartnäckigsten.",
-                f"{weak} positions still shaky — this round drills the "
-                f"{this_round} most stubborn."))          # weak > Limit: immer Mehrzahl
+                f"Schwächen: die {this_round} hartnäckigsten von {weak}. " + blitz_de,
+                f"Weak spots: the {this_round} most stubborn of {weak}. " + blitz_en))
         else:
-            self.home_weak_label.setText(t(
-                (f"{weak} Stellungen hast du zuletzt daneben gehabt — die wackligsten zuerst."
-                 if weak != 1 else "1 Stellung hast du zuletzt daneben gehabt."),
-                (f"{weak} positions you got wrong last time — the shakiest first."
-                 if weak != 1 else "1 position you got wrong last time.")))
-        self.home_weak_btn.setText(t(
-            f"▶  Schwächen üben  ({this_round})", f"▶  Drill weak spots  ({this_round})"))
+            self.home_weak_label.setText(t(blitz_de, blitz_en))
+        self.home_weak_btn.setText(t("Schwächen üben", "Drill weak spots"))
+        self.home_weak_label.setVisible(has_rep)
+        self._refresh_home_lower(has_rep, due_items)
         # Sichtbarkeit: Dashboard bei vorhandenem Repertoire, sonst Leer-Zustand.
         self.home_hero.setVisible(has_rep)
         self.home_stats.setVisible(has_rep)
         self.home_weak.setVisible(has_rep and weak > 0)
         self.home_blitz.setVisible(has_rep)
         self.home_empty.setVisible(not has_rep)
-        self.home_sub.setVisible(has_rep)           # »Willkommen zurück« nur für Rückkehrer
+        self.home_sub.setVisible(False)
         self.home_forecast.setVisible(has_rep)      # explizit (Tests prüfen die Knöpfe direkt)
         self.home_due_btn.setVisible(has_rep)
         self.home_sample_btn.setVisible(not has_rep)
         self.home_load_btn.setVisible(not has_rep)
         self.home_new_hint.setVisible(not has_rep)
+
+    def _refresh_home_mastery(self, reps: int, positions: int) -> None:
+        from opening_trainer.tree_session import tree_progress_rows
+        rows = []
+        for color, side_name in ((chess.WHITE, "white"), (chess.BLACK, "black")):
+            for r in tree_progress_rows(self.tree_store.by_side(side_name), color, self.stats_store):
+                cov = r["positions_trained"] / r["positions_total"] if r["positions_total"] else 0.0
+                rows.append((r["attempts"], r["accuracy"], cov))
+        c = summarize_mastery(rows)
+        self.home_mastery.set_counts(c["sitzt"], c["wackelt"], c["neu"])
+        for lab, key in zip(self._home_mastery_labels, ("sitzt", "wackelt", "neu")):
+            lab.setText(str(c[key]))
+        self.home_rep_note.setText(t(
+            f"{len(rows)} Eröffnungen in {reps} Repertoires, zusammen {format(positions, ',').replace(',', '.')}"
+            + " Stellungen. Sitzt heißt: mindestens 85 % Trefferquote und drei Viertel der Stellungen geübt.",
+            f"{len(rows)} openings in {reps} repertoires, {positions:,} positions in total. "
+            "Solid means: at least 85 % hit rate and three quarters of the positions practised."))
+
+    def _refresh_home_lower(self, has_rep: bool, due_items: list) -> None:
+        """Brett mit der nächsten fälligen Stellung + Tabelle »Heute dran« (nach dem Entwurf)."""
+        from opening_trainer.tree_session import due_breakdown
+        self.home_board_box.setVisible(has_rep and bool(due_items))
+        if has_rep and due_items:
+            tree, node_id, color = due_items[0]
+            try:
+                board = chess.Board(tree.start_fen) if getattr(tree, "start_fen", None) else chess.Board()
+                last = None
+                for mv in tree.path_to(node_id):          # Zugfolge (UCI) bis zur Stellung
+                    move = chess.Move.from_uci(mv)
+                    board.push(move)
+                    last = (move.from_square, move.to_square)
+                self.home_board.set_flipped(color == chess.BLACK)
+                self.home_board.set_board(board, last)
+                mover = t("Weiß", "White") if board.turn == chess.WHITE else t("Schwarz", "Black")
+                self.home_board_cap.setText(
+                    f"<b>{mover} {t('am Zug', 'to move')}.</b> {self._tname(tree)}")
+            except Exception as exc:               # eine kaputte Stellung darf die Startseite nie stören
+                self.home_board_box.setVisible(False)
+        while self.home_rows.count():
+            it = self.home_rows.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        if not has_rep:
+            return
+        today = date.today()
+        rows = []
+        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+            rows += due_breakdown(self._trainable_trees(side_name), color, self.position_schedule, today)
+        n_all = len(rows)
+        rows = [r for r in rows if r["due"] > 0]
+        rows.sort(key=lambda r: (-r["due"], r["name"]))
+        self.home_all_btn.setText(t(f"Alle {n_all} Eröffnungen zeigen", f"Show all {n_all} openings"))
+        self._home_due_rows = rows
+        self._render_home_rows()
+
+    def eventFilter(self, obj, event):  # noqa: N802 — Qt-Name
+        if obj is getattr(self, "_home_page", None) and event.type() == QtCore.QEvent.Resize:
+            QtCore.QTimer.singleShot(0, self._fit_home_rows)
+        return super().eventFilter(obj, event)
+
+    def _fit_home_rows(self) -> None:
+        rows = getattr(self, "_home_due_rows", [])
+        n = self._home_row_count(len(rows))
+        if n != self._home_fit_n and rows:
+            self._home_fit_n = n
+            self._render_home_rows()
+
+    def _home_row_count(self, total: int) -> int:
+        """So viele Zeilen, wie bis zur Unterkante des Fensters passen (mindestens 6 wie im Entwurf)."""
+        page = self.home_stats.parentWidget()
+        if page is None or not page.isVisible():
+            return min(total, 6)
+        top = self.home_stats.mapTo(page, QtCore.QPoint(0, 0)).y()
+        room = page.height() - top - 30 - 40 - 40          # Seitenrand, Überschrift, Tabellenkopf
+        return max(min(total, 6), min(total, room // 49))
+
+    def _render_home_rows(self) -> None:
+        rows = getattr(self, "_home_due_rows", [])
+        while self.home_rows.count():
+            it = self.home_rows.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        if not rows:
+            return
+        head = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(head)
+        hl.setContentsMargins(0, 10, 9, 6)
+        hl.setSpacing(8)
+        head.setMinimumHeight(40)
+        for txt, w, al in ((t("Eröffnung", "Opening"), 0, QtCore.Qt.AlignLeft), (t("Farbe", "Colour"), 72, QtCore.Qt.AlignLeft),
+                           (t("Fällig", "Due"), 48, QtCore.Qt.AlignRight)):
+            lab = QtWidgets.QLabel(txt)
+            lab.setObjectName("thead")
+            lab.setMinimumHeight(22)
+            if w:
+                lab.setFixedWidth(w)
+            lab.setAlignment(al | QtCore.Qt.AlignVCenter)
+            hl.addWidget(lab, 0 if w else 1)
+        hl.addSpacing(52)
+        self.home_rows.addWidget(head)
+        for r in rows[:self._home_row_count(len(rows))]:
+            tree = r["tree"]
+            row = QtWidgets.QFrame()
+            row.setObjectName("trow")
+            rl = QtWidgets.QHBoxLayout(row)
+            rl.setContentsMargins(0, 6, 0, 6)
+            rl.setSpacing(8)
+            import re as _re
+            full = self._tname(tree)
+            m_ = _re.match(r"^([A-E]\d\d) · (.*)$", full)
+            muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
+            nm = QtWidgets.QLabel(f"{html.escape(m_.group(2))} <span style='color:{muted}; font-weight:400'>{m_.group(1)}</span>"
+                                  if m_ else html.escape(full))
+            nm.setTextFormat(QtCore.Qt.RichText)
+            nm.setObjectName("trname")
+            nm.setAlignment(QtCore.Qt.AlignVCenter)
+            rl.addWidget(nm, 1)
+            col_ = QtWidgets.QLabel(t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black"))
+            col_.setFixedWidth(72)
+            rl.addWidget(col_)
+            n = QtWidgets.QLabel(str(r["due"]))
+            n.setObjectName("trcount")
+            n.setFixedWidth(48)
+            n.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            rl.addWidget(n)
+            go = QtWidgets.QPushButton(t("Üben", "Train"))
+            go.setObjectName("tlink")
+            go.setCursor(QtCore.Qt.PointingHandCursor)
+            go.setFixedSize(52, 28)
+            go.clicked.connect(lambda _c=False, tr=tree: self._start_due_session(only_tree=tr))
+            rl.addWidget(go)
+            row.setFixedHeight(49)
+            self.home_rows.addWidget(row)
 
     def _open_default_session(self) -> None:
         """Beim Start auf den Start-Hub (von dort verzweigt alles); ohne die
@@ -3034,7 +3589,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._drill_manual = False
         self._update_nav_active(self.stack.currentIndex())   # Leiste: richtige Übung markieren
         self.tree_drill_feedback.setText("")
-        self.drill_eyebrow.setText(eyebrow)
+        self._set_drill_mode(eyebrow)
         self.tree_drill_combo.setVisible(False)
         self.drill_manual_check.setVisible(False)
         # Learn-Modus ist nur in Tages-/gezielten Runden wählbar — Schwächen werden
@@ -3138,7 +3693,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tree_drill_wrong = False
         self._tree_wrong_played_san = None
         self._tree_wrong_logged = False
-        self.drill_eyebrow.setText(t("⏱ BLITZ", "⏱ BLITZ"))
+        self._set_drill_mode("⏱ BLITZ")
         n = len(pool)
         self.tree_drill_feedback.setText(plural_(
             n, f"{BLITZ_SECONDS} Sekunden, deine bisher einzige gelernte Stellung. Richtig = grün, "
@@ -3177,6 +3732,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _drill_tone(self, tone: str) -> None:
         """Statuszeile einfärben: "ok" = grün (richtig), "bad" = rot (falsch), "" = normal."""
+        title = {"ok": t("Richtig", "Correct"), "bad": t("Leider falsch", "Not quite")}.get(
+            tone, t("Du bist am Zug", "Your move"))
+        if hasattr(self, "drill_title"):
+            self.drill_title.setText(title)
+            self.drill_title.setProperty("tone", tone)
+            self.drill_title.style().unpolish(self.drill_title)
+            self.drill_title.style().polish(self.drill_title)
         lab = self.tree_drill_status
         if (lab.property("tone") or "") == tone:
             return
@@ -3190,7 +3752,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return items
 
     def _blitz_update_labels(self) -> None:
-        self.blitz_clock.setText(f"⏱ {self._blitz_remaining}")
+        self.blitz_clock.setText(f"{self._blitz_remaining}")
         # Letzte 10 Sekunden: Uhr rot (nur während die Uhr läuft).
         low = (self._blitz and not self._blitz_waiting and not self._blitz_over
                and self._blitz_remaining <= 10)
@@ -3430,14 +3992,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if not self._due_total:
             # Nur bei »Heute üben« mit leerem Lernplan erreichbar.
-            self.drill_summary_title.setText(t("Nichts fällig 🎉", "Nothing due 🎉"))
-            self.drill_summary_stats.setText(t(
-                "Für heute ist alles wiederholt — schau morgen wieder vorbei.",
-                "Everything's reviewed for today — come back tomorrow."))
+            if not self.tree_store.all():
+                self.drill_summary_title.setText(t("Noch kein Repertoire", "No repertoire yet"))
+                self.drill_summary_stats.setText(t(
+                    "Lade zuerst eine PGN-Datei: Einstellungen → Geladene Dateien.",
+                    "Load a PGN file first: Settings → Loaded files."))
+            else:
+                self.drill_summary_title.setText(t("Nichts fällig 🎉", "Nothing due 🎉"))
+                self.drill_summary_stats.setText(t(
+                    "Für heute ist alles wiederholt — schau morgen wieder vorbei.",
+                    "Everything's reviewed for today — come back tomorrow."))
             self.drill_summary_next.setText("")
             weak = len(self._weak_fens())
             _primary_weak(weak) if weak else _primary_none()
-            self.drill_summary.setVisible(True)
+            self._present_summary_page()
             return
 
         # --- abgeschlossene Runde: Zahlen (für alle Sitzungstypen gleich) ---
@@ -3513,7 +4081,65 @@ class MainWindow(QtWidgets.QMainWindow):
             if practised:
                 self.drill_summary_next.setText(self.drill_summary_next.text() + t(
                     f"  Heute insgesamt geübt: {practised}.", f"  Practised today in total: {practised}."))
-        self.drill_summary.setVisible(True)
+        self._present_summary_page()
+
+    def _present_summary_page(self) -> None:
+        """Ergebnisseite (Seite 19) aus denselben Zahlen füllen wie früher die Karte."""
+        self.drill_summary.setVisible(True)     # Zustandsmarke »Runde ist zu Ende« (die Karte selbst liegt hinter Seite 19)
+        due_kind = getattr(self, "_due_kind", "due")
+        weak_n = len(self._weak_fens())
+        d = {"eyebrow": "", "rows": [], "fraction": None, "note": "", "primary": "", "weak": ""}
+        if not self._due_total:
+            d["title"] = self.drill_summary_title.text()
+            d["sub"] = self.drill_summary_stats.text()
+        else:
+            done = self._due_passed + self._due_wobbled + self._due_learned
+            noun_de = "Stellung" if done == 1 else "Stellungen"
+            noun_en = "position" if done == 1 else "positions"
+            if self._line_mode and self._line_runs:
+                n = self._line_runs
+                noun_de = ("fälliger Zug" if done == 1 else "fällige Züge") + (" in 1 Linie" if n == 1 else f" in {n} Linien")
+                noun_en = ("due move" if done == 1 else "due moves") + (" in 1 line" if n == 1 else f" in {n} lines")
+            d["eyebrow"] = t("Runde geschafft", "Round finished")
+            d["title"] = t(f"{done} {noun_de} geübt", f"{done} {noun_en} practised")
+            fc = self._due_forecast_all()
+            practised = self._day().practised if due_kind == "due" else 0
+            if due_kind == "weak":
+                d["sub"] = self.drill_summary_next.text()
+            else:
+                open_n = fc["today"]
+                if practised:
+                    d["sub"] = t(f"Heute hast du {practised} Stellungen geübt. {open_n} sind noch offen.",
+                                 f"Today you practised {practised} positions. {open_n} are still open.")
+                    d["fraction"] = practised / max(1, practised + open_n)
+                else:
+                    d["sub"] = self.drill_summary_next.text()
+                    d["fraction"] = done / max(1, done + open_n)
+            d["rows"] = [
+                (self._due_passed, "ok", t("auf Anhieb richtig", "right first time")),
+                (self._due_wobbled, "warn", t("mit Hilfe", "with help")),
+                (self._due_learned, "neutral", t("neu gelernt", "newly learned")),
+            ]
+            notes = []
+            if self._line_slips:
+                notes.append(t(f"{self._line_slips} bekannte Züge unterwegs vergessen.",
+                               f"{self._line_slips} known moves forgotten on the way."))
+            if self._due_retried:
+                notes.append(t(f"{self._due_retry_ok} von {self._due_retried} Fehlern waren beim zweiten Mal richtig.",
+                               f"{self._due_retry_ok} of {self._due_retried} misses were right the second time."))
+            d["note"] = " ".join(notes)
+        kind = getattr(self, "_summary_primary_kind", None)
+        if kind == "continue":
+            d["primary"] = t("Weiter üben", "Keep training")
+        elif kind == "weak":
+            d["primary"] = t(f"Weiter: Schwächen üben ({weak_n})", f"Keep drilling weak spots ({weak_n})")
+        if weak_n and kind != "weak":
+            d["weak"] = t("Schwächen üben", "Drill weak spots")
+        self.summary_page.fill(d)
+        self.stack.setCurrentIndex(19)
+        while self._nav_history and self._nav_history[-1] in (10, 19):   # »Zurück« führt NICHT in die leere Übungsseite
+            self._nav_history.pop()
+        self._update_nav_active(19)
 
     def _drill_summary_primary_action(self) -> None:
         if self._summary_primary_kind == "continue":
@@ -3617,7 +4243,16 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._blitz:                          # Weiß/Schwarz wechseln zufällig
             name = (t("Du spielst Weiß", "You play White") if tr.side == chess.WHITE
                     else t("Du spielst Schwarz", "You play Black")) + " · " + name
+        import re as _re
+        m_ = _re.match(r"^([A-E]\d\d) · (.*)$", name)
+        side_txt = t("du spielst Weiß", "you play White") if tr.side == chess.WHITE else t("du spielst Schwarz", "you play Black")
+        if m_:
+            self.drill_eyebrow.setText(f"{m_.group(1)}, {side_txt}")
+            name = m_.group(2)
+        else:
+            self.drill_eyebrow.setText(side_txt[0].upper() + side_txt[1:])
         self.tree_drill_name.setText(name)
+        self._drill_update_progress()
         line = mainline_text(moves, max_plies=len(moves), start_fen=tr.tree.start_fen or None)
         if tr.is_user_turn() and not tr.is_finished():
             line = (line + "  …?") if line else t("Du bist am Zug …?", "Your move …?")
@@ -3627,6 +4262,26 @@ class MainWindow(QtWidgets.QMainWindow):
         note = "" if self._blitz else (getattr(self, "_drill_idea", "") or "")
         self.tree_drill_note.setText(note)
         self.tree_drill_note.setVisible(bool(note))
+
+    def _set_drill_mode(self, label: str) -> None:
+        """Übungsart merken (Eyebrow-Text zeigt danach ECO + Seite, siehe _drill_update_context)."""
+        self.drill_eyebrow.setProperty("mode", label)
+        self.drill_eyebrow.setText(label.capitalize())
+
+    def _drill_update_progress(self) -> None:
+        """Kopfzeile: »Noch N fällig, M heute geübt« + dünner Balken (nur in Runden)."""
+        on = bool(getattr(self, "_due_session", False)) and getattr(self, "_due_total", 0) > 0 and not self._blitz
+        self.drill_progress_lbl.setVisible(on)
+        self.drill_progress_bar.setVisible(on)
+        if not on:
+            return
+        left = len(self._due_queue)
+        practised = self._day().practised
+        self.drill_progress_lbl.setText(t(
+            f"<b>Noch {left} fällig</b>, {practised} heute geübt",
+            f"<b>{left} still due</b>, {practised} practised today"))
+        done = self._due_total - left
+        self.drill_progress_bar.set_fraction(done / self._due_total if self._due_total else 0.0)
 
     def _tree_drill_present(self) -> None:
         tr = self._tree_trainer
@@ -4307,7 +4962,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>Stockfish ist eingebaut:</b> Repertoire-Prüfung, »War mein Zug gut?«, "
             "Bewertungs-Leiste und Sparring — nichts zu installieren.</li>"
             "<li><b>Lichess-Explorer:</b> braucht einen kostenlosen Token — der Knopf "
-            "»🔑 Lichess-Token« richtet ihn in einem Klick ein.</li>"
+            "»Zugang zu Lichess einrichten« (Explorer) richtet ihn in einem Klick ein.</li>"
             "<li><b>Partien auswerten:</b> lade eine PGN deiner gespielten Partien und "
             "sieh, wo du vom Repertoire abgewichen bist und wo du gepatzt hast.</li>"
             "<li><b>Verzweigte Repertoires (Bäume):</b> wenn dein Gegner mehrere Antworten "
@@ -4316,7 +4971,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "der Import übernimmt die Verzweigungen. Üben: »Heute üben« (Tagessitzung, ⌘D) "
             "oder im »Repertoire-Baum« (⌘R) eine Variante/Stellung markieren — der Knopf "
             "unten übt genau das.</li>"
-            "<li><b>Sprache:</b> Menü »Ansicht → Sprache« (gilt sofort).</li>"
+            "<li><b>Sprache:</b> Einstellungen → Sprache (gilt sofort).</li>"
             "</ul>",
             "<b>How to get started:</b>"
             "<ul>"
@@ -4327,7 +4982,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "schedules reviews automatically (“due today”).</li>"
             "<li><b>Stockfish is built in:</b> repertoire check, “was my move good?”, "
             "evaluation bar and sparring — nothing to install.</li>"
-            "<li><b>Lichess explorer:</b> needs a free token — the “🔑 Lichess token” "
+            "<li><b>Lichess explorer:</b> needs a free token — the “Set up Lichess access” (explorer) "
             "button sets it up in one click.</li>"
             "<li><b>Review your games:</b> load a PGN of your played games and see "
             "where you left your repertoire and where you blundered.</li>"
@@ -4903,10 +5558,10 @@ class MainWindow(QtWidgets.QMainWindow):
             "Bäume, die NICHT aus einer geladenen PGN-Datei stammen (selbst gebaut, "
             "importiert oder Reste alter Importe). Hier kannst du aufräumen — z. B. "
             "verwaiste Bäume entfernen, die die Zähler aufblähen. Bäume aus geladenen "
-            "Dateien verwaltest du über »Geladene Repertoires«.",
+            "Dateien verwaltest du über »Einstellungen → Geladene Dateien«.",
             "Trees NOT from a loaded PGN file (built yourself, imported, or leftovers of "
             "old imports). Clean up here — e.g. remove orphaned trees that inflate the "
-            "counters. Trees from loaded files are managed under »Loaded repertoires«."))
+            "counters. Trees from loaded files are managed under »Settings → Loaded files«."))
         info.setWordWrap(True)
         lay.addWidget(info)
         listw = QtWidgets.QListWidget()
@@ -5125,7 +5780,7 @@ class MainWindow(QtWidgets.QMainWindow):
         side_scroll.setWidgetResizable(True)
         side_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         side_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        side_scroll.setFixedWidth(244)
+        side_scroll.setFixedWidth(232)
         root.addWidget(side_scroll)
         # Orientierungs-Label bleibt (unsichtbar) erhalten, damit Fenstertitel-Code
         # weiterläuft — die eigentliche Überschrift steht jetzt je Seite im Inhalt.
@@ -5151,6 +5806,17 @@ class MainWindow(QtWidgets.QMainWindow):
         from qt_app.theory_page import TheoryPage
         self.theory_page = TheoryPage(self)
         self.stack.addWidget(self.theory_page)                    # 14  (Theorieanalyse)
+        self.stack.addWidget(self._build_settings_page())         # 15  (Einstellungen)
+        from qt_app.sub_pages import NewVersionPage, ProfilesPage, SourcesPage
+        self.sources_page = SourcesPage(self)
+        self.profiles_page = ProfilesPage(self)
+        self.new_version_page = NewVersionPage(self)
+        self.stack.addWidget(self.sources_page)                   # 16  (Geladene Dateien)
+        self.stack.addWidget(self.profiles_page)                  # 17  (Analyseprofile)
+        self.stack.addWidget(self.new_version_page)               # 18  (Neue Fassung)
+        from qt_app.flow_pages import SummaryPage
+        self.summary_page = SummaryPage(self)
+        self.stack.addWidget(self.summary_page)                   # 19  (Runde beendet)
         ui_style.apply_app_rules(UI_THEMES[self._ui_theme])
         ui_style.mark_menu_buttons(self)
         self.setStyleSheet(build_style(UI_THEMES[self._ui_theme]))
@@ -5200,6 +5866,19 @@ class MainWindow(QtWidgets.QMainWindow):
         elif new == 13:
             self._reptree_refresh_families()     # Auswahl bleibt erhalten (siehe Methode)
             self._refresh_repertoire_tree()
+        elif new in (15, 16, 17, 18):
+            self._refresh_subpage(new)
+
+    def _refresh_subpage(self, idx: int) -> None:
+        """Einstellungen und ihre Unterseiten frisch füllen (nach Seitenwechsel, Zurück, Sprachwechsel)."""
+        if idx == 15:
+            self._refresh_settings_page()
+        elif idx == 16:
+            self.sources_page.refresh()
+        elif idx == 17:
+            self.profiles_page.refresh()
+        elif idx == 18:
+            self.new_version_page.refresh()
 
     # --- Seitenleiste (feste Navigation) ---------------------------------
 
@@ -5212,67 +5891,284 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_sidebar(self) -> QtWidgets.QWidget:
         side = QtWidgets.QWidget()
         side.setObjectName("sidebar")
-        side.setFixedWidth(244)
+        side.setFixedWidth(232)
         v = QtWidgets.QVBoxLayout(side)
         v.setContentsMargins(14, 18, 14, 14)
         v.setSpacing(2)
-        v.addWidget(QtWidgets.QLabel("♟  Opening Trainer", objectName="brand"))
+        v.addWidget(QtWidgets.QLabel("Opening Trainer", objectName="brand"))
         self._nav_buttons: dict[int, QtWidgets.QPushButton] = {}
 
-        def item(label: str, opener, target) -> None:
+        self._nav_icon_keys: dict = {}
+
+        def item(label: str, opener, target, icon: str = "") -> None:
             b = QtWidgets.QPushButton(self._amp(label))
             b.setObjectName("nav")
+            if target == 11:                      # »Heute fällig«: Zahl rechts (wie im Entwurf)
+                bl = QtWidgets.QHBoxLayout(b)
+                bl.setContentsMargins(0, 0, 12, 0)
+                bl.addStretch(1)
+                self._nav_badge = QtWidgets.QLabel("")
+                self._nav_badge.setObjectName("navbadge")
+                self._nav_badge.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+                bl.addWidget(self._nav_badge)
+            if icon:
+                b.setProperty("navicon", icon)
+                b.setIconSize(QtCore.QSize(18, 18))
+                self._nav_icon_keys[b] = icon
             b.setCursor(QtCore.Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, o=opener: o())
             if target is not None:               # None = Aktion ohne eigene Seite
                 self._nav_buttons[target] = b
             v.addWidget(b)
 
-        item(t("⌂  Start", "⌂  Home"), self._open_home, 12)
+        item(t("Start", "Home"), self._open_home, 12, "home")
         groups = [
-            (t("ÜBEN", "PRACTICE"), [
-                (t("▶  Heute fällig", "▶  Due today"), self._open_due_overview, 11),
-                (t("⏱  Blitz", "⏱  Blitz"), self._start_blitz_session, NAV_BLITZ),
-                (t("Frei durchspielen", "Free-play"), self._open_tree_drill, 10),
+            (t("Üben", "Practice"), [
+                (t("Heute fällig", "Due today"), self._open_due_overview, 11, "due"),
+                (t("Blitz", "Blitz"), self._start_blitz_session, NAV_BLITZ, "blitz"),
+                (t("Frei durchspielen", "Free-play"), self._open_tree_drill, 10, "free"),
             ]),
-            (t("REPERTOIRE", "REPERTOIRE"), [
-                (t("Repertoire-Baum", "Repertoire tree"), self._open_repertoire_tree, 13),
-                (t("Alle Eröffnungen", "All openings"), self._open_library, 1),
-                (t("Repertoire-Editor", "Repertoire editor"), self._open_editor, 9),
+            (t("Repertoire", "Repertoire"), [
+                (t("Repertoire-Baum", "Repertoire tree"), self._open_repertoire_tree, 13, "tree"),
+                (t("Alle Eröffnungen", "All openings"), self._open_library, 1, "all"),
+                (t("Repertoire-Editor", "Repertoire editor"), self._open_editor, 9, "editor"),
             ]),
-            (t("AUSWERTEN", "REVIEW"), [
-                (t("Fortschritt", "Progress"), self._open_progress, 5),
-                (t("Trefferquote & Fehler", "Accuracy & mistakes"), self._open_stats, 2),
-                (t("Partien auswerten", "Review games"), self._open_game_review, 7),
-                (t("Repertoire-Prüfung", "Repertoire check"), self._open_tuv, 3),
+            (t("Auswerten", "Review"), [
+                (t("Fortschritt", "Progress"), self._open_progress, 5, "progress"),
+                (t("Trefferquote & Fehler", "Accuracy & mistakes"), self._open_stats, 2, "stats"),
+                (t("Partien auswerten", "Review games"), self._open_game_review, 7, "games"),
+                (t("Repertoire-Prüfung", "Repertoire check"), self._open_tuv, 3, "check"),
             ]),
-            (t("ERKUNDEN", "EXPLORE"), [
-                (t("Eröffnungs-Explorer", "Opening explorer"), self._open_explorer, 6),
-                (t("Gegen Stockfish", "Play Stockfish"), self._open_sparring, 4),
-                (t("Theorieanalyse", "Theory analysis"), self._open_theory, 14),
+            (t("Erkunden", "Explore"), [
+                (t("Eröffnungs-Explorer", "Opening explorer"), self._open_explorer, 6, "explorer"),
+                (t("Gegen Stockfish", "Play Stockfish"), self._open_sparring, 4, "engine"),
+                (t("Theorieanalyse", "Theory analysis"), self._open_theory, 14, "theory"),
             ]),
         ]
         for header, items in groups:
             v.addWidget(QtWidgets.QLabel(header, objectName="navgroup"))
-            for label, opener, target in items:
-                item(label, opener, target)
+            for label, opener, target, icon in items:
+                item(label, opener, target, icon)
+        self._apply_nav_icons()
         v.addStretch(1)
-        # Sprache IMMER sichtbar umschaltbar (Achim 2026-12-08: im Menü »View → Language«
-        # war der Rückweg zu Deutsch zu versteckt). Die Namen stehen bewusst in der
-        # jeweils eigenen Sprache, damit man sie in beiden Oberflächen findet.
-        lang_row = QtWidgets.QHBoxLayout()
-        lang_row.setSpacing(4)
-        self._lang_buttons: dict[str, QtWidgets.QPushButton] = {}
-        for code, label in (("de", "Deutsch"), ("en", "English")):
-            b = QtWidgets.QPushButton(label)
-            b.setObjectName("navon" if i18n.language() == code else "nav")
-            b.setCursor(QtCore.Qt.PointingHandCursor)
-            b.setToolTip(t("Sprache der Oberfläche", "Interface language"))
-            b.clicked.connect(lambda _=False, c=code: self._set_language(c))
-            lang_row.addWidget(b)
-            self._lang_buttons[code] = b
-        v.addLayout(lang_row)
+        # Entwurf: unten »Einstellungen« (dort auch die Sprache).
+        item(t("Einstellungen", "Settings"), self._open_settings, 15, "settings")
+        self._lang_buttons = {}
         return side
+
+    def _open_settings(self) -> None:
+        self._refresh_settings_page()
+        self.stack.setCurrentIndex(15)
+
+    def _open_sources_page(self) -> None:
+        self.sources_page.refresh()
+        self.stack.setCurrentIndex(16)
+
+    def _open_profiles_page(self) -> None:
+        self.profiles_page.refresh()
+        self.stack.setCurrentIndex(17)
+
+    def _open_new_version_page(self) -> None:
+        self.new_version_page.refresh()
+        self.stack.setCurrentIndex(18)
+
+    def _build_settings_page(self) -> QtWidgets.QWidget:
+        """Einstellungen wie im Entwurf: Darstellung, Repertoire, Stockfish, Lichess, Hilfe."""
+        from qt_app.board_view import BOARD_THEMES
+        page = QtWidgets.QScrollArea()
+        page.setWidgetResizable(True)
+        page.setFrameShape(QtWidgets.QFrame.NoFrame)
+        inner = QtWidgets.QWidget()
+        page.setWidget(inner)
+        col = QtWidgets.QVBoxLayout(inner)
+        col.setContentsMargins(44, 36, 44, 36)
+        col.setSpacing(0)
+        col.addWidget(self._lbl("name", t("Einstellungen", "Settings")))
+        wrap = QtWidgets.QVBoxLayout()
+        wrap.setContentsMargins(0, 0, 0, 0)
+
+        def section(title: str) -> None:
+            col.addSpacing(26)
+            col.addWidget(self._lbl("sectitle", title))
+            col.addSpacing(8)
+            line = QtWidgets.QFrame()
+            line.setObjectName("hline")
+            line.setFixedHeight(1)
+            col.addWidget(line)
+
+        def row(title: str, sub: str, *widgets) -> QtWidgets.QLabel:
+            w = QtWidgets.QWidget()
+            h = QtWidgets.QHBoxLayout(w)
+            h.setContentsMargins(0, 12, 0, 12)
+            left = QtWidgets.QVBoxLayout()
+            left.setSpacing(2)
+            left.addWidget(self._lbl("rowname", title))
+            subl = self._lbl("hint", sub)
+            subl.setWordWrap(True)
+            left.addWidget(subl)
+            h.addLayout(left, 1)
+            for x in widgets:
+                h.addWidget(x, 0, QtCore.Qt.AlignVCenter)
+            col.addWidget(w)
+            line = QtWidgets.QFrame()
+            line.setObjectName("hline")
+            line.setFixedHeight(1)
+            col.addWidget(line)
+            return subl
+
+        def seg(labels, current, on_change):
+            box = QtWidgets.QWidget()
+            box.setObjectName("segwrap")
+            box.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+            hl = QtWidgets.QHBoxLayout(box)
+            hl.setContentsMargins(4, 4, 4, 4)
+            hl.setSpacing(4)
+            grp = QtWidgets.QButtonGroup(box)
+            btns = {}
+            for code, text in labels:
+                b = QtWidgets.QPushButton(text)
+                b.setObjectName("seg2")
+                b.setCheckable(True)
+                b.setMinimumWidth(110)
+                b.setChecked(code == current)
+                b.setCursor(QtCore.Qt.PointingHandCursor)
+                b.clicked.connect(lambda _=False, c=code: on_change(c))
+                grp.addButton(b)
+                hl.addWidget(b)
+                btns[code] = b
+            return box, btns
+
+        def btn(text, slot):
+            b = QtWidgets.QPushButton(text)
+            b.setObjectName("more")
+            b.clicked.connect(lambda _=False: slot())
+            return b
+
+        section(t("Darstellung", "Appearance"))
+        w, self._set_theme_btns = seg([("light", t("Hell", "Light")), ("dark", t("Dunkel", "Dark"))],
+                                      self._ui_theme, self._set_ui_theme)
+        row(t("Erscheinungsbild", "Look"), t("Gilt für das ganze Programm.", "Applies to the whole program."), w)
+        # Brettfarbe: kleine Muster
+        sw = QtWidgets.QWidget()
+        sh = QtWidgets.QHBoxLayout(sw)
+        sh.setContentsMargins(0, 0, 0, 0)
+        sh.setSpacing(8)
+        self._board_swatches = {}
+        names = {"modern": t("Grau", "Grey"), "green": t("Grün", "Green"), "brown": t("Holz", "Wood"),
+                 "blue": t("Blau", "Blue")}
+        for code, name in names.items():
+            b = QtWidgets.QToolButton()
+            b.setObjectName("swatch")
+            b.setCheckable(True)
+            b.setText(name)
+            b.setToolButtonStyle(QtCore.Qt.ToolButtonTextUnderIcon)
+            lt, dk = BOARD_THEMES[code]
+            pm = QtGui.QPixmap(80, 60)
+            pm.fill(QtCore.Qt.transparent)
+            pp = QtGui.QPainter(pm)
+            for i in range(4):
+                for j in range(3):
+                    pp.fillRect(i * 20, j * 20, 20, 20, QtGui.QColor(dk if (i + j) % 2 else lt))
+            pp.end()
+            b.setIcon(QtGui.QIcon(pm))
+            b.setIconSize(QtCore.QSize(80, 60))
+            b.setChecked(self._board_theme == code)
+            b.clicked.connect(lambda _=False, c=code: self._pick_board_theme(c))
+            sh.addWidget(b)
+            self._board_swatches[code] = b
+        row(t("Brettfarbe", "Board colour"), t("Die Figuren bleiben gleich.", "The pieces stay the same."), sw)
+        self.settings_eval_check = QtWidgets.QCheckBox()
+        self.settings_eval_check.setChecked(self._show_eval_bar)
+        self.settings_eval_check.toggled.connect(lambda on: self.eval_bar_act.setChecked(bool(on)))
+        row(t("Bewertungsbalken", "Evaluation bar"),
+            t("Zeigt neben dem Brett, wer besser steht.", "Shows beside the board who is better."),
+            self.settings_eval_check)
+        w, self._lang_buttons = seg([("de", "Deutsch"), ("en", "English")], i18n.language(), self._set_language)
+        row(t("Sprache", "Language"),
+            t("Schachnotation und Eröffnungsnamen bleiben englisch.", "Chess notation and opening names stay English."), w)
+
+        section(t("Repertoire", "Repertoire"))
+        self.settings_files_sub = row(t("Geladene Dateien", "Loaded files"), "", btn(t("Verwalten", "Manage"), self._open_sources_page))
+        self.settings_strict_check = QtWidgets.QCheckBox()
+        self.settings_strict_check.setChecked(self._strict_pgn())
+        self.settings_strict_check.toggled.connect(lambda on: self.strict_pgn_act.setChecked(bool(on)))
+        row(t("Strenge PGN-Prüfung", "Strict PGN check"),
+            t("Die Theorieanalyse startet nur, wenn alle Dateien fehlerfrei eingelesen sind.",
+              "The theory analysis only starts when all files were read without errors."), self.settings_strict_check)
+        row(t("Fehlerprotokoll", "Error log"), t("Zeigt, was beim Einlesen auffiel.", "Shows what was noticed while reading."),
+            btn(t("Ansehen", "View"), self._show_pgn_protocol))
+
+        section(t("Stockfish und Theorieanalyse", "Stockfish and theory analysis"))
+        row(t("Stockfish", "Stockfish"), t("Das mitgelieferte Programm wird verwendet.", "The bundled program is used."),
+            btn(t("Anderes wählen", "Choose another"), self._show_engine_settings),
+            btn(t("Prüfen", "Check"), self._show_engine_settings))
+        row(t("Analyseprofile", "Analysis profiles"), t("Schnell, Theorieanalyse, Tiefe und Referenz", "Quick, theory analysis, depth and reference"),
+            btn(t("Bearbeiten", "Edit"), self._open_profiles_page))
+        row(t("Prüfschwellen", "Thresholds"), t("Ab wann ein Zug als Befund gilt", "When a move counts as a finding"),
+            btn(t("Bearbeiten", "Edit"), lambda: self.theory_page.edit_thresholds()))
+        row(t("Meisterdatenbank", "Master database"),
+            t("Moderne Praxis ab 2015, aktuelle Praxis: letzte 5 Jahre", "Modern practice from 2015, current practice: last 5 years"),
+            btn(t("Bearbeiten", "Edit"), lambda: self.theory_page.edit_db_settings()))
+
+        section("Lichess")
+        row(t("Zugang", "Access"),
+            t("Der Explorer und die Meisterpraxis brauchen einen kostenlosen Zugangsschlüssel (Token) von Lichess.",
+              "The explorer and master practice need a free access token from Lichess."),
+            btn(t("Einrichten", "Set up"), self._edit_lichess_token))
+
+        section(t("Hilfe", "Help"))
+        row(t("Erste Schritte", "Getting started"), t("Kurze Einführung in das Programm", "A short introduction"),
+            btn(t("Öffnen", "Open"), self._show_getting_started))
+        row(f"Opening Trainer {APP_VERSION}", t("Quellcode und Handbuch liegen auf GitHub.", "Source code and manual are on GitHub."),
+            btn(t("Projektseite öffnen", "Open project page"),
+                lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(REPO_URL))))
+        col.addStretch(1)
+        return page
+
+    @staticmethod
+    def _lbl(name: str, text: str) -> QtWidgets.QLabel:
+        lab = QtWidgets.QLabel(text)
+        lab.setObjectName(name)
+        return lab
+
+    def _pick_board_theme(self, code: str) -> None:
+        self._set_board_theme(code)
+        for c, b in self._board_swatches.items():
+            b.setChecked(c == code)
+        if hasattr(self, "_board_actions") and code in self._board_actions:
+            self._board_actions[code].setChecked(True)
+
+    def _refresh_settings_page(self) -> None:
+        """Schalter auf den wirklichen Stand bringen (Menü und Einstellungen sind zwei Wege zur selben Sache)."""
+        try:
+            for code, b in self._set_theme_btns.items():
+                b.setChecked(code == self._ui_theme)
+            for code, b in self._board_swatches.items():
+                b.setChecked(code == self._board_theme)
+            self.settings_strict_check.blockSignals(True)
+            self.settings_strict_check.setChecked(self._strict_pgn())
+            self.settings_strict_check.blockSignals(False)
+            for code, b in self._lang_buttons.items():
+                b.setChecked(code == i18n.language())
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            files = {l.source_name for l in self._catalog()}
+            n = len(self._catalog())
+            self.settings_files_sub.setText(t(f"{len(files)} PGN-Dateien mit {n} Kapiteln",
+                                              f"{len(files)} PGN files with {n} chapters"))
+        except Exception:  # noqa: BLE001
+            pass
+        self.settings_eval_check.blockSignals(True)
+        self.settings_eval_check.setChecked(self._show_eval_bar)
+        self.settings_eval_check.blockSignals(False)
+
+    def _apply_nav_icons(self) -> None:
+        """Symbole der Seitenleiste in der Textfarbe des aktuellen Themes setzen."""
+        theme = UI_THEMES[getattr(self, "_ui_theme", "light")]
+        d = nav_icon_dir(theme)
+        for b, key in getattr(self, "_nav_icon_keys", {}).items():
+            b.setIcon(QtGui.QIcon(f"{d}/{key}.svg"))
 
     def _nav_active_for(self, page: int) -> int:
         """Welcher Navigations-Eintrag wird für diese Seite hervorgehoben?
@@ -5284,9 +6180,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 kind = getattr(self, "_due_kind", "due")
                 return {"due": 11, "weak": 12}.get(kind, NAV_NONE)   # gezielt: kein Eintrag
             return 10                        # Frei durchspielen
-        return {8: 7, 0: 12}.get(page, page)
+        return {8: 7, 0: 12, 16: 1, 17: 15, 18: 14, 19: 11}.get(page, page)
 
     def _update_nav_active(self, page: int) -> None:
+        if page == 10 and hasattr(self, "drill_top"):
+            blitz = bool(getattr(self, "_blitz", False) or getattr(self, "_blitz_ended", False))
+            due = bool(getattr(self, "_due_session", False))
+            self.drill_top.setVisible(due and not blitz)           # Kopfzeile nur bei »Heute fällig«/Schwächen
+            self.drill_free_head.setVisible(not due and not blitz)  # Titel nur beim freien Durchspielen
         target = self._nav_active_for(page)
         for idx, btn in getattr(self, "_nav_buttons", {}).items():
             name = "navon" if idx == target else "nav"
@@ -5301,12 +6202,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._eval_settings.setValue("show_eval_bar", self._show_eval_bar)
         self.eval_service.set_enabled(self._show_eval_bar)
 
+    def _style_drill_bar(self) -> None:
+        th = UI_THEMES[self._ui_theme]
+        self.drill_progress_bar.setProperty("fill", th["accent"])
+        self.drill_progress_bar.setProperty("track", th["border"])
+        self.drill_progress_bar.update()
+
     def _set_ui_theme(self, code: str) -> None:
         """Oberfläche hell/dunkel live umschalten (gemerkt wie die Brettfarbe)."""
         if code not in UI_THEMES:
             return
         self._ui_theme = code
         self._eval_settings.setValue("ui_theme", code)
+        self._style_drill_bar()
+        self._apply_nav_icons()
         self.setStyleSheet(build_style(UI_THEMES[code]))
         ui_style.apply_app_rules(UI_THEMES[code])
         pal = UI_THEMES[code]
@@ -5344,6 +6253,11 @@ class MainWindow(QtWidgets.QMainWindow):
             12: t("Start", "Home"),
             13: t("Repertoire-Baum", "Repertoire tree"),
             14: t("Theorieanalyse", "Theory analysis"),
+            15: t("Einstellungen", "Settings"),
+            16: t("Geladene Dateien", "Loaded files"),
+            17: t("Analyseprofile", "Analysis profiles"),
+            18: t("Neue Fassung", "New version"),
+            19: t("Runde beendet", "Round finished"),
         }
         return names.get(index, "")
 
@@ -5382,85 +6296,144 @@ class MainWindow(QtWidgets.QMainWindow):
         return QtWidgets.QWidget()
 
     def _build_library_page(self) -> QtWidgets.QWidget:
+        """»Alle Eröffnungen« wie im Entwurf: links die Liste (nach Gruppen), rechts Brett, Name,
+        »Im Repertoire-Baum öffnen«, »Gehört zu« und Notiz der gewählten Eröffnung."""
+        from qt_app.board_view import BoardView
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
+        outer.setContentsMargins(44, 36, 44, 24)
+        outer.setSpacing(14)
 
         header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        title = QtWidgets.QLabel(t("Deine Eröffnungen", "Your openings"))
+        title = QtWidgets.QLabel(t("Alle Eröffnungen", "All openings"))
         title.setObjectName("name")
+        self.lib_title = title
+        self.lib_sub = QtWidgets.QLabel("")            # bleibt als Zähler-Zeile erhalten, wird nicht angezeigt
+        self.lib_sub.setVisible(False)
         self.stats_btn = QtWidgets.QPushButton(self._amp(t("Trefferquote & Fehler", "Accuracy & mistakes")))
-        self.stats_btn.setObjectName("more")
         self.stats_btn.clicked.connect(self._open_stats)
-        self.load_btn = QtWidgets.QPushButton(t("PGN laden …", "Load PGN …"))
+        self.stats_btn.setVisible(False)               # steht jetzt in der Seitenleiste
+        self.load_btn = QtWidgets.QPushButton(t("PGN laden", "Load PGN"))
+        self.load_btn.setObjectName("more")
         self.load_btn.clicked.connect(self._load_pgn_dialog)
-        self.load_folder_btn = QtWidgets.QPushButton(t("Ordner laden …", "Load folder …"))
+        self.load_folder_btn = QtWidgets.QPushButton(t("Ordner laden", "Load folder"))
+        self.load_folder_btn.setObjectName("more")
         self.load_folder_btn.clicked.connect(self._load_folder_dialog)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        header.addWidget(self.stats_btn, 0, QtCore.Qt.AlignRight)
-        header.addWidget(self.load_btn, 0, QtCore.Qt.AlignRight)
-        header.addWidget(self.load_folder_btn, 0, QtCore.Qt.AlignRight)
+        self.loaded_files_btn = QtWidgets.QPushButton(t("Geladene Dateien", "Loaded files"))
+        self.loaded_files_btn.setObjectName("more")
+        self.loaded_files_btn.clicked.connect(lambda: self._open_loaded_files())
+        header.addWidget(title, 1)
+        for b_ in (self.load_btn, self.load_folder_btn, self.loaded_files_btn):
+            header.addWidget(b_, 0, QtCore.Qt.AlignTop)
         outer.addLayout(header)
 
-        self.lib_title = QtWidgets.QLabel(t("Deine Eröffnungen", "Your openings"))
-        self.lib_title.setObjectName("name")
-        outer.addWidget(self.lib_title)
-
-        self.lib_sub = QtWidgets.QLabel(t(
-            "Klick eine Eröffnung an — dann unten »Im Repertoire-Baum öffnen« oder zuordnen. Doppelklick öffnet sie direkt im Baum.",
-            "Click an opening — then »Open in repertoire tree« below, or assign it. Double-click opens it in the tree.",
-        ))
-        self.lib_sub.setObjectName("hint")
-        outer.addWidget(self.lib_sub)
-
         filter_row = QtWidgets.QHBoxLayout()
+        filter_row.setSpacing(18)
+        seg = QtWidgets.QWidget()
+        seg.setObjectName("segwrap")
+        seg.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        sl = QtWidgets.QHBoxLayout(seg)
+        sl.setContentsMargins(4, 4, 4, 4)
+        sl.setSpacing(4)
         self.side_group = QtWidgets.QButtonGroup(self)
         self._side_buttons = {}
         for key, label in [(None, t("Alle", "All")), ("white", t("Weiß", "White")),
                            ("black", t("Schwarz", "Black")), ("none", t("Ohne Zuordnung", "Unassigned"))]:
             btn = QtWidgets.QPushButton(label)
-            btn.setObjectName("seg")
+            btn.setObjectName("seg2")
             btn.setCheckable(True)
+            btn.setCursor(QtCore.Qt.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, k=key: self._set_side_filter(k))
             self.side_group.addButton(btn)
             self._side_buttons[key] = btn
-            filter_row.addWidget(btn)
+            sl.addWidget(btn)
         self._side_buttons[None].setChecked(True)
-        filter_row.addStretch(1)
-        outer.addLayout(filter_row)
-
+        filter_row.addWidget(seg, 0)
         self.search_field = QtWidgets.QLineEdit()
         self.search_field.setObjectName("search")
-        self.search_field.setPlaceholderText(t(
-            "Suche nach Eröffnung …  (z. B. Sizilianisch, Najdorf, Caro)",
-            "Search openings …  (e.g. Sicilian, Najdorf, Caro)",
-        ))
+        self.search_field.setPlaceholderText(t("Name, ECO-Code oder Züge suchen", "Search name, ECO code or moves"))
         self.search_field.setClearButtonEnabled(True)
         self.search_field.textChanged.connect(self._on_search)
-        outer.addWidget(self.search_field)
+        filter_row.addWidget(self.search_field, 1)
+        outer.addLayout(filter_row)
 
         self.library_empty = self._empty_state(
-            "Noch keine Eröffnungen geladen.\n\nOben rechts »PGN laden …« (oder »Ordner laden …«) — "
+            "Noch keine Eröffnungen geladen.\n\nOben rechts »PGN laden« (oder »Ordner laden«) — "
             "oder hol dir die Beispiel-Eröffnungen über »Start« (⌘1).",
-            "No openings loaded yet.\n\nUse »Load PGN …« (or »Load folder …«) at the top right — "
+            "No openings loaded yet.\n\nUse »Load PGN« (or »Load folder«) at the top right — "
             "or grab the sample openings from »Home« (⌘1).",
         )
         self.library_empty.setVisible(False)
         outer.addWidget(self.library_empty, 1)
 
+        body = QtWidgets.QHBoxLayout()
+        body.setSpacing(36)
         self.library_list = QtWidgets.QListWidget()
-        self.library_list.setObjectName("library")
-        self.library_list.setSpacing(2)
+        self.library_list.setObjectName("plainlist")
+        self.library_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.library_list.itemActivated.connect(lambda _it=None: self._open_selected_in_tree())  # Doppelklick / Enter
         self.library_list.itemSelectionChanged.connect(self._on_library_selection)
-        outer.addWidget(self.library_list, 1)
+        body.addWidget(self.library_list, 1)
 
-        action_bar = QtWidgets.QHBoxLayout()
+        # rechte Spalte: Vorschau der gewählten Eröffnung
+        self.lib_side = QtWidgets.QWidget()
+        self.lib_side.setFixedWidth(400)
+        sv = QtWidgets.QVBoxLayout(self.lib_side)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(8)
+        self.lib_board = BoardView(square_size=34, margin=0)
+        self.lib_board.set_rounded(True)
+        self.lib_board.set_preferred_square(34)
+        self.lib_board.setFixedSize(8 * 34, 8 * 34)
+        self.lib_panel = BoardPanel(self.lib_board, self.eval_service)
+        sv.addWidget(self.lib_panel, 0, QtCore.Qt.AlignHCenter)
+        self.lib_name = QtWidgets.QLabel("")
+        self.lib_name.setObjectName("sectitle")
+        self.lib_name.setWordWrap(True)
+        self.lib_meta = QtWidgets.QLabel("")
+        self.lib_meta.setObjectName("hint")
+        self.lib_meta.setWordWrap(True)
+        sv.addWidget(self.lib_name)
+        sv.addWidget(self.lib_meta)
+        self.reptree_open_btn = QtWidgets.QPushButton(t("Im Repertoire-Baum öffnen", "Open in repertoire tree"))
+        self.reptree_open_btn.setObjectName("primary")
+        self.reptree_open_btn.setToolTip(t(
+            "Bringt diese Eröffnung in den Repertoire-Baum — dort übst du sie gezielt.",
+            "Takes this opening into the repertoire tree — the one place to train it."))
+        self.reptree_open_btn.clicked.connect(lambda: self._open_selected_in_tree())
+        sv.addSpacing(6)
+        sv.addWidget(self.reptree_open_btn)
+        belongs = QtWidgets.QLabel(t("Gehört zu", "Belongs to"))
+        belongs.setObjectName("rowname")
+        sv.addSpacing(6)
+        sv.addWidget(belongs)
+        from qt_app.ui_blocks import SegSwitch
+        self.lib_belongs = SegSwitch([t("Weiß", "White"), t("Schwarz", "Black"), t("Keinem", "None")])
+        self.lib_belongs.currentChanged.connect(
+            lambda i: self._assign_selected(("white", "black", "none")[i]))
+        sv.addWidget(self.lib_belongs)
+        notel = QtWidgets.QLabel(t("Notiz", "Note"))
+        notel.setObjectName("rowname")
+        sv.addSpacing(6)
+        sv.addWidget(notel)
+        self.lib_note = QtWidgets.QPlainTextEdit()
+        self.lib_note.setPlaceholderText(t("Eigener Merktext zu dieser Eröffnung", "Your own note on this opening"))
+        self.lib_note.setFixedHeight(76)
+        self.lib_note.textChanged.connect(self._lib_note_changed)
+        sv.addWidget(self.lib_note)
+        sv.addStretch(1)
+        body.addWidget(self.lib_side, 0)
+        self._lib_body = QtWidgets.QWidget()
+        self._lib_body.setLayout(body)
+        outer.addWidget(self._lib_body, 1)
+        self._lib_note_timer = QtCore.QTimer(self)
+        self._lib_note_timer.setSingleShot(True)
+        self._lib_note_timer.setInterval(600)
+        self._lib_note_timer.timeout.connect(self._lib_note_save)
+        self._lib_loading = False
+
+        # Die alten Knöpfe bleiben als unsichtbare Bausteine bestehen (Zuordnung/Notiz laufen über die
+        # rechte Spalte, Tastatur-/Testzugriff bleibt gleich).
         self.assign_white_btn = QtWidgets.QPushButton(t("→ Weiß-Repertoire", "→ White repertoire"))
         self.assign_white_btn.clicked.connect(lambda: self._assign_selected("white"))
         self.assign_black_btn = QtWidgets.QPushButton(t("→ Schwarz-Repertoire", "→ Black repertoire"))
@@ -5471,121 +6444,227 @@ class MainWindow(QtWidgets.QMainWindow):
             "Removes only the White/Black assignment. The opening stays loaded."))
         self.assign_none_btn.clicked.connect(lambda: self._assign_selected("none"))
         self.note_btn = QtWidgets.QPushButton(t("📝 Notiz", "📝 Note"))
-        self.note_btn.setToolTip(t(
-            "Persönlichen Merktext zu dieser Eröffnung hinterlegen (erscheint 📝 in der Liste).",
-            "Add a personal note to this opening (shown as 📝 in the list)."))
         self.note_btn.clicked.connect(self._edit_note_selected)
-        self.reptree_open_btn = QtWidgets.QPushButton(
-            t("▶  Im Repertoire-Baum öffnen", "▶  Open in repertoire tree"))
-        self.reptree_open_btn.setObjectName("primary")
-        self.reptree_open_btn.setToolTip(t(
-            "Bringt diese Eröffnung in den Repertoire-Baum — dort übst du sie gezielt.",
-            "Takes this opening into the repertoire tree — the one place to train it."))
-        self.reptree_open_btn.clicked.connect(lambda: self._open_selected_in_tree())
-        for btn in (self.assign_white_btn, self.assign_black_btn, self.assign_none_btn, self.note_btn, self.reptree_open_btn):
+        for btn in (self.assign_white_btn, self.assign_black_btn, self.assign_none_btn, self.note_btn,
+                    self.reptree_open_btn):
             btn.setEnabled(False)
-        action_bar.addWidget(self.assign_white_btn)
-        action_bar.addWidget(self.assign_black_btn)
-        action_bar.addWidget(self.assign_none_btn)
-        action_bar.addWidget(self.note_btn)
-        action_bar.addStretch(1)
-        action_bar.addWidget(self.reptree_open_btn)
-        outer.addLayout(action_bar)
         return page
 
+    def _open_loaded_files(self) -> None:
+        """Seite »Geladene Dateien« (Entwurf); solange sie fehlt: die alte Quellenverwaltung."""
+        opener = getattr(self, "_open_sources_page", None)
+        if opener is not None:
+            opener()
+
+    def _lib_note_changed(self) -> None:
+        if not self._lib_loading:
+            self._lib_note_timer.start()
+
+    def _lib_note_save(self) -> None:
+        line = self._selected_library_line()
+        if line is None:
+            return
+        self.line_notes.set_note(line.source_name, line.name, self.lib_note.toPlainText().strip())
+        self.line_notes.save(self.notes_path)
+
+    def _lib_show_selection(self, data) -> None:
+        """Rechte Spalte: Brett, Name, Zeilen der gewählten Eröffnung."""
+        import chess as _chess
+        from opening_trainer.catalog import mainline_text
+        self.lib_side.setVisible(data is not None)
+        if data is None:
+            return
+        self._lib_loading = True
+        try:
+            if self._is_tree_item(data):
+                name, moves_uci, start = self._tname(data) or "", [], getattr(data, "start_fen", None)
+                from opening_trainer.tree_session import tree_mainline_uci
+                moves_uci = list(tree_mainline_uci(data))
+                code, nm = "", name
+                self.lib_note.setPlainText("")
+                self.lib_note.setEnabled(False)
+                self.lib_belongs.setEnabled(False)
+            else:
+                name = self._library_title(data)
+                moves_uci = list(getattr(data, "moves_uci", None) or [])
+                tree = getattr(data, "tree", None)
+                start = getattr(tree, "start_fen", None) if tree is not None else None
+                code, nm = "", name
+                self.lib_note.setEnabled(True)
+                self.lib_belongs.setEnabled(True)
+                self.lib_note.setPlainText(self.line_notes.note_of(data.source_name, data.name) or "")
+                side = self._side_of_line(data)
+                self.lib_belongs.setCurrentIndex({"white": 0, "black": 1}.get(side, 2))
+            if len(name) > 6 and name[3:6] == " · ":
+                code, nm = name.split(" · ", 1)
+            board = _chess.Board(start) if start else _chess.Board()
+            for u in moves_uci[:14]:
+                try:
+                    board.push_uci(u)
+                except Exception:  # noqa: BLE001
+                    break
+            self.lib_board.set_board(board)
+            self.lib_name.setText(nm)
+            txt = mainline_text(moves_uci, max_plies=14, start_fen=start)
+            self.lib_meta.setText(", ".join(x for x in (code, txt) if x))
+        finally:
+            self._lib_loading = False
+
     def _build_stats_page(self) -> QtWidgets.QWidget:
+        """»Trefferquote und Fehler« wie im Entwurf: große Zahl, Tendenz, Fehlerliste links,
+        rechts Brett mit Pfeilen (grün = Repertoirezug, orange = dein Zug)."""
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
+        outer.setContentsMargins(44, 36, 44, 22)
+        outer.setSpacing(10)
+        outer.addWidget(self._lbl("name", t("Trefferquote und Fehler", "Accuracy and mistakes")))
 
-        header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        # Navigation zu Fortschritt / Partien / Repertoire-Prüfung steckt jetzt im
-        # Menü „Gehe zu" (⌘4/⌘5/⌘6) — keine doppelten Knöpfe mehr hier.
-        outer.addLayout(header)
-
-        title = QtWidgets.QLabel(t("Trefferquote & Fehler", "Accuracy & mistakes"))
-        title.setObjectName("name")
-        outer.addWidget(title)
-
-        self.stats_overview = QtWidgets.QLabel("")
-        self.stats_overview.setObjectName("status")
+        top = QtWidgets.QHBoxLayout()
+        top.setSpacing(36)
+        big = QtWidgets.QVBoxLayout()
+        big.setSpacing(0)
+        self.stats_big = self._lbl("bignum", "")
+        self.stats_big_cap = self._lbl("bigcap", "")
+        big.addWidget(self.stats_big)
+        big.addWidget(self.stats_big_cap)
+        top.addLayout(big)
+        self.stats_overview = QtWidgets.QLabel("")        # Tendenz (Text), bleibt kompakt
+        self.stats_overview.setObjectName("hint")
+        self.stats_overview.setTextFormat(QtCore.Qt.RichText)
         self.stats_overview.setWordWrap(True)
-        outer.addWidget(self.stats_overview)
-
-        self.stats_sub = QtWidgets.QLabel("")
-        self.stats_sub.setObjectName("hint")
-        self.stats_sub.setWordWrap(True)
-        outer.addWidget(self.stats_sub)
-
-        # Alle offenen Fehler am Stück üben (gedeckelt) — statt nur einzeln klicken.
-        self.stats_drill_all = QtWidgets.QPushButton(t("▶  Schwächen üben", "▶  Drill weak spots"))
+        top.addWidget(self.stats_overview, 1, QtCore.Qt.AlignBottom)
+        from qt_app.ui_blocks import TrendBars
+        self.stats_trend = TrendBars()
+        self.stats_trend.setVisible(False)
+        top.insertWidget(1, self.stats_trend, 0, QtCore.Qt.AlignTop)
+        self.stats_drill_all = QtWidgets.QPushButton(t("Schwächen üben", "Drill weak spots"))
         self.stats_drill_all.setObjectName("primary")
         self.stats_drill_all.clicked.connect(self._start_weak_session)
-        outer.addWidget(self.stats_drill_all, 0, QtCore.Qt.AlignLeft)
+        top.addWidget(self.stats_drill_all, 0, QtCore.Qt.AlignTop)
+        outer.addLayout(top)
 
+        self.stats_sub = self._lbl("sectitle", "")
+        outer.addSpacing(8)
+        outer.addWidget(self.stats_sub)
         self.stats_empty = self._empty_state(
             "Noch keine Trainingsdaten. Übe ein paar Eröffnungen — hier siehst du dann deinen Stand.",
             "No training data yet. Practice a few openings — your stats will appear here.")
         outer.addWidget(self.stats_empty, 1)
 
+        self.stats_body = QtWidgets.QWidget()
+        body = QtWidgets.QHBoxLayout(self.stats_body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(36)
         self.stats_list = QtWidgets.QListWidget()
-        self.stats_list.setObjectName("library")
-        self.stats_list.setSpacing(2)
-        self.stats_list.itemClicked.connect(self._drill_one_from_item)
-        outer.addWidget(self.stats_list, 1)
+        self.stats_list.setObjectName("plainlist")
+        self.stats_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.stats_list.itemSelectionChanged.connect(self._stats_show_selection)
+        self.stats_list.itemActivated.connect(self._drill_one_from_item)       # Doppelklick / Enter übt gleich
+        body.addWidget(self.stats_list, 1)
+        side = QtWidgets.QWidget()
+        side.setFixedWidth(400)
+        sv = QtWidgets.QVBoxLayout(side)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.setSpacing(8)
+        self.stats_board = BoardView(square_size=34, margin=0)
+        self.stats_board.set_rounded(True)
+        self.stats_board.set_preferred_square(34)
+        self.stats_board.setFixedSize(8 * 34, 8 * 34)
+        self.stats_panel = BoardPanel(self.stats_board, self.eval_service)
+        sv.addWidget(self.stats_panel, 0, QtCore.Qt.AlignHCenter)
+        self.stats_remember = self._lbl("sectitle", "")
+        self.stats_remember.setWordWrap(True)
+        self.stats_legend = self._lbl("hint", t("Grün ist dein Repertoirezug, orange der Zug, den du zuletzt gespielt hast.",
+                                                "Green is your repertoire move, orange the move you played last."))
+        self.stats_legend.setWordWrap(True)
+        self.stats_moves = self._lbl("hint", "")
+        self.stats_moves.setWordWrap(True)
+        self.stats_one_btn = QtWidgets.QPushButton(t("Diese Stellung üben", "Drill this position"))
+        self.stats_one_btn.setObjectName("primary")
+        self.stats_one_btn.clicked.connect(lambda: self._drill_one_from_item(self.stats_list.currentItem()))
+        for w in (self.stats_remember, self.stats_legend, self.stats_moves):
+            sv.addWidget(w)
+        sv.addSpacing(6)
+        sv.addWidget(self.stats_one_btn)
+        sv.addStretch(1)
+        self.stats_side = side
+        body.addWidget(side, 0)
+        outer.addWidget(self.stats_body, 1)
         return page
+
+    def _stats_show_selection(self) -> None:
+        it = self.stats_list.currentItem()
+        problem = it.data(QtCore.Qt.UserRole) if it is not None else None
+        self.stats_side.setVisible(problem is not None)
+        if not problem:
+            return
+        theme = UI_THEMES[self._ui_theme]
+        board = chess.Board(problem["fen"])
+        arrows = []
+        try:
+            exp = chess.Move.from_uci(problem["expected_uci"])
+            arrows.append((exp.from_square, exp.to_square, QtGui.QColor(theme["ok"])))
+            played = problem.get("played")
+            if played and played != problem["expected_san"]:
+                pm = board.parse_san(played)
+                arrows.append((pm.from_square, pm.to_square, QtGui.QColor(theme["warn"])))
+        except Exception:  # noqa: BLE001
+            pass
+        self.stats_board.set_board(board)
+        self.stats_board.set_arrows(arrows)
+        played = problem.get("played") or ""
+        move_no = f"{board.fullmove_number}{'.' if board.turn == chess.WHITE else '...'}"
+        exp_txt = f"{move_no}{problem['expected_san']}"
+        pl_txt = f"{move_no}{played}" if played and played != problem["expected_san"] else ""
+        self.stats_remember.setText(t(f"Merk dir {exp_txt}" + (f" statt {pl_txt}" if pl_txt else ""),
+                                      f"Remember {exp_txt}" + (f" instead of {pl_txt}" if pl_txt else "")))
+        tree = problem.get("tree")
+        path = ""
+        try:
+            from opening_trainer.catalog import mainline_text
+            node_path = []
+            b2 = chess.Board(getattr(tree, "start_fen", None)) if getattr(tree, "start_fen", None) else chess.Board()
+            target = problem["fen"].split(" ")[:4]
+            node = tree.root if hasattr(tree, "root") else None
+            path = self._chapter_moves_text(tree, max_plies=12) or ""
+        except Exception:  # noqa: BLE001
+            path = ""
+        self.stats_moves.setText(path)
 
     # ---- Repertoire-Prüfung (Stockfish) ---------------------------------
     def _build_tuv_page(self) -> QtWidgets.QWidget:
+        """»Repertoire-Prüfung« wie im Entwurf: Titel + »Neu prüfen«, Ergebnis-Überschrift, Tabelle."""
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
+        outer.setContentsMargins(44, 36, 44, 22)
+        outer.setSpacing(8)
 
-        header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        outer.addLayout(header)
-
-        title = QtWidgets.QLabel(t("Repertoire-Prüfung", "Repertoire check"))
-        title.setObjectName("name")
-        outer.addWidget(title)
-
-        sub = QtWidgets.QLabel(t(
-            "Stockfish prüft jede zugeordnete Linie und meldet verdächtige Züge "
-            "deiner Seite — damit du dir keine Patzer einprägst. "
-            "Klick einen Fund an, um die Linie sofort zu üben.",
-            "Stockfish checks every assigned line and flags suspicious moves on "
-            "your side — so you don't memorize blunders. "
-            "Click a finding to train that line right away.",
-        ))
-        sub.setObjectName("hint")
+        head = QtWidgets.QHBoxLayout()
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(6)
+        left.addWidget(self._lbl("name", t("Repertoire-Prüfung", "Repertoire check")))
+        sub = self._lbl("hint", t(
+            "Stockfish geht jede zugeordnete Linie durch und meldet schwache Züge deiner Seite, "
+            "damit du dir keine Patzer einprägst.",
+            "Stockfish goes through every assigned line and flags weak moves on your side, "
+            "so you don't memorize blunders."))
         sub.setWordWrap(True)
-        outer.addWidget(sub)
-
-        row = QtWidgets.QHBoxLayout()
+        left.addWidget(sub)
+        head.addLayout(left, 1)
         self.tuv_start_btn = QtWidgets.QPushButton(t("Prüfung starten", "Start check"))
         self.tuv_start_btn.setObjectName("primary")
         self.tuv_start_btn.clicked.connect(self._start_tuv)
-        row.addWidget(self.tuv_start_btn, 0, QtCore.Qt.AlignLeft)
+        head.addWidget(self.tuv_start_btn, 0, QtCore.Qt.AlignTop)
         self.tuv_cancel_btn = QtWidgets.QPushButton(t("Abbrechen", "Cancel"))
+        self.tuv_cancel_btn.setObjectName("more")
         self.tuv_cancel_btn.clicked.connect(self._cancel_tuv)
         self.tuv_cancel_btn.setVisible(False)
-        row.addWidget(self.tuv_cancel_btn, 0, QtCore.Qt.AlignLeft)
-        row.addStretch(1)
-        outer.addLayout(row)
+        head.addWidget(self.tuv_cancel_btn, 0, QtCore.Qt.AlignTop)
+        outer.addLayout(head)
+        outer.addSpacing(14)
 
         self.tuv_status = self._plain_label(t("Noch nicht geprüft.", "Not checked yet."))
-        self.tuv_status.setObjectName("status")
+        self.tuv_status.setObjectName("rowname")
         self.tuv_status.setWordWrap(True)
         self.tuv_status.setToolTip(t(
             "Bewertungen aus Sicht von Weiß: + bedeutet Vorteil Weiß, − Vorteil Schwarz "
@@ -5593,10 +6672,29 @@ class MainWindow(QtWidgets.QMainWindow):
             "Evaluations from White's view: + means White is better, − Black is better "
             "(in pawns, e.g. −1.3 ≈ a pawn-and-a-bit for Black)."))
         outer.addWidget(self.tuv_status)
+        note = self._lbl("hint", t("Die Bewertung gilt nach deinem Zug, aus Sicht von Weiß und in Bauern. "
+                                   "Gründlicher untersucht sie die Theorieanalyse.",
+                                   "The evaluation applies after your move, from White's view and in pawns. "
+                                   "The theory analysis examines it more thoroughly."))
+        note.setWordWrap(True)
+        self.tuv_note = note
+        outer.addWidget(note)
 
+        th = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(th)
+        hl.setContentsMargins(8, 10, 4, 2)
+        hl.addWidget(self._lbl("hint", t("Variante", "Variation")), 1)
+        for text, w in zip((t("Dein Zug", "Your move"), t("Bewertung", "Evaluation"), t("Besser", "Better"), ""),
+                           self._TUV_COLS):
+            lab = self._lbl("hint", text)
+            lab.setFixedWidth(w)
+            hl.addWidget(lab)
+        self.tuv_head = th
+        th.setVisible(False)
+        outer.addWidget(th)
         self.tuv_list = QtWidgets.QListWidget()
-        self.tuv_list.setObjectName("library")
-        self.tuv_list.setSpacing(2)
+        self.tuv_list.setObjectName("plainlist")
+        self.tuv_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.tuv_list.itemClicked.connect(self._train_from_tuv)
         outer.addWidget(self.tuv_list, 1)
 
@@ -5606,6 +6704,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tuv_shown_sig = None    # ... zu der die aktuell angezeigten Ergebnisse gehören
         return page
 
+    _TUV_COLS = (150, 130, 130, 70)
+
     def _repertoire_signature(self):
         """Billiger Fingerabdruck des Repertoires (Baum-ID + Seite + Knotenzahl).
         Ändert er sich, gehören alte Prüf-Ergebnisse nicht mehr zum jetzigen Stand."""
@@ -5613,6 +6713,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_theory(self) -> None:
         self.stack.setCurrentIndex(14)
+        QtCore.QTimer.singleShot(0, self.theory_page.update_preview)   # Kennzahl gleich beim Öffnen (Entwurf: »673«)
 
     def _open_tuv(self) -> None:
         self.stack.setCurrentIndex(3)
@@ -5700,6 +6801,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._tuv_last = (results, checked, total, reused)   # Wiederanzeige nach Sprachwechsel
         self._teardown_tuv_thread()
         self.tuv_list.clear()
+        self.tuv_head.setVisible(False)
+        self.tuv_start_btn.setText(t("Neu prüfen", "Check again"))
         if self._repertoire_signature() != self._tuv_run_sig:
             # Repertoire wurde während der Prüfung geändert -> Ergebnis gehört zum
             # ALTEN Stand, nicht anzeigen (sonst falsche Korrektheits-Aussagen).
@@ -5758,32 +6861,60 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tuv_list.addItem(item)
             self.tuv_list.setItemWidget(item, row)
             self._fit_row(item, row)
+        self.tuv_head.setVisible(bool(results))
 
     def _tuv_row(self, line, issues: list) -> QtWidgets.QWidget:
+        import html as _html
+        theme = UI_THEMES[self._ui_theme]
         widget = QtWidgets.QWidget()
-        widget.setObjectName("libraryrow")
-        box = QtWidgets.QVBoxLayout(widget)
-        box.setContentsMargins(14, 9, 14, 9)
-        box.setSpacing(2)
-        name = self._plain_label(self._tname(line.tree or line.name))
-        name.setObjectName("rowname")
-        box.addWidget(name)
-        moves = self._chapter_moves_text(line.tree or line.name)
-        if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
-            mv = self._plain_label(moves)
-            mv.setObjectName("rowsub")
-            box.addWidget(mv)
+        outer = QtWidgets.QVBoxLayout(widget)
+        outer.setContentsMargins(8, 10, 16, 10)
+        outer.setSpacing(6)
+        full = self._tname(line.tree or line.name) or ""
+        code, nm = "", full
+        if len(full) > 6 and full[3:6] == " · ":
+            code, nm = full.split(" · ", 1)
+        first = True
         for it in issues:
             mark, best, ev = self._issue_parts(it)
-            text = t(
-                f"{mark} · Zug {it.move_number}: {it.san} — "
-                f"besser {best}  (Stellung danach {ev})",
-                f"{mark} · move {it.move_number}: {it.san} — "
-                f"better {best}  (eval after {ev})",
-            )
-            lbl = QtWidgets.QLabel(text)
-            lbl.setObjectName("rowsub")
-            box.addWidget(lbl)
+            if i18n.language() == "de":
+                ev = ev.replace(".", ",").replace("-", "−")      # deutsches Zahlenbild: Komma, echtes Minus
+            lay = QtWidgets.QHBoxLayout()
+            lay.setSpacing(0)
+            box = QtWidgets.QVBoxLayout()
+            box.setSpacing(2)
+            if first:
+                name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{theme['muted']}; font-weight:400'>{code}</span>" if code else ""))
+                name.setTextFormat(QtCore.Qt.RichText)
+                name.setObjectName("duename")
+                name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+                box.addWidget(name)
+                moves = self._chapter_moves_text(line.tree or line.name)
+                if moves:                       # unterscheidet gleiche ECO-Titel
+                    mv = self._plain_label(moves)
+                    mv.setObjectName("rowsub")
+                    mv.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+                    box.addWidget(mv)
+            lay.addLayout(box, 1)
+            cols = self._TUV_COLS
+            mv_no = f"{it.move_number}.{'' if it.ply % 2 == 0 else '..'}"
+            c1 = QtWidgets.QLabel(f"<b style='color:{theme['warn']}'>{mv_no}{_html.escape(it.san)}</b><br>"
+                                  f"<span style='color:{theme['muted']}'>{_html.escape(mark.split(' ', 1)[-1].lower())}</span>")
+            c1.setTextFormat(QtCore.Qt.RichText)
+            c1.setFixedWidth(cols[0])
+            c2 = QtWidgets.QLabel(ev)
+            c2.setFixedWidth(cols[1])
+            c3 = QtWidgets.QLabel(f"<b style='color:{theme['ok']}'>{_html.escape(str(best))}</b>")
+            c3.setTextFormat(QtCore.Qt.RichText)
+            c3.setFixedWidth(cols[2])
+            c4 = QtWidgets.QLabel(t("Üben", "Train"))
+            c4.setObjectName("linklabel")
+            c4.setFixedWidth(cols[3])
+            c4.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            for c in (c1, c2, c3, c4):
+                lay.addWidget(c, 0, QtCore.Qt.AlignVCenter)
+            outer.addLayout(lay)
+            first = False
         return widget
 
     @staticmethod
@@ -5834,8 +6965,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_sparring_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(30)
+        layout.setContentsMargins(44, 36, 44, 26)
+        layout.setSpacing(36)
 
         self.spar_board = BoardView(square_size=74)
         self.spar_board.moveRequested.connect(self._sparring_user_move)
@@ -5846,74 +6977,88 @@ class MainWindow(QtWidgets.QMainWindow):
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(12)
-        eyebrow = QtWidgets.QLabel("SPARRING")
-        eyebrow.setObjectName("eyebrow")
-        title = QtWidgets.QLabel(t("Gegen Stockfish weiterspielen", "Play on against Stockfish"))
+        title = QtWidgets.QLabel(t("Gegen Stockfish", "Against Stockfish"))
         title.setObjectName("name")
         title.setWordWrap(True)
         hint = QtWidgets.QLabel(t(
-            "Spiel die Stellung aus deiner Eröffnung gegen Stockfish aus. "
-            "Wähl eine Stärke — voller Stockfish wäre unschlagbar.",
-            "Play out your opening position against Stockfish. "
-            "Pick a strength — full Stockfish would be unbeatable.",
+            "Spiel eine Stellung aus deiner Eröffnung zu Ende.",
+            "Play out a position from your opening.",
         ))
         hint.setObjectName("hint")
         hint.setWordWrap(True)
 
-        level_row = QtWidgets.QHBoxLayout()
+        level_wrap = QtWidgets.QFrame(); level_wrap.setObjectName("segwrap")
+        level_row = QtWidgets.QHBoxLayout(level_wrap)
+        level_row.setContentsMargins(4, 4, 4, 4); level_row.setSpacing(2)
         self._spar_level_buttons = {}
         for key in self._SPAR_LEVELS:
             btn = QtWidgets.QPushButton(self._spar_level_label(key))
-            btn.setObjectName("seg")
+            btn.setObjectName("seg2")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _=False, k=key: self._set_spar_level(k))
             level_row.addWidget(btn)
             self._spar_level_buttons[key] = btn
-        level_row.addStretch(1)
 
         # Farbwahl (Entscheidung 2026-12-06): startet eine neue Partie mit dieser Farbe.
-        color_row = QtWidgets.QHBoxLayout()
+        color_wrap = QtWidgets.QFrame(); color_wrap.setObjectName("segwrap")
+        color_row = QtWidgets.QHBoxLayout(color_wrap)
+        color_row.setContentsMargins(4, 4, 4, 4); color_row.setSpacing(2)
         self._spar_color_buttons = {}
-        for col, label in ((chess.WHITE, t("Ich spiele Weiß", "I play White")),
-                           (chess.BLACK, t("Ich spiele Schwarz", "I play Black"))):
+        for col, label in ((chess.WHITE, t("Weiß", "White")),
+                           (chess.BLACK, t("Schwarz", "Black"))):
             btn = QtWidgets.QPushButton(label)
-            btn.setObjectName("seg")
+            btn.setObjectName("seg2")
             btn.setCheckable(True)
             btn.clicked.connect(lambda _=False, c=col: self._spar_choose_color(c))
             color_row.addWidget(btn)
             self._spar_color_buttons[col] = btn
-        color_row.addStretch(1)
 
         self.spar_status = QtWidgets.QLabel("")
-        self.spar_status.setObjectName("status")
+        self.spar_status.setObjectName("sectitle")
         self.spar_status.setWordWrap(True)
         self.spar_status.setMinimumHeight(48)
 
-        self.spar_undo_btn = QtWidgets.QPushButton(t("‹  Zug zurück", "‹  Take back"))
+        self.spar_undo_btn = QtWidgets.QPushButton(t("Zug zurück", "Take back"))
         self.spar_undo_btn.clicked.connect(self._spar_undo)
         self.spar_undo_btn.setEnabled(False)
-        self.spar_reset_btn = QtWidgets.QPushButton(t("Neu ab Eröffnung", "Restart from opening"))
+        self.spar_reset_btn = QtWidgets.QPushButton(t("Ab meiner Eröffnung", "From my opening"))
         self.spar_reset_btn.clicked.connect(self._spar_reset)
+        self.spar_start_btn = QtWidgets.QPushButton(t("Ab Grundstellung", "From start position"))
+        self.spar_start_btn.clicked.connect(self._spar_reset_start)
         back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
+        back.setVisible(False)                    # Entwurf: kein »Zurück«, die Seitenleiste führt
         back.setObjectName("more")
         back.clicked.connect(self._go_back)
 
         action_row = QtWidgets.QHBoxLayout()
         action_row.addWidget(self.spar_undo_btn)
         action_row.addWidget(self.spar_reset_btn)
+        action_row.addWidget(self.spar_start_btn)
         action_row.addStretch(1)
 
-        side.addWidget(eyebrow)
         side.addWidget(title)
         side.addWidget(hint)
         side.addSpacing(6)
-        side.addWidget(QtWidgets.QLabel(t("Stärke:", "Strength:")))
-        side.addLayout(level_row)
-        side.addWidget(QtWidgets.QLabel(t("Farbe:", "Colour:")))
-        side.addLayout(color_row)
+        side.addWidget(self._lbl("rowname", t("Stärke", "Strength")))
+        side.addWidget(level_wrap)
+        side.addWidget(self._lbl("rowname", t("Du spielst", "You play")))
+        side.addWidget(color_wrap)
+        side.addWidget(self._lbl("hint", t("Ein Farbwechsel beginnt eine neue Partie.", "Changing colour starts a new game.")))
         side.addWidget(self.spar_status)
-        side.addStretch(1)
+        self.spar_opening_lbl = self._lbl("hint", "")
+        self.spar_opening_lbl.setWordWrap(True)
+        side.addWidget(self.spar_opening_lbl)
         side.addLayout(action_row)
+        side.addSpacing(8)
+        rule = QtWidgets.QFrame()
+        rule.setObjectName("hline")
+        rule.setFixedHeight(1)
+        side.addWidget(rule)
+        side.addWidget(self._lbl("sectitle", t("Zugfolge", "Move list")))
+        self.spar_moves_lbl = self._lbl("rowname", "")
+        self.spar_moves_lbl.setWordWrap(True)
+        side.addWidget(self.spar_moves_lbl)
+        side.addStretch(1)
         side.addWidget(back, 0, QtCore.Qt.AlignLeft)
 
         side_widget = SideColumn(340)
@@ -5923,7 +7068,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_sparring(self) -> None:
         """Seite öffnen. Eine laufende Partie bleibt erhalten (früher ging sie bei
-        jedem Seitenwechsel verloren); neu begonnen wird nur über »Neu ab Eröffnung«
+        jedem Seitenwechsel verloren); neu begonnen wird nur über »Ab meiner Eröffnung«
         oder die Farbwahl."""
         if self._spar_board is not None:
             self._spar_resume()
@@ -5931,6 +7076,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._spar_new_game(getattr(self, "_spar_color_pref", chess.WHITE))
 
     def _spar_choose_color(self, color) -> None:
+        if (color != getattr(self, "_spar_color", color) and self._spar_board is not None
+                and len(self._spar_board.move_stack) > getattr(self, "_spar_floor_plies", 0)
+                and not self._spar_board.is_game_over()):
+            ans = QtWidgets.QMessageBox.question(
+                self, t("Neue Partie?", "New game?"),
+                t("Ein Farbwechsel beginnt eine neue Partie. Die laufende Partie wird verworfen.",
+                  "Changing colour starts a new game. The running game is discarded."))
+            if ans != QtWidgets.QMessageBox.Yes:
+                self._update_spar_color_buttons()
+                return
         self._spar_color_pref = color
         self._spar_new_game(color)
 
@@ -5956,8 +7111,28 @@ class MainWindow(QtWidgets.QMainWindow):
                 and not self._spar_thinking):
             self._spar_engine_move()
 
-    def _spar_new_game(self, color) -> None:
+    def _spar_opening_moves(self, color) -> list:
+        """Eine Stellung aus DEINEM Repertoire (Hauptlinie eines Baums deiner Farbe, ≤ 12 Halbzüge),
+        zufällig gewählt; leer, wenn du für diese Farbe nichts geladen hast."""
+        import random
+        from opening_trainer.tree_session import tree_mainline_uci
+        side = "white" if color == chess.WHITE else "black"
+        trees = [tr for tr in self.tree_store.by_side(side) if tree_mainline_uci(tr)]
+        if not trees:
+            return []
+        moves = tree_mainline_uci(random.choice(trees))[:12]
+        return moves
+
+    def _spar_new_game(self, color, from_opening: bool = True) -> None:
         self._spar_board = chess.Board()
+        self._spar_opening = []
+        if from_opening:
+            for u in self._spar_opening_moves(color):
+                try:
+                    self._spar_board.push_uci(u)
+                    self._spar_opening.append(u)
+                except ValueError:
+                    break
         self._spar_color = color
         self.spar_board.train_color = self._spar_color
         self.spar_board.set_flipped(self._spar_color == chess.BLACK)
@@ -6120,19 +7295,36 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_spar_buttons()
         if msg == "nostockfish":
             self.spar_status.setText(t(
-                "Stockfish nicht gefunden. Installiere es mit »brew install stockfish«.",
-                "Stockfish not found. Install it with »brew install stockfish«.",
+                "Stockfish nicht gefunden. Das mitgelieferte Stockfish fehlt — prüfe den Pfad unter Einstellungen → Stockfish.",
+                "Stockfish not found. The bundled Stockfish is missing — check the path under Settings → Stockfish.",
             ))
         else:
             self.spar_status.setText(t(f"Fehler: {msg}", f"Error: {msg}"))
 
+    def _spar_update_info(self) -> None:
+        from opening_trainer.opening_id import identify_opening_name
+        board = self._spar_board
+        ucis = [m.uci() for m in board.move_stack]
+        self.spar_opening_lbl.setText(identify_opening_name(ucis) or "")
+        tmp = chess.Board()
+        parts = []
+        for m in board.move_stack:
+            num = f"{tmp.fullmove_number}." if tmp.turn == chess.WHITE else ""
+            parts.append(num + tmp.san(m))
+            tmp.push(m)
+        self.spar_moves_lbl.setText(" ".join(parts) if parts else t("noch kein Zug", "no moves yet"))
+
     def _spar_reset(self) -> None:
         self._spar_new_game(self._spar_color)
+
+    def _spar_reset_start(self) -> None:
+        self._spar_new_game(self._spar_color, from_opening=False)
 
     def _spar_update_status(self) -> None:
         board = self._spar_board
         if board is None:
             return
+        self._spar_update_info()
         if board.is_game_over():
             outcome = board.outcome(claim_draw=True)
             if outcome is None or outcome.winner is None:
@@ -6145,15 +7337,15 @@ class MainWindow(QtWidgets.QMainWindow):
                     chess.Termination.SEVENTYFIVE_MOVES: t("75-Züge-Regel", "seventy-five-move rule"),
                 }.get(getattr(outcome, "termination", None), t("Remis", "draw"))
                 self.spar_status.setText(t(
-                    f"Remis ({reason}). »Neu ab Eröffnung« für nochmal.",
-                    f"Draw ({reason}). »Restart from opening« to try again.",
+                    f"Remis ({reason}). »Ab meiner Eröffnung« für nochmal.",
+                    f"Draw ({reason}). »From my opening« to try again.",
                 ))
             elif outcome.winner == self._spar_color:
                 self.spar_status.setText(t("Schachmatt — gewonnen! ✓  Stark gespielt.", "Checkmate — you won! ✓  Well played."))
             else:
                 self.spar_status.setText(t(
-                    "Schachmatt — verloren. »Neu ab Eröffnung« für nochmal.",
-                    "Checkmate — you lost. »Restart from opening« to try again.",
+                    "Schachmatt — verloren. »Ab meiner Eröffnung« für nochmal.",
+                    "Checkmate — you lost. »From my opening« to try again.",
                 ))
             return
         if board.turn == self._spar_color:
@@ -6164,65 +7356,82 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- Fortschritt (Lernstand je Eröffnung) --------------------------
     def _build_progress_page(self) -> QtWidgets.QWidget:
+        """»Fortschritt« wie im Entwurf: Balken, drei Kennzahlen, Filter, ruhige Tabelle."""
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
-
-        header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        outer.addLayout(header)
-
-        title = QtWidgets.QLabel(t("Fortschritt", "Progress"))
-        title.setObjectName("name")
-        outer.addWidget(title)
-
-        sub = QtWidgets.QLabel(t(
-            "So steht dein Repertoire: 🟢 sitzt (Trefferquote ≥ 85 % und mindestens drei Viertel "
-            "der Stellungen geübt) · 🟡 wackelt · ⚪ noch kaum geübt (weniger als ein Viertel). "
-            "Klick eine Eröffnung zum Üben.",
-            "How your repertoire stands: 🟢 solid (accuracy ≥ 85% and at least three quarters "
-            "of the positions trained) · 🟡 shaky · ⚪ hardly trained (less than a quarter). "
-            "Click an opening to train it.",
-        ))
-        sub.setObjectName("hint")
-        sub.setWordWrap(True)
-        outer.addWidget(sub)
-
+        outer.setContentsMargins(44, 36, 44, 22)
+        outer.setSpacing(10)
+        outer.addWidget(self._lbl("name", t("Fortschritt", "Progress")))
+        self.progress_sub = self._lbl("hint", "")
+        outer.addWidget(self.progress_sub)
+        outer.addSpacing(6)
         self.progress_bar = MasteryBar(height=26)
         outer.addWidget(self.progress_bar)
-
-        self.progress_counts = QtWidgets.QLabel("")
-        self.progress_counts.setObjectName("status")
+        # drei Kennzahlen mit Erklärung
+        self.progress_counts = QtWidgets.QLabel("")        # Hinweistext, wenn nichts zugeordnet ist
+        self.progress_counts.setObjectName("hint")
         self.progress_counts.setWordWrap(True)
         outer.addWidget(self.progress_counts)
+        self.progress_stats_row = QtWidgets.QWidget()
+        sr = QtWidgets.QHBoxLayout(self.progress_stats_row)
+        sr.setContentsMargins(0, 8, 0, 8)
+        sr.setSpacing(30)
+        self._progress_stat = {}
+        for key, color, expl in (
+                ("sitzt", "ok", t("Mindestens 85 % Trefferquote und drei Viertel der Stellungen geübt",
+                                  "At least 85% accuracy and three quarters of the positions trained")),
+                ("wackelt", "warn", t("Angefangen, aber noch nicht sicher", "Started, but not solid yet")),
+                ("neu", "neutral", t("Weniger als ein Viertel der Stellungen geübt",
+                                     "Less than a quarter of the positions trained"))):
+            colw = QtWidgets.QVBoxLayout()
+            colw.setSpacing(2)
+            head = QtWidgets.QLabel("")
+            head.setObjectName("bignum2")
+            head.setTextFormat(QtCore.Qt.RichText)
+            sub = QtWidgets.QLabel(expl)
+            sub.setObjectName("hint")
+            sub.setWordWrap(True)
+            colw.addWidget(head)
+            colw.addWidget(sub)
+            sr.addLayout(colw, 1)
+            self._progress_stat[key] = (head, color)
+        outer.addWidget(self.progress_stats_row)
+        outer.addSpacing(6)
 
-        # Filter: welche Kategorien in der Liste zeigen
-        filter_row = QtWidgets.QHBoxLayout()
-        filter_row.addWidget(QtWidgets.QLabel(t("Zeigen:", "Show:")))
+        from qt_app.ui_blocks import SegSwitch
+        order = [("wackelt", t("Wackelt", "Shaky")), ("sitzt", t("Sitzt", "Solid")),
+                 ("neu", t("Neu", "New")), ("alle", t("Alle", "All"))]
+        self._progress_keys = [k for k, _ in order]
+        self.progress_filter = SegSwitch([lab for _, lab in order])
+        self.progress_filter.setCurrentIndex(self._progress_keys.index(self._progress_filter))
+        self.progress_filter.currentChanged.connect(lambda i: self._set_progress_filter(self._progress_keys[i]))
+        fr = QtWidgets.QHBoxLayout()
+        fr.addWidget(self.progress_filter)
+        fr.addStretch(1)
+        outer.addLayout(fr)
         self._progress_filter_buttons = {}
-        for key, label in [("alle", t("Alle", "All")), ("sitzt", t("🟢 sitzt", "🟢 solid")),
-                           ("wackelt", t("🟡 wackelt", "🟡 shaky")), ("neu", t("⚪ neu", "⚪ new"))]:
-            btn = QtWidgets.QPushButton(label)
-            btn.setObjectName("seg")
-            btn.setCheckable(True)
-            btn.setChecked(key == self._progress_filter)
-            btn.clicked.connect(lambda _=False, k=key: self._set_progress_filter(k))
-            filter_row.addWidget(btn)
-            self._progress_filter_buttons[key] = btn
-        filter_row.addStretch(1)
-        outer.addLayout(filter_row)
-
+        # Tabellenkopf
+        head = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(head)
+        hl.setContentsMargins(8, 8, 24, 2)
+        h1 = self._lbl("hint", t("Eröffnung, unsicherste zuerst", "Opening, least certain first"))
+        hl.addWidget(h1, 1)
+        for text, w in ((t("Trefferquote", "Accuracy"), self._PRG_COL_ACC), (t("Geübt", "Trained"), self._PRG_COL_TRAINED),
+                        ("", self._PRG_COL_BTN)):
+            lab = self._lbl("hint", text)
+            lab.setFixedWidth(w)
+            hl.addWidget(lab)
+        outer.addWidget(head)
         self.progress_list = QtWidgets.QListWidget()
-        self.progress_list.setObjectName("library")
-        self.progress_list.setSpacing(2)
+        self.progress_list.setObjectName("plainlist")
+        self.progress_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.progress_list.itemClicked.connect(self._train_from_progress)
         outer.addWidget(self.progress_list, 1)
         return page
+
+    _PRG_COL_ACC = 190
+    _PRG_COL_TRAINED = 250
+    _PRG_COL_BTN = 60
 
     def _open_progress(self) -> None:
         self._refresh_progress()
@@ -6243,7 +7452,9 @@ class MainWindow(QtWidgets.QMainWindow):
         assigned = self._progress_rows
         # Ohne zugeordnete Eröffnungen bleibt der Balken ein leerer grauer Streifen.
         self.progress_bar.setVisible(bool(assigned))
+        self.progress_stats_row.setVisible(bool(assigned))
         if not assigned:
+            self.progress_sub.setText("")
             self.progress_counts.setText(t(
                 "Noch keine Eröffnung einem Repertoire zugeordnet — ordne sie unter "
                 "»Alle Eröffnungen« Weiß oder Schwarz zu.",
@@ -6254,20 +7465,23 @@ class MainWindow(QtWidgets.QMainWindow):
         counts = summarize_mastery([(r["attempts"], r["accuracy"], r["coverage"]) for r in assigned])
         self.progress_bar.set_counts(counts["sitzt"], counts["wackelt"], counts["neu"])
         n_ok, n_shaky, n_all = counts["sitzt"], counts["wackelt"], len(assigned)
-        self.progress_counts.setText(t(
-            f"🟢 {n_ok} {'sitzt' if n_ok == 1 else 'sitzen'} · "
-            f"🟡 {n_shaky} {'wackelt' if n_shaky == 1 else 'wackeln'} · "
-            f"⚪ {counts['neu']} neu   (von {n_all} zugeordneten "
-            f"{'Eröffnung' if n_all == 1 else 'Eröffnungen'})",
-            f"🟢 {n_ok} solid · 🟡 {n_shaky} shaky · "
-            f"⚪ {counts['neu']} new   (of {n_all} assigned {'opening' if n_all == 1 else 'openings'})",
-        ))
+        self.progress_counts.setText("")
+        self.progress_sub.setText(t(f"So steht es um deine {n_all} {'Eröffnung' if n_all == 1 else 'Eröffnungen'}.",
+                                    f"This is where your {n_all} {'opening' if n_all == 1 else 'openings'} stand."))
+        theme = UI_THEMES[self._ui_theme]
+        texts = {"sitzt": (n_ok, t("sitzen", "solid") if n_ok != 1 else t("sitzt", "solid")),
+                 "wackelt": (n_shaky, t("wackeln", "shaky") if n_shaky != 1 else t("wackelt", "shaky")),
+                 "neu": (counts["neu"], t("sind neu", "are new") if counts["neu"] != 1 else t("ist neu", "is new"))}
+        for key, (lab, color) in self._progress_stat.items():
+            n, word = texts[key]
+            col = {"ok": theme["ok"], "warn": theme["warn"], "neutral": theme["muted"]}[color]
+            lab.setText(f"<span style='color:{col}'>●</span>&nbsp; {n} {word}")
         self._render_progress_list()
 
     def _set_progress_filter(self, key: str) -> None:
         self._progress_filter = key
-        for k, btn in self._progress_filter_buttons.items():
-            btn.setChecked(k == key)
+        if self.progress_filter.currentIndex() != self._progress_keys.index(key):
+            self.progress_filter.setCurrentIndex(self._progress_keys.index(key))
         self._render_progress_list()
 
     def _render_progress_list(self) -> None:
@@ -6286,7 +7500,7 @@ class MainWindow(QtWidgets.QMainWindow):
         shown = 0
         if show_wackelt:
             for r in sorted((r for r in rows if r["bucket"] == "wackelt"), key=lambda r: r["accuracy"]):
-                self._add_progress_row(r["tree"], t(
+                self._add_progress_row(r["tree"], r=r, sub_text=t(
                     f"🟡 wackelt · Trefferquote {round(r['accuracy'] * 100)} % · "
                     f"{r['positions_trained']}/{r['positions_total']} Stellungen geübt",
                     f"🟡 shaky · accuracy {round(r['accuracy'] * 100)}% · "
@@ -6295,13 +7509,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 shown += 1
         if show_neu:
             for r in (r for r in rows if r["bucket"] == "neu"):
-                self._add_progress_row(r["tree"], t(
+                self._add_progress_row(r["tree"], r=r, sub_text=t(
                     f"⚪ neu · {r['positions_trained']}/{r['positions_total']} Stellungen geübt",
                     f"⚪ new · {r['positions_trained']}/{r['positions_total']} positions trained"))
                 shown += 1
         if show_sitzt:
             for r in sorted((r for r in rows if r["bucket"] == "sitzt"), key=lambda r: -r["accuracy"]):
-                self._add_progress_row(r["tree"], t(
+                self._add_progress_row(r["tree"], r=r, sub_text=t(
                     f"🟢 sitzt · Trefferquote {round(r['accuracy'] * 100)} % · "
                     f"{r['positions_trained']}/{r['positions_total']} Stellungen geübt",
                     f"🟢 solid · accuracy {round(r['accuracy'] * 100)}% · "
@@ -6322,25 +7536,66 @@ class MainWindow(QtWidgets.QMainWindow):
         self.progress_list.setItemWidget(item, label)
         self._fit_row(item, label)
 
-    def _add_progress_row(self, tree, sub_text: str) -> None:
+    def _add_progress_row(self, tree, sub_text: str, r: dict | None = None) -> None:
+        import html as _html
+        from qt_app.ui_blocks import ThinProgress
         item = QtWidgets.QListWidgetItem()
         item.setData(QtCore.Qt.UserRole, tree)
         widget = QtWidgets.QWidget()
-        widget.setObjectName("libraryrow")
-        box = QtWidgets.QVBoxLayout(widget)
-        box.setContentsMargins(14, 9, 14, 9)
+        lay = QtWidgets.QHBoxLayout(widget)
+        lay.setContentsMargins(8, 10, 16, 10)
+        lay.setSpacing(0)
+        full = self._tname(tree) or ""
+        code, nm = "", full
+        if len(full) > 6 and full[3:6] == " · ":
+            code, nm = full.split(" · ", 1)
+        muted = UI_THEMES[self._ui_theme]["muted"]
+        name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{muted}; font-weight:400'>{code}</span>" if code else ""))
+        name.setTextFormat(QtCore.Qt.RichText)
+        name.setObjectName("duename")
+        name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        box = QtWidgets.QVBoxLayout()
         box.setSpacing(2)
-        name = self._plain_label(self._tname(tree))
-        name.setObjectName("rowname")
-        sub = QtWidgets.QLabel(sub_text)
-        sub.setObjectName("rowsub")
         box.addWidget(name)
         moves = self._chapter_moves_text(tree)
         if moves:                                   # unterscheidet Kapitel mit gleichem ECO-Titel
-            mv = self._plain_label(moves)
-            mv.setObjectName("rowsub")
-            box.addWidget(mv)
-        box.addWidget(sub)
+            mvl = self._plain_label(moves)
+            mvl.setObjectName("rowsub")
+            mvl.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+            box.addWidget(mvl)
+        lay.addLayout(box, 1)
+        theme = UI_THEMES[self._ui_theme]
+
+        def bar_cell(frac: float, text: str, width: int, fill: str) -> None:
+            cell = QtWidgets.QWidget()
+            cell.setFixedWidth(width)
+            h = QtWidgets.QHBoxLayout(cell)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(12)
+            bar = ThinProgress()
+            bar.setMinimumWidth(60)
+            bar.setProperty("fill", fill)
+            bar.setProperty("track", theme["border"])
+            bar.set_fraction(frac)
+            h.addWidget(bar, 1)
+            lbl = QtWidgets.QLabel(text)
+            lbl.setMinimumWidth(96)
+            h.addWidget(lbl)
+            lay.addWidget(cell, 0, QtCore.Qt.AlignVCenter)
+
+        if r is not None:
+            acc = r["accuracy"] if r["attempts"] else 0.0
+            bar_cell(acc, f"{round(acc * 100)} %" if r["attempts"] else "–", self._PRG_COL_ACC, theme["warn"])
+            bar_cell(r["coverage"], t(f"{r['positions_trained']} von {r['positions_total']}",
+                                      f"{r['positions_trained']} of {r['positions_total']}"),
+                     self._PRG_COL_TRAINED, theme["muted"])
+        else:
+            lay.addWidget(self._lbl("hint", sub_text))
+        btn = QtWidgets.QLabel(t("Üben", "Train"))
+        btn.setObjectName("linklabel")
+        btn.setFixedWidth(self._PRG_COL_BTN)
+        btn.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        lay.addWidget(btn)
         item.setSizeHint(widget.sizeHint())
         self.progress_list.addItem(item)
         self.progress_list.setItemWidget(item, widget)
@@ -6353,67 +7608,87 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_tree_drill(tree)
 
     # ---- Lichess-Eröffnungsexplorer ------------------------------------
+    _EXP_COLS = (70, 80, 150, 240)     # Zug | Anteil % | Anzahl+Balken (Rest) | Gewinn-Verteilung
+
     def _build_explorer_page(self) -> QtWidgets.QWidget:
+        """»Eröffnungs-Explorer« wie im Entwurf: Brett links, rechts Titel, Zusammenfassung, Zugtabelle."""
         page = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(28)
+        layout.setContentsMargins(44, 36, 44, 26)
+        layout.setSpacing(36)
 
+        left = QtWidgets.QVBoxLayout()
         self.explorer_board = BoardView(square_size=62)   # 62: Platz für Balken, Fenster passt aufs MacBook
         self.explorer_panel = BoardPanel(self.explorer_board, self.eval_service)
-        layout.addWidget(self.explorer_panel, 0, QtCore.Qt.AlignTop)
-
-        side = QtWidgets.QVBoxLayout()
-        side.setSpacing(10)
-        eyebrow = QtWidgets.QLabel("LICHESS-EXPLORER")
-        eyebrow.setObjectName("eyebrow")
-        self.explorer_opening = self._plain_label("—")
-        self.explorer_opening.setObjectName("name")
-        self.explorer_opening.setWordWrap(True)
-        hint = QtWidgets.QLabel(t(
-            "Was in echten Partien gespielt wird. Klick einen Zug, um weiterzugehen.",
-            "What is played in real games. Click a move to go deeper.",
-        ))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        self.explorer_status = QtWidgets.QLabel("")
-        self.explorer_status.setObjectName("status")
-        self.explorer_status.setWordWrap(True)
-
-        self.explorer_list = QtWidgets.QListWidget()
-        self.explorer_list.setObjectName("library")
-        self.explorer_list.setSpacing(2)
-        self.explorer_list.itemClicked.connect(self._explorer_play)
-
+        left.addWidget(self.explorer_panel, 0, QtCore.Qt.AlignTop)
         nav = QtWidgets.QHBoxLayout()
-        self.explorer_undo_btn = QtWidgets.QPushButton(t("‹  Zug zurück", "‹  Take back"))
+        self.explorer_undo_btn = QtWidgets.QPushButton(t("Zug zurück", "Take back"))
         self.explorer_undo_btn.clicked.connect(self._explorer_undo)
-        reset = QtWidgets.QPushButton(t("Neu ab Grundstellung", "Restart from move 1"))
+        reset = QtWidgets.QPushButton(t("Grundstellung", "Start position"))
         reset.clicked.connect(self._explorer_reset)
-        token_btn = QtWidgets.QPushButton(t("🔑 Lichess-Token", "🔑 Lichess token"))
-        token_btn.setObjectName("more")
-        token_btn.clicked.connect(self._edit_lichess_token)
         nav.addWidget(self.explorer_undo_btn)
         nav.addWidget(reset)
         nav.addStretch(1)
-        nav.addWidget(token_btn)
+        left.addLayout(nav)
+        left.addStretch(1)
+        layout.addLayout(left, 0)
 
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-
-        side.addWidget(eyebrow)
+        side = QtWidgets.QVBoxLayout()
+        side.setSpacing(8)
+        side.addWidget(self._lbl("name", t("Eröffnungs-Explorer", "Opening explorer")))
+        self.explorer_opening = self._plain_label("")
+        self.explorer_opening.setObjectName("rowname")
+        self.explorer_opening.setWordWrap(True)
+        self.explorer_opening.setVisible(False)
         side.addWidget(self.explorer_opening)
-        side.addWidget(hint)
+        self.explorer_status = QtWidgets.QLabel("")
+        self.explorer_status.setObjectName("hint")
+        self.explorer_status.setWordWrap(True)
         side.addWidget(self.explorer_status)
+        side.addSpacing(8)
+
+        th = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(th)
+        hl.setContentsMargins(12, 4, 12, 2)
+        hl.setSpacing(0)
+        c = self._EXP_COLS
+        for text, w in ((t("Zug", "Move"), c[0]), (t("So oft gespielt", "How often played"), None),
+                        (t("Weiß, Remis, Schwarz", "White, draw, black"), c[3])):
+            lab = self._lbl("hint", text)
+            if w:
+                lab.setFixedWidth(w)
+                hl.addWidget(lab)
+            else:
+                hl.addWidget(lab, 1)
+        self.explorer_head = th
+        th.setVisible(False)
+        side.addWidget(th)
+        self.explorer_list = QtWidgets.QListWidget()
+        self.explorer_list.setObjectName("plainlist")
+        self.explorer_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.explorer_list.itemClicked.connect(self._explorer_play)
         side.addWidget(self.explorer_list, 1)
-        side.addLayout(nav)
-        side.addWidget(back, 0, QtCore.Qt.AlignLeft)
+
+        foot = QtWidgets.QHBoxLayout()
+        foot.addWidget(self._lbl("hint", t("Die Zahlen kommen von Lichess.", "The numbers come from Lichess.")))
+        token_btn = QtWidgets.QPushButton(t("Zugang zu Lichess einrichten", "Set up Lichess access"))
+        token_btn.setObjectName("linkbtn")
+        token_btn.clicked.connect(self._edit_lichess_token)
+        foot.addWidget(token_btn)
+        foot.addStretch(1)
+        side.addLayout(foot)
         layout.addLayout(side, 1)
         return page
 
     def _open_explorer(self) -> None:
         # Auch ohne laufendes Training nutzbar (Menü-Einstieg): dann ab Grundstellung.
+        # Wieder geöffnet ohne Training: die zuletzt angesehene Stellung bleibt.
+        if self.training is None and getattr(self, "_explorer_opened", False):
+            self.stack.setCurrentIndex(6)
+            self._explorer_update_nav()
+            self._explorer_fetch(self._explorer_board.fen())
+            return
+        self._explorer_opened = True
         self._explorer_board = self.training.board.copy() if self.training is not None else chess.Board()
         self._explorer_seed_plies = len(self._explorer_board.move_stack)
         color = self._train_color_for(self.current_line) if self.current_line else chess.WHITE
@@ -6543,16 +7818,16 @@ class MainWindow(QtWidgets.QMainWindow):
                     if self._lichess_token:
                         self.explorer_status.setText(t(
                             "Lichess hat den Token abgelehnt — stimmt er noch? "
-                            "Über »🔑 Lichess-Token« neu eintragen.",
+                            "Über »Zugang zu Lichess einrichten« neu eintragen.",
                             "Lichess rejected the token — is it still valid? "
-                            "Re-enter it via »🔑 Lichess token«.",
+                            "Re-enter it via »Set up Lichess access«.",
                         ))
                     else:
                         self.explorer_status.setText(t(
                             "Lichess verlangt einen (kostenlosen) Token. "
-                            "Klick »🔑 Lichess-Token« und trag deinen lip_…-Token ein.",
+                            "Klick »Zugang zu Lichess einrichten« und trag deinen lip_…-Token ein.",
                             "Lichess requires a (free) token. "
-                            "Click »🔑 Lichess token« and enter your lip_… token.",
+                            "Click »Set up Lichess access« and enter your lip_… token.",
                         ))
                 elif http == 429:
                     self.explorer_status.setText(t(
@@ -6576,7 +7851,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _render_explorer(self, fen: str, result) -> None:
         self.explorer_list.clear()
-        self.explorer_opening.setText(result.opening_name or t("Eröffnungs-Explorer", "Opening explorer"))
+        self.explorer_head.setVisible(False)
+        self.explorer_opening.setText(result.opening_name or "")
+        self.explorer_opening.setVisible(bool(result.opening_name))
         total = result.total
         if total <= 0:
             self.explorer_status.setText(t(
@@ -6587,43 +7864,55 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         games = f"{total:,}".replace(",", ".")
         self.explorer_status.setText(t(
-            f"{games} {'Partie' if total == 1 else 'Partien'} · Weiß {percent(result.white, total)} % · "
-            f"Remis {percent(result.draws, total)} % · Schwarz {percent(result.black, total)} %",
-            f"{games} {'game' if total == 1 else 'games'} · White {percent(result.white, total)}% · "
-            f"Draw {percent(result.draws, total)}% · Black {percent(result.black, total)}%",
+            f"{games} {'Partie' if total == 1 else 'Partien'}: Weiß gewinnt {percent(result.white, total)} %, "
+            f"Schwarz {percent(result.black, total)} %, {percent(result.draws, total)} % enden remis.",
+            f"{games} {'game' if total == 1 else 'games'}: White wins {percent(result.white, total)}%, "
+            f"Black {percent(result.black, total)}%, {percent(result.draws, total)}% end in a draw.",
         ))
         for m in result.moves:
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.UserRole, m.uci)
             row = self._explorer_row(m, total)
             item.setSizeHint(row.sizeHint())
+            self.explorer_head.setVisible(True)
             self.explorer_list.addItem(item)
             self.explorer_list.setItemWidget(item, row)
             self._fit_row(item, row)
         self._explorer_update_nav()
 
     def _explorer_row(self, move, position_total: int) -> QtWidgets.QWidget:
+        c = self._EXP_COLS
+        theme = UI_THEMES[self._ui_theme]
         widget = QtWidgets.QWidget()
-        widget.setObjectName("libraryrow")
         box = QtWidgets.QHBoxLayout(widget)
-        box.setContentsMargins(12, 7, 12, 7)
-        box.setSpacing(10)
+        box.setContentsMargins(12, 8, 12, 8)
+        box.setSpacing(0)
         san = QtWidgets.QLabel(move.san)
-        san.setObjectName("rowname")
-        san.setFixedWidth(64)
-        share = QtWidgets.QLabel(
-            f"{percent(move.total, position_total)} %  ·  "
-            + plural_(move.total, "1 Partie", f"{f'{move.total:,}'.replace(',', '.')} Partien",
-                 "1 game", f"{move.total:,} games")
-        )
-        share.setObjectName("rowsub")
-        share.setWordWrap(True)          # schmales Fenster: umbrechen statt seitlich scrollen
-        share.setMinimumWidth(90)
-        bar = WdlBar(width=160, height=16)
-        bar.set_wdl(move.white, move.draws, move.black)
+        san.setObjectName("duename")
+        san.setFixedWidth(c[0])
+        pct = percent(move.total, position_total)
+        share = QtWidgets.QLabel(f"{pct if pct >= 1 else '<1'} %")
+        share.setFixedWidth(c[1])
+        share.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        mid = QtWidgets.QVBoxLayout()
+        mid.setSpacing(3)
+        mid.setContentsMargins(14, 0, 14, 0)
+        bar = ThinProgress()
+        bar.setProperty("fill", theme["accent"])
+        bar.setProperty("track", theme["border"])
+        bar.setMinimumWidth(20)
+        bar.set_fraction(move.total / position_total if position_total else 0)
+        cnt = self._plain_label(f"{move.total:,}".replace(",", "."))
+        cnt.setObjectName("rowsub")
+        mid.addWidget(bar)
+        mid.addWidget(cnt)
+        wdl = WdlBar(width=c[3] - 32, height=24)
+        wdl.numbers = True
+        wdl.set_wdl(move.white, move.draws, move.black)
         box.addWidget(san)
-        box.addWidget(share, 1)
-        box.addWidget(bar)
+        box.addWidget(share)
+        box.addLayout(mid, 1)
+        box.addWidget(wdl)
         return widget
 
     def _explorer_play(self, item: QtWidgets.QListWidgetItem) -> None:
@@ -6645,7 +7934,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _explorer_reset(self) -> None:
         """Zurück auf die Grundstellung (Zug 1) — frei vom Trainings-Kontext, damit
-        »Neu ab Eröffnung« aus jeder Stellung verlässlich zum Anfang führt."""
+        »Ab meiner Eröffnung« aus jeder Stellung verlässlich zum Anfang führt."""
         self._explorer_board = chess.Board()
         self._explorer_seed_plies = 0
         self.explorer_board.set_board(self._explorer_board, last_move=None)
@@ -6673,60 +7962,88 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- Echte Partien auswerten (Repertoire-Abgleich) -----------------
     def _build_game_review_page(self) -> QtWidgets.QWidget:
+        """»Partien auswerten« wie im Entwurf: drei Zählkarten (zugleich Filter) und eine Tabelle."""
         page = QtWidgets.QWidget()
         outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(26, 22, 26, 22)
-        outer.setSpacing(12)
-
-        header = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self._go_back)
-        header.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        header.addStretch(1)
-        outer.addLayout(header)
-
-        title = QtWidgets.QLabel(t("Partien auswerten", "Review games"))
-        title.setObjectName("name")
-        outer.addWidget(title)
-
-        hint = QtWidgets.QLabel(t(
-            "Lade eine PGN-Datei deiner gespielten Partien (Lichess: Profil → "
-            "»Partien exportieren«; chess.com: Archiv-Download). Die App zeigt pro "
-            "Partie, wo du von deinem Repertoire abgewichen bist. Klick eine "
-            "Abweichung, um die richtige Linie zu üben.",
-            "Load a PGN file of your played games (Lichess: profile → "
-            "»Export games«; chess.com: archive download). For each game the app "
-            "shows where you left your repertoire. Click a deviation to train the "
-            "right line.",
-        ))
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        outer.addWidget(hint)
-
-        row = QtWidgets.QHBoxLayout()
+        outer.setContentsMargins(44, 36, 44, 22)
+        outer.setSpacing(10)
+        head = QtWidgets.QHBoxLayout()
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(6)
+        left.addWidget(self._lbl("name", t("Partien auswerten", "Review games")))
+        self.games_status = QtWidgets.QLabel("")           # Untertitel / Hinweis
+        self.games_status.setObjectName("hint")
+        self.games_status.setWordWrap(True)
+        left.addWidget(self.games_status)
+        head.addLayout(left, 1)
         self.games_name_btn = QtWidgets.QPushButton("")
         self.games_name_btn.setObjectName("more")
         self.games_name_btn.clicked.connect(self._set_player_name)
-        load_btn = QtWidgets.QPushButton(t("Partien laden …", "Load games …"))
+        load_btn = QtWidgets.QPushButton(t("Partien laden", "Load games"))
         load_btn.setObjectName("primary")
         load_btn.clicked.connect(self._load_games_dialog)
-        row.addWidget(self.games_name_btn, 0, QtCore.Qt.AlignLeft)
-        row.addWidget(load_btn, 0, QtCore.Qt.AlignLeft)
-        row.addStretch(1)
-        outer.addLayout(row)
+        head.addWidget(self.games_name_btn, 0, QtCore.Qt.AlignTop)
+        head.addWidget(load_btn, 0, QtCore.Qt.AlignTop)
+        outer.addLayout(head)
+        outer.addSpacing(8)
 
-        self.games_status = QtWidgets.QLabel("")
-        self.games_status.setObjectName("status")
-        self.games_status.setWordWrap(True)
-        outer.addWidget(self.games_status)
+        self._games_filter = "deviated"
+        cards = QtWidgets.QHBoxLayout()
+        cards.setSpacing(16)
+        self._games_cards = {}
+        for key, cap in (("deviated", t("vom Repertoire abgewichen", "left the repertoire")),
+                         ("out_of_book", t("Eröffnung fehlt im Repertoire", "opening missing from repertoire")),
+                         ("followed", t("Repertoire gefolgt", "followed the repertoire"))):
+            from qt_app.ui_blocks import ClickCard
+            card = ClickCard()
+            lay = QtWidgets.QVBoxLayout(card)
+            lay.setContentsMargins(18, 12, 18, 12)
+            lay.setSpacing(0)
+            num = QtWidgets.QLabel("0")
+            num.setObjectName("bignum3")
+            num.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            cp = QtWidgets.QLabel(cap)
+            cp.setObjectName("hint")
+            cp.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            lay.addWidget(num)
+            lay.addWidget(cp)
+            card.setFixedHeight(92)
+            card.clicked.connect(lambda _=False, k=key: self._set_games_filter(k))
+            cards.addWidget(card, 1)
+            self._games_cards[key] = (card, num)
+        self.games_cards_row = QtWidgets.QWidget()
+        self.games_cards_row.setLayout(cards)
+        outer.addWidget(self.games_cards_row)
 
+        th = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(th)
+        hl.setContentsMargins(8, 10, 4, 2)
+        hl.addWidget(self._lbl("hint", t("Gegner", "Opponent")), 1)
+        for text, w in zip((t("Ergebnis", "Result"), t("Abgewichen", "Deviated"), t("Gespielt", "Played"),
+                            t("Im Repertoire", "In repertoire"), ""), self._GAME_COLS):
+            lab = self._lbl("hint", text)
+            lab.setFixedWidth(w)
+            hl.addWidget(lab)
+        self.games_head = th
+        outer.addWidget(th)
         self.games_list = QtWidgets.QListWidget()
-        self.games_list.setObjectName("library")
-        self.games_list.setSpacing(2)
+        self.games_list.setObjectName("plainlist")
+        self.games_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.games_list.itemClicked.connect(self._train_from_game_review)
         outer.addWidget(self.games_list, 1)
+        self._games_head_visible(False)
         return page
+
+    _GAME_COLS = (110, 110, 100, 190, 80)
+
+    def _games_head_visible(self, on: bool) -> None:
+        self.games_cards_row.setVisible(on)
+        self.games_head.setVisible(on)
+
+    def _set_games_filter(self, key: str) -> None:
+        self._games_filter = key
+        if getattr(self, "_game_review_results", None) is not None:
+            self._render_game_reviews(self._game_review_results)
 
     def _open_game_review(self) -> None:
         self._update_games_name_btn()
@@ -6870,6 +8187,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"No game found for »{self._player_name}«{extra}. "
                 "Is the player name exactly right?",
             ))
+            self._games_head_visible(False)
             return
         parts = [
             plural_(len(recognized), f"1 Partie als {self._player_name}", f"{len(recognized)} Partien als {self._player_name}",
@@ -6881,59 +8199,76 @@ class MainWindow(QtWidgets.QMainWindow):
         ]
         if unknown:
             parts.append(t(f"{unknown} übersprungen", f"{unknown} skipped"))
-        self.games_status.setText("   ·   ".join(parts))
-
-        for r in dev:
-            d = r["review"].deviation
-            expected = ", ".join(d.expected_sans)
-            self._add_game_row(
-                self._game_row_title(r),
-                t(
-                    f"⚠ Abgewichen bei Zug {d.move_number}: du spieltest {d.played_san} — "
-                    f"Repertoire: {expected}   · klick zum Ansehen",
-                    f"⚠ Deviated at move {d.move_number}: you played {d.played_san} — "
-                    f"repertoire: {expected}   · click to view",
-                ),
-                r,
-            )
-        for r in oob:
-            self._add_game_row(
-                self._game_row_title(r),
-                t(
-                    "○ Eröffnung (noch) nicht in deinem Repertoire   · klick zum Ansehen",
-                    "○ Opening not (yet) in your repertoire   · click to view",
-                ),
-                r,
-            )
-        for r in fol:
-            booked = r["review"].booked_plies
-            self._add_game_row(
-                self._game_row_title(r),
-                t(
-                    f"✓ Repertoire gefolgt ({booked} eigene Züge)   · klick zum Ansehen",
-                    f"✓ Followed repertoire ({booked} of your moves)   · click to view",
-                ),
-                r,
-            )
+        self.games_status.setText(t(
+            f"{len(recognized)} Partien von {self._player_name}, verglichen mit deinem Repertoire"
+            + (f" · {unknown} übersprungen" if unknown else ""),
+            f"{len(recognized)} games by {self._player_name}, compared with your repertoire"
+            + (f" · {unknown} skipped" if unknown else "")))
+        self._games_head_visible(True)
+        for key, lst in (("deviated", dev), ("out_of_book", oob), ("followed", fol)):
+            card, num = self._games_cards[key]
+            num.setText(str(len(lst)))
+            card.setChecked(key == self._games_filter)
+        shown = {"deviated": dev, "out_of_book": oob, "followed": fol}[self._games_filter]
+        for r in shown:
+            self._add_game_row("", "", r)
 
     def _game_row_title(self, r: dict) -> str:
         cw = self._tcolor(r.get("color"))
         return t(f"Als {cw} gegen {r['opp']}   ({r['result']})", f"As {cw} against {r['opp']}   ({r['result']})")
 
     def _add_game_row(self, title: str, sub_text: str, result: dict) -> None:
+        import html as _html
+        theme = UI_THEMES[self._ui_theme]
         item = QtWidgets.QListWidgetItem()
         item.setData(QtCore.Qt.UserRole, result)
         widget = QtWidgets.QWidget()
-        widget.setObjectName("libraryrow")
-        box = QtWidgets.QVBoxLayout(widget)
-        box.setContentsMargins(14, 9, 14, 9)
-        box.setSpacing(2)
-        name = self._plain_label(title)
-        name.setObjectName("rowname")
-        sub = QtWidgets.QLabel(sub_text)
-        sub.setObjectName("rowsub")
-        box.addWidget(name)
-        box.addWidget(sub)
+        lay = QtWidgets.QHBoxLayout(widget)
+        lay.setContentsMargins(8, 12, 16, 12)
+        lay.setSpacing(0)
+        col_name = self._tcolor(result.get("color"))
+        opp = _html.escape(str(result.get("opp", "?")))
+        name = QtWidgets.QLabel(t(f"<b>{opp}</b>, du mit {col_name}", f"<b>{opp}</b>, you as {col_name}"))
+        name.setTextFormat(QtCore.Qt.RichText)
+        name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        lay.addWidget(name, 1)
+        res = result.get("result", "")
+        mine = {"1-0": chess.WHITE, "0-1": chess.BLACK}.get(res)
+        if res == "1/2-1/2":
+            rtxt, rcol = t("remis", "draw"), theme["muted"]
+        elif mine is None:
+            rtxt, rcol = res or "–", theme["muted"]
+        elif mine == result.get("color"):
+            rtxt, rcol = t("gewonnen", "won"), theme["ok"]
+        else:
+            rtxt, rcol = t("verloren", "lost"), theme["bad"]
+        review = result.get("review")
+        dev = getattr(review, "deviation", None) if review is not None else None
+
+        def cell(text: str, color: str, width: int, bold: bool = False) -> None:
+            lab = QtWidgets.QLabel(text)
+            lab.setFixedWidth(width)
+            lab.setStyleSheet(f"color: {color};" + (" font-weight: 700;" if bold else ""))
+            lay.addWidget(lab)
+
+        cell(rtxt, rcol, self._GAME_COLS[0], bold=True)
+        if dev is not None:
+            cell(t(f"Zug {dev.move_number}", f"Move {dev.move_number}"), theme["text"], self._GAME_COLS[1])
+            cell(dev.played_san, theme["warn"], self._GAME_COLS[2], bold=True)
+            exp = ", ".join(dev.expected_sans)
+            exp = exp if len(dev.expected_sans) < 2 else ", ".join(dev.expected_sans[:-1]) + t(" oder ", " or ") + dev.expected_sans[-1]
+            cell(exp, theme["ok"], self._GAME_COLS[3], bold=True)
+        else:
+            cell("–", theme["muted"], self._GAME_COLS[1])
+            cell("", theme["muted"], self._GAME_COLS[2])
+            booked = getattr(review, "booked_plies", 0) if review is not None else 0
+            cell(t(f"{booked} eigene Züge", f"{booked} own moves") if booked else t("nicht im Repertoire", "not in repertoire"),
+                 theme["muted"], self._GAME_COLS[3])
+        link = QtWidgets.QLabel(t("Ansehen", "View"))
+        link.setObjectName("linklabel")
+        link.setFixedWidth(self._GAME_COLS[4])
+        link.setAlignment(QtCore.Qt.AlignRight)
+        lay.addWidget(link)
         item.setSizeHint(widget.sizeHint())
         self.games_list.addItem(item)
         self.games_list.setItemWidget(item, widget)
@@ -6948,8 +8283,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_game_viewer_page(self) -> QtWidgets.QWidget:
         page = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(page)
-        layout.setContentsMargins(26, 26, 26, 26)
-        layout.setSpacing(28)
+        layout.setContentsMargins(44, 36, 44, 26)
+        layout.setSpacing(36)
 
         self.viewer_board = BoardView(square_size=70)
         self.viewer_panel = BoardPanel(self.viewer_board, self.eval_service)
@@ -6957,11 +8292,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(10)
-        eyebrow = QtWidgets.QLabel(t("PARTIE ANSEHEN", "VIEW GAME"))
-        eyebrow.setObjectName("eyebrow")
         self.viewer_title = self._plain_label("—")
-        self.viewer_title.setObjectName("name")
+        self.viewer_title.setObjectName("hint")
         self.viewer_title.setWordWrap(True)
+        self.viewer_headline = self._plain_label("")
+        self.viewer_headline.setObjectName("sectitle")
+        self.viewer_headline.setWordWrap(True)
         self.viewer_status = QtWidgets.QLabel("")
         self.viewer_status.setObjectName("status")
         self.viewer_status.setWordWrap(True)
@@ -6973,16 +8309,17 @@ class MainWindow(QtWidgets.QMainWindow):
             "(in pawns)."))
 
         step = QtWidgets.QHBoxLayout()
-        self.viewer_prev_btn = QtWidgets.QPushButton(t("‹ Zurück", "‹ Back"))
+        self.viewer_prev_btn = QtWidgets.QPushButton(t("Zug zurück", "Move back"))
         self.viewer_prev_btn.clicked.connect(self._viewer_prev)
-        self.viewer_next_btn = QtWidgets.QPushButton(t("Weiter ›", "Next ›"))
+        self.viewer_next_btn = QtWidgets.QPushButton(t("Zug vor", "Move forward"))
         self.viewer_next_btn.clicked.connect(self._viewer_next)
         step.addWidget(self.viewer_prev_btn)
         step.addWidget(self.viewer_next_btn)
         step.addStretch(1)
 
-        self.viewer_analyze_btn = QtWidgets.QPushButton(t("🔍 Mit Stockfish prüfen", "🔍 Check with Stockfish"))
+        self.viewer_analyze_btn = QtWidgets.QPushButton(t("Mit Stockfish prüfen", "Check with Stockfish"))
         self.viewer_analyze_btn.clicked.connect(self._viewer_analyze)
+        self.viewer_analyze_btn.setObjectName("more")
         self.viewer_blunder_btn = QtWidgets.QPushButton(t("⛔ nächster Patzer", "⛔ next blunder"))
         self.viewer_blunder_btn.setObjectName("more")
         self.viewer_blunder_btn.clicked.connect(self._viewer_next_blunder)
@@ -6992,19 +8329,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewer_train_btn.setObjectName("primary")
         self.viewer_train_btn.clicked.connect(self._viewer_train)
 
-        back = QtWidgets.QPushButton(t("‹  Zurück zu den Partien", "‹  Back to games"))
-        back.setObjectName("more")
+        back = QtWidgets.QPushButton(t("Zurück zu den Partien", "Back to games"))
+        back.setObjectName("linkbtn")
         back.clicked.connect(self._viewer_back_to_games)
 
-        side.addWidget(eyebrow)
-        side.addWidget(self.viewer_title)
-        side.addWidget(self.viewer_status)
-        side.addLayout(step)
-        side.addWidget(self.viewer_analyze_btn, 0, QtCore.Qt.AlignLeft)
-        side.addWidget(self.viewer_blunder_btn, 0, QtCore.Qt.AlignLeft)
-        side.addWidget(self.viewer_train_btn, 0, QtCore.Qt.AlignLeft)
-        side.addStretch(1)
         side.addWidget(back, 0, QtCore.Qt.AlignLeft)
+        side.addWidget(self.viewer_title)
+        side.addWidget(self.viewer_headline)
+        side.addWidget(self.viewer_status)
+        side.addSpacing(6)
+        side.addWidget(self.viewer_train_btn)
+        side.addWidget(self.viewer_analyze_btn)
+        side.addWidget(self.viewer_blunder_btn)
+        side.addSpacing(10)
+        side.addLayout(step)
+        side.addSpacing(8)
+        side.addWidget(self._lbl("rowname", t("Züge", "Moves")))
+        self.viewer_moves_lbl = self._plain_label("")
+        self.viewer_moves_lbl.setTextFormat(QtCore.Qt.RichText)
+        self.viewer_moves_lbl.setWordWrap(True)
+        side.addWidget(self.viewer_moves_lbl)
+        side.addStretch(1)
         side_widget = SideColumn(360)
         side_widget.setLayout(side)
         layout.addWidget(side_widget, 1)
@@ -7027,12 +8372,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # liegt -> dann lenkt der Knopf auf den Baum-Drill dieser Stellung.
         self._viewer_drill_fen = self._deviation_fen() if self._viewer_dev else None
         self.viewer_board.set_flipped(self._viewer_color == chess.BLACK)
-        color_word = self._tcolor(self._viewer_color)
-        me = self._player_name.strip() or t("Du", "You")
-        self.viewer_title.setText(t(
-            f"{me} ({color_word})  gegen  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
-            f"{me} ({color_word})  against  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
-        ))
+        self.viewer_title.setText(self._viewer_title_text(payload))
+        dv = self._viewer_dev
+        self.viewer_headline.setText(
+            t(f"Bei Zug {dv.move_number} hast du dein Repertoire verlassen",
+              f"At move {dv.move_number} you left your repertoire") if dv is not None else "")
+        self.viewer_headline.setVisible(dv is not None)
         self.viewer_train_btn.setVisible(
             self._viewer_drill_fen is not None and self._locate_in_trees(self._viewer_drill_fen) is not None)
         self._viewer_issues = {}
@@ -7044,17 +8389,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.setCurrentIndex(8)
         self._viewer_render()
 
+    def _viewer_title_text(self, payload: dict) -> str:
+        """»Gegen X, du mit Schwarz, gewonnen« wie im Entwurf."""
+        res = payload.get("result", "") or ""
+        mine = {"1-0": chess.WHITE, "0-1": chess.BLACK}.get(res)
+        if res == "1/2-1/2":
+            word = t("remis", "drawn")
+        elif mine is None:
+            word = res
+        else:
+            word = t("gewonnen", "won") if mine == self._viewer_color else t("verloren", "lost")
+        color_word = self._tcolor(self._viewer_color)
+        opp = payload.get("opp", "?")
+        return t(f"Gegen {opp}, du mit {color_word}" + (f", {word}" if word else ""),
+                 f"Against {opp}, you with {color_word}" + (f", {word}" if word else ""))
+
     def _viewer_present_again(self, analysis_was_running: bool = False) -> None:
         """Gleiche Partie, gleiche Stelle, gleiche Analyse-Markierungen wieder anzeigen
         (nach dem Neuaufbau der Oberfläche) — ohne Position oder Ergebnisse zurückzusetzen."""
         payload = self._viewer_payload
         self.viewer_board.set_flipped(self._viewer_color == chess.BLACK)
-        color_word = self._tcolor(self._viewer_color)
-        me = self._player_name.strip() or t("Du", "You")
-        self.viewer_title.setText(t(
-            f"{me} ({color_word})  gegen  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
-            f"{me} ({color_word})  against  {payload.get('opp', '?')}     ·     {payload.get('result', '')}",
-        ))
+        self.viewer_title.setText(self._viewer_title_text(payload))
+        dv = self._viewer_dev
+        self.viewer_headline.setText(
+            t(f"Bei Zug {dv.move_number} hast du dein Repertoire verlassen",
+              f"At move {dv.move_number} you left your repertoire") if dv is not None else "")
+        self.viewer_headline.setVisible(dv is not None)
         self.viewer_train_btn.setVisible(
             self._viewer_drill_fen is not None and self._locate_in_trees(self._viewer_drill_fen) is not None)
         has_issues = bool(getattr(self, "_viewer_issues", {}))
@@ -7078,6 +8438,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 last = (mv.from_square, mv.to_square)
             board.push(mv)
         self.viewer_board.set_board(board, last_move=last)
+        self._viewer_show_moves()
         n = len(self._viewer_moves)
         self.viewer_prev_btn.setEnabled(self._viewer_pos > 0)
         self.viewer_next_btn.setEnabled(self._viewer_pos < n)
@@ -7099,19 +8460,48 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"⚠ Hier bist du abgewichen (Zug {dev.move_number}).\n"
                 f"Dein Repertoire: {', '.join(dev.expected_sans)} — "
                 f"gespielt hast du: {dev.played_san}.\n"
-                "»Weiter« zeigt deinen tatsächlichen Zug.",
+                "»Zug vor« zeigt deinen tatsächlichen Zug.",
                 f"⚠ This is where you deviated (move {dev.move_number}).\n"
                 f"Your repertoire: {', '.join(dev.expected_sans)} — "
                 f"you played: {dev.played_san}.\n"
-                "»Next« shows the move you actually played.",
+                "»Move forward« shows the move you actually played.",
             ))
         elif self._viewer_pos == 0:
             self.viewer_status.setText(t(
-                "Startstellung. Mit »Weiter« durch die Partie blättern.",
-                "Starting position. Use »Next« to step through the game.",
+                "Startstellung. Mit »Zug vor« durch die Partie blättern.",
+                "Starting position. Use »Move forward« to step through the game.",
             ))
         else:
             self.viewer_status.setText(t(f"Halbzug {self._viewer_pos} von {n}.", f"Half-move {self._viewer_pos} of {n}."))
+
+    def _viewer_show_moves(self) -> None:
+        """Zugliste der Partie wie im Buch; der gerade gezeigte Zug (und die Abweichung) sind markiert."""
+        import html as _h
+        theme = UI_THEMES[self._ui_theme]
+        b = chess.Board(self._viewer_start_fen) if self._viewer_start_fen else chess.Board()
+        dev = self._viewer_dev
+        parts = []
+        # Wie im Entwurf: nur bis kurz hinter die gezeigte Stelle (bzw. die Abweichung), dann »…«
+        shown = max(self._viewer_pos, (dev.ply + 1) if dev is not None else 0) + 2
+        for i, u in enumerate(self._viewer_moves):
+            if i >= shown:
+                parts.append("…")
+                break
+            try:
+                mv = chess.Move.from_uci(u)
+                num = (f"{b.fullmove_number}." if b.turn == chess.WHITE else
+                       (f"{b.fullmove_number}…" if i == 0 else ""))
+                san = b.san(mv)
+                b.push(mv)
+            except (ValueError, AssertionError):
+                break
+            txt = _h.escape(num + san)
+            if dev is not None and i == dev.ply:
+                txt = f"<b style='color:{theme['warn']}'>{txt}</b>"
+            if i == self._viewer_pos - 1:
+                txt = f"<span style='background:{theme['sel']}'>&nbsp;{txt}&nbsp;</span>"
+            parts.append(txt)
+        self.viewer_moves_lbl.setText("&nbsp; ".join(parts))
 
     def _viewer_prev(self) -> None:
         if self._viewer_pos > 0:
@@ -7219,31 +8609,37 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.setCurrentIndex(2)
 
     def _stats_error_row(self, problem: dict) -> QtWidgets.QWidget:
+        import html as _html
+        theme = UI_THEMES[self._ui_theme]
         widget = QtWidgets.QWidget()
-        widget.setObjectName("libraryrow")
-        box = QtWidgets.QVBoxLayout(widget)
-        box.setContentsMargins(14, 9, 14, 9)
-        box.setSpacing(2)
-        name = self._plain_label(self._tname(problem.get("tree") or problem["name"]))
-        name.setObjectName("rowname")
+        lay = QtWidgets.QHBoxLayout(widget)
+        lay.setContentsMargins(12, 10, 12, 10)
+        full = self._tname(problem.get("tree") or problem["name"]) or ""
+        code, nm = "", full
+        if len(full) > 6 and full[3:6] == " · ":
+            code, nm = full.split(" · ", 1)
+        name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{theme['muted']}; font-weight:400'>{code}</span>" if code else ""))
+        name.setTextFormat(QtCore.Qt.RichText)
+        name.setObjectName("duename")
+        name.setWordWrap(True)
         played = problem.get("played")
-        count = problem["count"]
+        exp = _html.escape(problem["expected_san"])
         if not played or played == problem["expected_san"]:
             what = t("Lösung angesehen", "looked at the solution")
         else:
-            what = t(f"du spieltest: {played}", f"you played: {played}")
-        sub = QtWidgets.QLabel(t(
-            f"richtig wäre: {problem['expected_san']}    ·    {what}    ·    {count}× verpasst",
-            f"correct: {problem['expected_san']}    ·    {what}    ·    missed {count}×",
-        ))
+            what = t(f"du spieltest {_html.escape(played)}", f"you played {_html.escape(played)}")
+        sub = QtWidgets.QLabel(t(f"Richtig ist <b style='color:{theme['ok']}'>{exp}</b>, {what}",
+                                 f"Correct is <b style='color:{theme['ok']}'>{exp}</b>, {what}"))
+        sub.setTextFormat(QtCore.Qt.RichText)
         sub.setObjectName("rowsub")
+        box = QtWidgets.QVBoxLayout()
+        box.setSpacing(2)
         box.addWidget(name)
-        moves = self._chapter_moves_text(problem.get("tree") or problem["name"])
-        if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
-            mv = self._plain_label(moves)
-            mv.setObjectName("rowsub")
-            box.addWidget(mv)
         box.addWidget(sub)
+        lay.addLayout(box, 1)
+        cnt = QtWidgets.QLabel(t(f"{problem['count']}-mal verpasst", f"missed {problem['count']} times"))
+        cnt.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        lay.addWidget(cnt)
         return widget
 
     def _drill_one_from_item(self, item: QtWidgets.QListWidgetItem) -> None:
@@ -7267,49 +8663,50 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if overview.session_count == 0:
             self.stats_overview.setText("")
+            self.stats_big.setText("")
+            self.stats_big_cap.setText("")
             self.stats_sub.setText("")
             self.stats_empty.setVisible(True)
-            self.stats_list.setVisible(False)
+            self.stats_body.setVisible(False)
             self.stats_drill_all.setVisible(False)
             return
         self.stats_empty.setVisible(False)
-        self.stats_list.setVisible(True)
-
-        text = t(
-            f"Trefferquote gesamt {round(overview.accuracy * 100)} %      "
-            + n_(overview.attempts, "Zug", "Züge", "move", "moves") + " geübt",
-            f"Overall accuracy {round(overview.accuracy * 100)}%      "
-            + n_(overview.attempts, "Zug", "Züge", "move", "moves") + " trained",
-        )
+        self.stats_body.setVisible(True)
+        self.stats_big.setText(f"{round(overview.accuracy * 100)} %")
+        self.stats_big_cap.setText(t(
+            f"richtig, aus {n_(overview.attempts, 'geübtem Zug', 'geübten Zügen', 'move trained', 'moves trained')}",
+            f"correct, from {n_(overview.attempts, 'move trained', 'moves trained', 'move trained', 'moves trained')}"))
+        trend = ""
         if overview.session_count >= 2 and overview.first_accuracy is not None and overview.last_accuracy is not None:
-            if overview.last_accuracy > overview.first_accuracy:
-                arrow = "↗"
-            elif overview.last_accuracy < overview.first_accuracy:
-                arrow = "↘"
-            else:
-                arrow = "→"
-            text += t(
-                f"      Tendenz {round(overview.first_accuracy * 100)} % {arrow} {round(overview.last_accuracy * 100)} %",
-                f"      Trend {round(overview.first_accuracy * 100)}% {arrow} {round(overview.last_accuracy * 100)}%",
-            )
-        self.stats_overview.setText(text)
-
+            arrow = "↗" if overview.last_accuracy > overview.first_accuracy else (
+                "↘" if overview.last_accuracy < overview.first_accuracy else "→")
+            trend = t(f"Tendenz: {round(overview.first_accuracy * 100)} % {arrow} {round(overview.last_accuracy * 100)} % (früher und zuletzt)",
+                      f"Trend: {round(overview.first_accuracy * 100)}% {arrow} {round(overview.last_accuracy * 100)}% (earlier and latest)")
+        self.stats_overview.setText(trend)
+        self.stats_overview.setVisible(False)          # die Säulen zeigen die Tendenz (Text bleibt für Hilfsmittel)
+        _th = UI_THEMES[self._ui_theme]
+        self.stats_trend.set_colors(_th["border"], _th["warn"])
+        if trend:
+            self.stats_trend.set_values(overview.first_accuracy, overview.last_accuracy)
+        else:
+            self.stats_trend.set_values(None, None)
+            self.stats_overview.setVisible(False)
         if not problems:
             self.stats_sub.setText(t(
                 "Keine offenen Fehler — stark! 💪  Alle bisher verpassten Züge sitzen wieder.",
                 "No open mistakes — great! 💪  All previously missed moves are back.",
             ))
             self.stats_drill_all.setVisible(False)
+            self.stats_body.setVisible(False)
             return
         self.stats_sub.setText(t(
-            (f"Diese {len(problems)} Stellungen sitzen noch nicht — klick eine an, um sie gezielt zu üben:"
-             if len(problems) != 1 else "Diese Stellung sitzt noch nicht — klick sie an, um sie gezielt zu üben:"),
-            (f"These {len(problems)} positions aren't solid yet — click one to drill it:"
-             if len(problems) != 1 else "This position isn't solid yet — click it to drill it:"),
-        ))
+            n_(len(problems), "Stellung sitzt noch nicht", "Stellungen sitzen noch nicht",
+               "position isn't solid yet", "positions aren't solid yet"),
+            n_(len(problems), "position isn't solid yet", "positions aren't solid yet",
+               "position isn't solid yet", "positions aren't solid yet")))
         this_round = min(len(problems), WEAK_SESSION_LIMIT)
-        self.stats_drill_all.setText(t(
-            f"▶  Alle üben  ({this_round})", f"▶  Drill all  ({this_round})"))
+        self.stats_drill_all.setText(t(f"Die {this_round} hartnäckigsten üben", f"Drill the {this_round} most stubborn")
+                                     if this_round > 1 else t("Die 1 hartnäckigste üben", "Drill the 1 most stubborn"))
         self.stats_drill_all.setVisible(True)
         for problem in problems:
             item = QtWidgets.QListWidgetItem()
@@ -7319,6 +8716,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stats_list.addItem(item)
             self.stats_list.setItemWidget(item, row)
             self._fit_row(item, row)
+        if self.stats_list.count():
+            self.stats_list.setCurrentRow(0)
 
     # --- Trainings-Loop --------------------------------------------------
 
@@ -7345,6 +8744,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return problems
 
     def _library_row(self, line) -> QtWidgets.QWidget:
+        import html as _html
         widget = QtWidgets.QWidget()
         widget.setObjectName("libraryrow")
         box = QtWidgets.QVBoxLayout(widget)
@@ -7352,30 +8752,25 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setSpacing(2)
         has_note = self.line_notes.has_note(line.source_name, line.name)
         title = self._library_title(line)
-        name = self._plain_label(f"📝  {title}" if has_note else title)
-        name.setObjectName("rowname")
+        code, nm = "", title
+        if len(title) > 6 and title[3:6] == " · ":
+            code, nm = title.split(" · ", 1)
+        muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
+        name = QtWidgets.QLabel(("📝  " if has_note else "") + _html.escape(nm) +
+                                (f" <span style='color:{muted}; font-weight:400'>{code}</span>" if code else ""))
+        name.setTextFormat(QtCore.Qt.RichText)
+        name.setObjectName("duename")
         if has_note:
             name.setToolTip(self.line_notes.note_of(line.source_name, line.name))
-        # Fälligkeit/Trefferquote stehen jetzt positions-genau auf »Heute fällig«
-        # und »Fortschritt« — die Bibliothek ist reine Browse-/Zuordnungs-Fläche.
-        parts = []
-        group = self._group_text_for_line(line)
-        if group:
-            parts.append(group)
-        side = self._side_of_line(line)
-        if side:
-            parts.append(t("Weiß", "White") if side == "white" else t("Schwarz", "Black"))
         # Zugfolge statt Kapitelname: unterscheidet Einträge mit gleichem ECO-Namen.
         from opening_trainer.catalog import mainline_text
         tree = getattr(line, "tree", None)
         moves = mainline_text(getattr(line, "moves_uci", None) or [],
                               start_fen=getattr(tree, "start_fen", None) if tree is not None else None)
-        if moves:
-            parts.append(moves)
-        sub = self._plain_label("  ·  ".join(parts))
-        sub.setObjectName("rowsub")
         box.addWidget(name)
-        if parts:
+        if moves:
+            sub = self._plain_label(moves)
+            sub.setObjectName("rowsub")
             box.addWidget(sub)
         return widget
 
@@ -7485,6 +8880,7 @@ class MainWindow(QtWidgets.QMainWindow):
         item = QtWidgets.QListWidgetItem()
         item.setFlags(QtCore.Qt.NoItemFlags)  # Überschrift: nicht wählbar/klickbar
         label = QtWidgets.QLabel(text)
+        label.setTextFormat(QtCore.Qt.RichText)
         label.setObjectName("cathead" if level == 1 else "subhead")
         height = 48 if level == 1 else 36
         label.setMinimumHeight(height - 2)
@@ -7507,24 +8903,19 @@ class MainWindow(QtWidgets.QMainWindow):
             self._add_library_header(t("Keine Eröffnung gefunden — Suche anpassen.", "No opening found — adjust your search."), level=1)
             return
         group_counts: dict[str, int] = {}
-        sub_counts: dict[tuple, int] = {}
         for line in lines:
             g = self._group_label(line)
             group_counts[g] = group_counts.get(g, 0) + 1
-            key = (g, self._subgroup_label(line))
-            sub_counts[key] = sub_counts.get(key, 0) + 1
         current_group = None
-        current_sub = None
         for line in lines:
             group = self._group_label(line)
-            sub = self._subgroup_label(line)
             if group != current_group:
                 current_group = group
-                current_sub = None
-                self._add_library_header(f"{group}    ({group_counts[group]})", level=1)
-            if sub != current_sub:
-                current_sub = sub
-                self._add_library_header(f"{sub}    ({sub_counts[(group, sub)]})", level=2)
+                head, _sep, rest = group.partition("  ▸  ")
+                cnt = n_(group_counts[group], "Eröffnung", "Eröffnungen", "opening", "openings")
+                muted = UI_THEMES[self._ui_theme]["muted"]
+                self._add_library_header(
+                    f"{head}, {rest} <span style='color:{muted}; font-weight:400; font-size:15px'>{cnt}</span>", level=1)
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.UserRole, line)
             row = self._library_row(line)
@@ -7546,6 +8937,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.library_list.addItem(item)
                 self.library_list.setItemWidget(item, row)
                 self._fit_row(item, row)
+        self._select_first_library_row()
+
+    def _select_first_library_row(self) -> None:
+        for i in range(self.library_list.count()):
+            it = self.library_list.item(i)
+            if it.flags() & QtCore.Qt.ItemIsSelectable and it.data(QtCore.Qt.UserRole) is not None:
+                self.library_list.setCurrentItem(it)
+                return
+        self.lib_side.setVisible(False)
 
     def _migrate_sides_from_groups(self, lines) -> None:
         """Übernimmt einmalig die vorhandene Gruppen-Zuordnung (Tkinter-Daten) in
@@ -7653,7 +9053,6 @@ class MainWindow(QtWidgets.QMainWindow):
             "black": t("Schwarz-Repertoire", "Black repertoire"),
             "none": t("Noch keinem Repertoire zugeordnet", "Not assigned to a repertoire yet"),
         }
-        self.lib_title.setText(titles[key])
         trainable = [l for l in self._filtered_lines() if l.moves_uci]
         if key in ("white", "black"):
             side = t("Weiß", "White") if key == "white" else t("Schwarz", "Black")
@@ -7734,6 +9133,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for btn in (self.assign_white_btn, self.assign_black_btn, self.assign_none_btn, self.note_btn):
             btn.setEnabled(is_line)                 # Zuordnung + Notiz nur für Linien
         self.reptree_open_btn.setEnabled(is_line or is_tree)   # in den Baum: für beides
+        self._lib_show_selection(data if (is_line or is_tree) else None)
 
     def _edit_note_selected(self) -> None:
         """Persönliche Notiz zur ausgewählten Eröffnung anlegen/ändern (📝 in der Liste)."""
@@ -7760,6 +9160,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_auto_trees()                    # Auto-Baum-Seite an die Zuordnung angleichen
         self._set_side_filter(self._side_filter)  # Liste, Titel und Zähler auffrischen
         self._refresh_all_views()                  # auch Repertoire-Baum/Dashboard/Fällig nachziehen
+        for i in range(self.library_list.count()):  # dieselbe Eröffnung bleibt gewählt (nicht die erste)
+            d = self.library_list.item(i).data(QtCore.Qt.UserRole)
+            if d is not None and not self._is_tree_item(d) and (d.source_name, d.name) == (line.source_name, line.name):
+                self.library_list.setCurrentRow(i)
+                self.library_list.scrollToItem(self.library_list.item(i))
+                break
 
     # Seiten der mitgelieferten Beispiele: Italienisch übt man als Weiß,
     # Caro-Kann und Damengambit-Abgelehnt als Schwarz.

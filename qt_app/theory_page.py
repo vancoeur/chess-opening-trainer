@@ -18,6 +18,8 @@ from opening_trainer import theory_table as ttab
 from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app.board_panel import BoardPanel
+from qt_app.findings_view import FindingsFlow
+from qt_app.ui_blocks import ElidedLabel, SegCombo, SegSwitch, ThinProgress
 from qt_app import ui_style
 from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
@@ -242,6 +244,50 @@ def _has_line(tree, history_uci) -> bool:
     return True
 
 
+class _Tabs(QtWidgets.QWidget):
+    """Zwei Reiter, selbst gezeichnet (Knopfleiste + Stapel): sieht auf jedem System gleich ruhig
+    aus — die native Reiterleiste des Mac-Stils malte einen grauen Balken."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self._bar = QtWidgets.QWidget()
+        self._bar.setObjectName("tabbar")
+        self._bl = QtWidgets.QHBoxLayout(self._bar)
+        self._bl.setContentsMargins(20, 0, 20, 0)
+        self._bl.setSpacing(4)
+        self._bl.addStretch(1)
+        self._stack = QtWidgets.QStackedWidget()
+        self._btns: list[QtWidgets.QPushButton] = []
+        lay.addWidget(self._bar)
+        lay.addWidget(self._stack, 1)
+
+    def addTab(self, widget, text: str) -> int:  # noqa: N802
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("tabbtn")
+        b.setCheckable(True)
+        b.setFlat(True)
+        i = len(self._btns)
+        b.clicked.connect(lambda _c=False, i=i: self.setCurrentIndex(i))
+        self._btns.append(b)
+        self._bl.insertWidget(i, b)
+        self._stack.addWidget(widget)
+        if i == 0:
+            b.setChecked(True)
+        return i
+
+    def setCurrentIndex(self, i: int) -> None:  # noqa: N802
+        self._stack.setCurrentIndex(i)
+        self._bar.setVisible(i == 1)          # Reiterleiste nur bei der Expertentabelle
+        for k, b in enumerate(self._btns):
+            b.setChecked(k == i)
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._stack.currentIndex()
+
+
 class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
     def _report_trees(self, chapter: str, obj=None) -> list:
         """Die Bäume, die mit ``chapter`` in DIESEM Bericht gemeint sein können: nur aus den
@@ -319,39 +365,94 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         page_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         inner = QtWidgets.QWidget()
         page_scroll.setWidget(inner)
-        root.addWidget(page_scroll)
+        self.tabs = _Tabs()
+        root.addWidget(self.tabs)
+        self.tabs.addTab(page_scroll, t("Prüfen", "Check"))
         self._page_scroll = page_scroll
+        # zweiter Reiter: Befunde mit großem Brett (füllt das Fenster, kein Scrollen der Seite)
+        res_w = QtWidgets.QStackedWidget()
+        self.res_stack = res_w
+        empty = QtWidgets.QWidget()
+        el = QtWidgets.QVBoxLayout(empty)
+        el.addStretch(2)
+        self.empty_lbl = QtWidgets.QLabel(t(
+            "Noch keine Ergebnisse.\nStarte im Reiter »Prüfen« die Analyse — "
+            "die Befunde erscheinen dann hier, mit dem Brett daneben.",
+            "No results yet.\nStart the analysis in the »Check« tab — "
+            "the findings will appear here, with the board next to them."))
+        self.empty_lbl.setObjectName("hint")
+        self.empty_lbl.setAlignment(QtCore.Qt.AlignCenter)
+        self.empty_lbl.setWordWrap(True)
+        el.addWidget(self.empty_lbl)
+        to_check = QtWidgets.QPushButton(t("Zurück zur Theorieanalyse", "Back to theory analysis"))
+        to_check.clicked.connect(lambda: self.tabs.setCurrentIndex(0))
+        el.addWidget(to_check, 0, QtCore.Qt.AlignHCenter)
+        el.addStretch(3)
+        res_w.addWidget(empty)
+        res_page = QtWidgets.QWidget()
+        res = QtWidgets.QVBoxLayout(res_page)
+        res.setContentsMargins(26, 16, 26, 18)
+        res.setSpacing(10)
+        res_w.addWidget(res_page)
+        self.tabs.addTab(res_w, t("Befunde", "Findings"))
+        self.flow = FindingsFlow(self)
+        self.tabs.addTab(self.flow, t("Befunde durchgehen", "Review findings"))
+        self.tabs.setCurrentIndex(0)
         outer = QtWidgets.QVBoxLayout(inner)
         outer.setContentsMargins(26, 22, 26, 22)
         outer.setSpacing(10)
-        head = QtWidgets.QHBoxLayout()
-        back = QtWidgets.QPushButton(t("‹  Zurück", "‹  Back"))
-        back.setObjectName("more")
-        back.clicked.connect(self.win._go_back)
-        head.addWidget(back, 0, QtCore.Qt.AlignLeft)
-        head.addStretch(1)
-        outer.addLayout(head)
+        outer.setContentsMargins(44, 36, 44, 30)
+        outer.setSpacing(12)
         title = QtWidgets.QLabel(t("Theorieanalyse", "Theory analysis"))
         title.setObjectName("name")
         outer.addWidget(title)
         sub = QtWidgets.QLabel(t(
-            "Stockfish untersucht dein Repertoire systematisch: jeden eigenen Zug, jede "
-            "Gegnerstellung und jedes Variantenende. Die Prioritäten zeigen, wo sich ein "
-            "Blick lohnt — sie lehnen keinen Zug ab und ändern nichts an deinem Repertoire.",
-            "Stockfish examines your repertoire systematically: every own move, every "
-            "opponent position and every variation end. Priorities show where a look is "
-            "worthwhile — they reject no move and change nothing in your repertoire."))
+            "Stockfish prüft deine Züge, die Antworten des Gegners und jedes Variantenende. "
+            "An deinem Repertoire ändert sich dabei nichts.",
+            "Stockfish checks your moves, your opponents' replies and every variation end. "
+            "Nothing in your repertoire is changed."))
         sub.setObjectName("hint")
         sub.setWordWrap(True)
         outer.addWidget(sub)
+        outer.addSpacing(6)
+        # Laufleiste: Stand in EINER Zeile (springt nie), Fortschritt und »Abbrechen« immer sichtbar,
+        # solange etwas rechnet — egal welcher Schritt gerade aufgeklappt ist
+        self.run_bar = QtWidgets.QFrame()
+        self.run_bar.setObjectName("sumcard")
+        rb = QtWidgets.QHBoxLayout(self.run_bar)
+        rb.setContentsMargins(16, 8, 10, 8)
+        rb.setSpacing(14)
+        self.status = ElidedLabel(t("Noch keine Analyse.", "No analysis yet."))
+        self.run_prog = ThinProgress()
+        self.run_prog.setFixedWidth(180)
+        self.run_prog.setProperty("fill", "")
+        self.run_prog.setVisible(False)
+        self.cancel_btn = QtWidgets.QPushButton(t("Abbrechen", "Cancel"))
+        self.cancel_btn.setObjectName("more")
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.cancel_btn.setVisible(False)
+        self.status.changed.connect(self._sync_run_bar)
+        rb.addWidget(self.status, 1)
+        rb.addWidget(self.run_prog, 0, QtCore.Qt.AlignVCenter)
+        rb.addWidget(self.cancel_btn)
+        self.run_bar.setVisible(False)
+        outer.addWidget(self.run_bar)
+        outer.addSpacing(4)
+        self._step_nums = []
+        self.s1_head = QtWidgets.QHBoxLayout()
+        outer.addLayout(self.s1_head)
 
-        # Auswahl
-        sel = QtWidgets.QGridLayout()
+        # Auswahl (Entwurf): Frage über jedem Feld, Farbe/Tiefe als Umschalter, Zusammenfassung rechts
+        def _q(text: str) -> QtWidgets.QLabel:
+            lb = QtWidgets.QLabel(text)
+            lb.setObjectName("rowname")
+            return lb
+
         self.scope = ui_style.Combo()
-        self.scope.addItem(t("Ganzes Repertoire (eine Farbe)", "Whole repertoire (one colour)"), SCOPE_ALL)
+        self.scope.addItem(t("Ganzes Repertoire", "Whole repertoire"), SCOPE_ALL)
         self.scope.addItem(t("Eine PGN-Datei", "One PGN file"), SCOPE_FILE)
         self.scope.addItem(t("Einzelne Kapitel", "Single chapters"), SCOPE_CHAPTERS)
-        self.color = ui_style.Combo()
+        self.color = SegCombo()
         self.color.addItem(t("Weiß", "White"), chess.WHITE)
         self.color.addItem(t("Schwarz", "Black"), chess.BLACK)
         self.file = ui_style.Combo()
@@ -366,21 +467,22 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.compare = QtWidgets.QCheckBox(t("kritische Züge unter gleichen Suchbedingungen vergleichen",
                                              "compare critical moves under equal search conditions"))
         self.compare.setChecked(True)
-        sel.addWidget(QtWidgets.QLabel(t("Umfang:", "Scope:")), 0, 0)
-        sel.addWidget(self.scope, 0, 1)
-        sel.addWidget(QtWidgets.QLabel(t("Repertoirefarbe:", "Repertoire colour:")), 0, 2)
-        sel.addWidget(self.color, 0, 3)
-        sel.addWidget(QtWidgets.QLabel(t("Datei:", "File:")), 1, 0)
-        sel.addWidget(self.file, 1, 1, 1, 3)
-        self.file_hint = QtWidgets.QLabel(t("(Datei wählbar bei Umfang »Eine PGN-Datei« oder »Einzelne Kapitel«)",
-                                            "(file selectable with scope »One PGN file« or »Single chapters«)"))
-        self.file_hint.setObjectName("hint")
-        sel.addWidget(self.file_hint, 2, 1, 1, 3)
-        sel.addWidget(QtWidgets.QLabel(t("Profil:", "Profile:")), 3, 0)
-        sel.addWidget(self.profile, 3, 1)
-        sel.addWidget(edit_prof, 3, 2)
-        sel.addWidget(self.history, 4, 1, 1, 3)
-        sel.addWidget(self.compare, 5, 1, 1, 3)
+        sel = QtWidgets.QVBoxLayout()
+        sel.setSpacing(6)
+        sel.addWidget(_q(t("Was soll geprüft werden?", "What should be checked?")))
+        sel.addWidget(self.scope)
+        self.file_lbl = _q(t("Welche Datei?", "Which file?"))
+        sel.addWidget(self.file_lbl)
+        sel.addWidget(self.file)
+        self.file_hint = QtWidgets.QLabel("")           # nur noch für ältere Aufrufer; nie sichtbar
+        self.file_hint.hide()
+        self.chapters = QtWidgets.QListWidget()
+        self.chapters.setMaximumHeight(150)
+        sel.addWidget(self.chapters)
+        sel.addSpacing(8)
+        sel.addWidget(_q(t("Farbe", "Colour")))
+        sel.addWidget(self.color)
+        sel.addSpacing(8)
         # Halbzug-Grenze: nur die Eröffnungsphase prüfen (spart Stunden)
         self.ply_spin = QtWidgets.QSpinBox()
         self.ply_spin.setRange(1, 999)
@@ -395,45 +497,55 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.ply_unlimited = QtWidgets.QCheckBox(t("unbegrenzt (ganze Linien)", "unlimited (whole lines)"))
         self.ply_unlimited.setChecked(self.thresholds.max_plies is None)
         self.ply_spin.setEnabled(not self.ply_unlimited.isChecked())
-        sel.addWidget(QtWidgets.QLabel(t("Prüfen bis:", "Check up to:")), 6, 0)
-        sel.addWidget(self.ply_spin, 6, 1)
-        sel.addWidget(self.ply_unlimited, 6, 2, 1, 2)
+        self.depth = SegSwitch(["", t("Ganze Linien", "Whole lines")])
+        self._sync_depth()
+        self.depth.currentChanged.connect(lambda i: self.ply_unlimited.setChecked(i == 1))
+        self.ply_unlimited.toggled.connect(lambda _b: self._sync_depth())
+        self.ply_spin.valueChanged.connect(lambda _v: self._sync_depth())
+        sel.addWidget(_q(t("Wie tief?", "How deep?")))
+        sel.addWidget(self.depth)
+        sel.addSpacing(6)
+        sel.addWidget(self._rule())
+        # Feineinstellungen (aufklappbar): Halbzug-Zahl, Mengenvorschau, weitere Einstellungen
+        self.fine1_toggle = self._link_button(t("▸ Feineinstellungen", "▸ Fine settings"), self._toggle_fine1)
+        sel.addWidget(self.fine1_toggle, 0, QtCore.Qt.AlignLeft)
+        self.fine1_box = QtWidgets.QWidget()
+        fb = QtWidgets.QGridLayout(self.fine1_box)
+        fb.setContentsMargins(0, 0, 0, 0)
+        fb.addWidget(_q(t("Halbzüge bis:", "Plies up to:")), 0, 0)
+        fb.addWidget(self.ply_spin, 0, 1)
         self.preview = QtWidgets.QLabel("")
         self.preview.setWordWrap(True)
         self.preview.setObjectName("hint")
-        sel.addWidget(self.preview, 7, 1, 1, 3)
+        fb.addWidget(self.preview, 1, 0, 1, 2)
+        self.settings_menu_btn = QtWidgets.QPushButton(t("Weitere Einstellungen", "More settings"))
+        self.settings_menu_btn.setObjectName("more")
+        fb.addWidget(self.settings_menu_btn, 2, 0, 1, 2, QtCore.Qt.AlignLeft)
+        fb.setColumnStretch(1, 1)
+        self.fine1_box.setVisible(False)
+        sel.addWidget(self.fine1_box)
+        self.stale_lbl = QtWidgets.QLabel("")
+        self.stale_lbl.setWordWrap(True)
+        self.stale_lbl.hide()
         self._preview_timer = QtCore.QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(300)
         self._preview_timer.timeout.connect(self.update_preview)
-        sel.setColumnStretch(1, 3)                    # Auswahlfelder links bekommen den Platz,
-        sel.setColumnStretch(3, 1)                    # nicht die kurze Farbauswahl rechts
-        outer.addLayout(sel)
-        self.chapters = QtWidgets.QListWidget()
-        self.chapters.setMaximumHeight(110)
-        outer.addWidget(self.chapters)
-
+        self.sel_box = QtWidgets.QFrame()
+        self.sel_box.setObjectName("selbox")
+        self.sel_row = QtWidgets.QHBoxLayout(self.sel_box)       # links Auswahl, rechts die Zusammenfassung
+        self.sel_row.setContentsMargins(52, 4, 0, 4)
+        self.sel_row.setSpacing(36)
+        self.sel_row.addLayout(sel, 1)
         self.release = QtWidgets.QLabel("")
         self.release.setWordWrap(True)
-        outer.addWidget(self.release)
+        outer.addWidget(self.sel_box)
         # --- Arbeitsschritte ①–③ (eine Reihe) + Menüs für Seltenes ---
         self._make_db_widgets()
         self._make_rev_widgets()
         self.start_btn = QtWidgets.QPushButton(t("①  Engine-Analyse starten", "①  Start engine analysis"))
         self.start_btn.clicked.connect(self.start)
-        self.cancel_btn = QtWidgets.QPushButton(t("Abbrechen", "Cancel"))
-        self.cancel_btn.setObjectName("more")
-        self.cancel_btn.clicked.connect(self.cancel)
-        self.cancel_btn.setVisible(False)
-        steps = QtWidgets.QHBoxLayout()
-        for w in (self.start_btn, self.db_btn, self.rev_go_btn, self.cancel_btn):
-            steps.addWidget(w)
-        steps.addStretch(1)
-        self.report_menu_btn = QtWidgets.QPushButton(t("Bericht", "Report"))
-        self.settings_menu_btn = QtWidgets.QPushButton(t("Einstellungen", "Settings"))
-        for b_ in (self.report_menu_btn, self.settings_menu_btn):
-            b_.setObjectName("more")
-            steps.addWidget(b_)
+        self.report_menu_btn = QtWidgets.QPushButton(t("Bericht", "Report"))     # nie angezeigt: Links in Schritt 3
         rmenu = QtWidgets.QMenu(self)
         self.export_btn = rmenu.addAction(t("Exportieren (JSON · CSV · PGN) …", "Export (JSON · CSV · PGN) …"))
         self.export_btn.triggered.connect(lambda: self.export_report())
@@ -453,35 +565,40 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.db_set_btn.triggered.connect(lambda: self.edit_db_settings())
         smenu.addAction(t("🔑 Lichess-Token …", "🔑 Lichess token …")).triggered.connect(self.win._edit_lichess_token)
         self.settings_menu_btn.setMenu(smenu)
-        outer.addLayout(steps)
-        dbrow = QtWidgets.QHBoxLayout()
-        dbrow.addWidget(QtWidgets.QLabel(t("Meisterpraxis für ②:", "Master practice for ②:")))
-        dbrow.addWidget(self.db_profile, 1)
-        dbrow.addWidget(self.db_refresh)
-        outer.addLayout(dbrow)
-        dbrow2 = QtWidgets.QHBoxLayout()              # eigener Platz, damit oben nichts gekürzt wird
-        dbrow2.addWidget(self.db_supp_all_btn)
-        dbrow2.addStretch(1)
-        outer.addLayout(dbrow2)
-        strow = QtWidgets.QHBoxLayout()
-        st_lbl = QtWidgets.QLabel(t("Stand:", "Status:"))
-        st_lbl.setObjectName("rowname")
-        st_lbl.setAlignment(QtCore.Qt.AlignTop)
-        self.status = QtWidgets.QLabel(t("Noch keine Analyse.", "No analysis yet."))
-        self.status.setWordWrap(True)
-        strow.addWidget(st_lbl, 0, QtCore.Qt.AlignTop)
-        strow.addWidget(self.status, 1)
-        outer.addLayout(strow)
-        fsrow = QtWidgets.QHBoxLayout()                    # vier getrennte Abschlussstufen (Red-Team-Prüfung)
-        fs_lbl = QtWidgets.QLabel(t("Abschluss:", "Completion:"))
-        fs_lbl.setObjectName("rowname")
+        # Genauigkeit & Quellen: seltener gebrauchte Einstellungen in einem eigenen Fenster
+        self.acc_dialog = QtWidgets.QDialog(self)
+        self.acc_dialog.setWindowTitle(t("Genauigkeit & Quellen", "Accuracy & sources"))
+        self.acc_dialog.setMinimumWidth(560)
+        al = QtWidgets.QGridLayout(self.acc_dialog)
+        al.setContentsMargins(22, 20, 22, 20)
+        al.setVerticalSpacing(10)
+        h1 = QtWidgets.QLabel(t("Engine (Schritt 1)", "Engine (step 1)"))
+        h1.setObjectName("rowname")
+        al.addWidget(h1, 0, 0, 1, 3)
+        al.addWidget(QtWidgets.QLabel(t("Profil:", "Profile:")), 1, 0)
+        al.addWidget(self.profile, 1, 1)
+        al.addWidget(edit_prof, 1, 2)
+        al.addWidget(self.history, 2, 1, 1, 2)
+        al.addWidget(self.compare, 3, 1, 1, 2)
+        close = QtWidgets.QPushButton(t("Fertig", "Done"))
+        close.clicked.connect(self.acc_dialog.accept)
+        al.addWidget(close, 7, 2)
+        al.setColumnStretch(1, 1)
+        self.acc_btn = QtGui.QAction(t("Genauigkeit && Quellen …", "Accuracy && sources …"), self)
+        self.acc_btn.triggered.connect(lambda: self.acc_dialog.exec())
+        sm = self.settings_menu_btn.menu()
+        sm.insertAction(sm.actions()[0], self.acc_btn)
+        sm.insertSeparator(sm.actions()[1])
+        # Lauf-Stand: erscheint in der Zusammenfassung von Schritt 1 (_build_steps)
+        self.to_results_btn = self._link_button(t("Alle Befunde als Tabelle  ›", "All findings as a table  ›"),
+                                                lambda: self.tabs.setCurrentIndex(1))
+        # Abschlussstatus: vier getrennte Stufen (Red-Team-Prüfung), aufklappbar unter Schritt 3
         self.final_lbl = QtWidgets.QLabel("—")
         self.final_lbl.setWordWrap(True)
+        self.final_lbl.setObjectName("hint")
         self.final_lbl.setToolTip(t("✓ erfüllt · ✗ offen · – entfällt (keine bestätigten Änderungen)",
                                     "✓ fulfilled · ✗ open · – not applicable (no confirmed changes)"))
-        fsrow.addWidget(fs_lbl, 0, QtCore.Qt.AlignTop)
-        fsrow.addWidget(self.final_lbl, 1)
-        outer.addLayout(fsrow)
+        self._build_steps(outer)
         self.ref_btn = QtGui.QAction(t("Referenzanalyse (Stockfish, gründlich)", "Reference analysis (Stockfish, thorough)"), self)
         self.ref_btn.triggered.connect(lambda: self.start_reference())
         # EIN Menü für alles, was die gewählte Stellung betrifft (Knopf + Rechtsklick in der Tabelle)
@@ -514,21 +631,24 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         for p in (th.PRIO_CHECK, th.PRIO_HIGH, th.PRIO_URGENT):
             self.min_prio.addItem(t("ab ", "from ") + prio_text(p), th.PRIO_RANK[p])
         self.min_prio.addItem(t("nur Matt", "mate only"), 99)
+        # Standard: nur Wichtiges — »ab Hoch«; die Revisionsliste ist die Hauptansicht
+        self.min_prio.setCurrentIndex(self.min_prio.findData(th.PRIO_RANK[th.PRIO_HIGH]))
+        self.view.setCurrentIndex(self.view.findData(VIEW_REV))
         self.text_filter = QtWidgets.QLineEdit()
         self.text_filter.setPlaceholderText(t("Filter: Kapitel, Zug, Pfad …", "Filter: chapter, move, path …"))
         for w in (self.view, self.criterion, self.min_prio):
             filt.addWidget(w)
         filt.addStretch(1)
-        outer.addLayout(filt)
+        res.addLayout(filt)
         filt2 = QtWidgets.QHBoxLayout()               # zweite Filterzeile: kein Feld wird gekürzt
         self._build_rev_filters(filt2)
         filt2.addWidget(self.text_filter, 1)
-        outer.addLayout(filt2)
+        res.addLayout(filt2)
         props_row = QtWidgets.QHBoxLayout()
         props_row.addWidget(self.pos_btn)
         props_row.addWidget(self.rev_props_btn)
         props_row.addStretch(1)
-        outer.addLayout(props_row)
+        res.addLayout(props_row)
         split = QtWidgets.QHBoxLayout()
         self.table = QtWidgets.QTableWidget()
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
@@ -537,7 +657,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.table.itemSelectionChanged.connect(self._show_selected)
         self.table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
-        self.table.setMinimumHeight(360)             # Seite scrollt lieber, als die Tabelle zu quetschen
+        self.table.setMinimumHeight(300)
         self.table.setWordWrap(False)                # sonst kürzt Qt mehrzeilig und unleserlich
         self.table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)   # nie seitlich scrollen
         self._elide = _ElideDelegate(self.table)
@@ -545,14 +665,14 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.table.installEventFilter(self)          # bei Größenänderung Spalten neu verteilen
         self.table.horizontalHeader().setSectionsClickable(True)
         self.table.horizontalHeader().sectionClicked.connect(self._header_clicked)
-        split.addWidget(self.table, 3)
+        split.addWidget(self.table, 5)
         # Brett + Details in einem eigenen, scrollbaren Bereich: das Brett hat eine
         # feste Größe, der Text darunter darf es nie überdecken.
         side_w = QtWidgets.QWidget()
         side = QtWidgets.QVBoxLayout(side_w)
         side.setContentsMargins(0, 0, 0, 0)
-        self.board = BoardView(square_size=36, margin=14)
-        self.board_panel = BoardPanel(self.board, getattr(self.win, "eval_service", None), bar_width=20)
+        self.board = BoardView(square_size=56, margin=16)
+        self.board_panel = BoardPanel(self.board, getattr(self.win, "eval_service", None), bar_width=26)
         side.addWidget(self.board_panel, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
         self.detail = QtWidgets.QLabel("")
         self.detail.setWordWrap(True)
@@ -565,8 +685,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setWidget(side_w)
         scroll.setMinimumWidth(self.board_panel.sizeHint().width() + 24)
-        split.addWidget(scroll, 1)
-        outer.addLayout(split, 1)
+        split.addWidget(scroll, 4)
+        res.addLayout(split, 1)
 
         self.scope.currentIndexChanged.connect(self.refresh_selection)
         self.file.currentIndexChanged.connect(self.refresh_selection)
@@ -581,6 +701,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.min_prio.currentIndexChanged.connect(self.fill_table)
         self.criterion.currentIndexChanged.connect(self.fill_table)
         self.text_filter.textChanged.connect(self.fill_table)
+        self.rev_go_btn.clicked.connect(self.open_flow)
         self._tick = QtCore.QTimer(self)
         self._tick.setInterval(1000)
         self._tick.timeout.connect(self._render_progress)
@@ -597,17 +718,22 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         cur = self.file.currentData()
         self.file.blockSignals(True)
         self.file.clear()
+        scope = self.scope.currentData()
+        # Nichts vorbelegt: erst der Nutzer wählt (bei Kapiteln heißt »keine Datei« = alle Dateien)
+        self.file.addItem(t("– Datei wählen –", "– choose a file –") if scope != SCOPE_CHAPTERS
+                          else t("– alle Dateien –", "– all files –"), None)
         for f in files:
             self.file.addItem(f, f)
         if cur in files:
-            self.file.setCurrentIndex(files.index(cur))
+            self.file.setCurrentIndex(files.index(cur) + 1)
         self.file.blockSignals(False)
-        scope = self.scope.currentData()
         self.file.setEnabled(scope != SCOPE_ALL)
+        self.file.setVisible(scope != SCOPE_ALL)      # bei »Ganzes Repertoire« gibt es keine Datei: nicht anzeigen
+        self.file_lbl.setVisible(scope != SCOPE_ALL)
         self.file.setToolTip("" if scope != SCOPE_ALL else t(
             "Die Datei ist nur wählbar, wenn oben beim Umfang »Eine PGN-Datei« oder »Einzelne Kapitel« steht.",
             "The file can only be chosen when the scope above is »One PGN file« or »Single chapters«."))
-        self.file_hint.setVisible(scope == SCOPE_ALL)
+        self.file_hint.setVisible(False)
         self.chapters.setVisible(scope == SCOPE_CHAPTERS)
         self.chapters.blockSignals(True)
         self.chapters.clear()
@@ -713,6 +839,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
     def release_status(self, trees) -> tuple[bool, str]:
         """Strenge PGN-Freigabe ist PFLICHT (unabhängig vom Menü-Schalter)."""
         if not trees:
+            if self.scope.currentData() == SCOPE_FILE and not self.file.currentData():
+                return False, t("Bitte oben eine Datei wählen.", "Please choose a file above.")
+            if self.scope.currentData() == SCOPE_CHAPTERS:
+                return False, t("Bitte Kapitel ankreuzen.", "Please tick chapters.")
             return False, t("Nichts ausgewählt.", "Nothing selected.")
         files = sorted({self.source_of(tr) for tr in trees if self.source_of(tr)})
         issues = [i for i in self.win._pgn_issues if i.file in files or not i.file]
@@ -742,6 +872,19 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         except OSError:
             pass
         self._preview_timer.start()
+        self._color_steps()                     # ① verliert den Haken, wenn die Liste nicht mehr passt
+
+    def stale_text(self) -> str:
+        """Hinweis, wenn die Ergebnisse aus einem Lauf mit anderer Halbzug-Grenze stammen."""
+        if self.report is None or self._thread is not None or self.report.max_plies == self.max_plies():
+            return ""
+        def name(n):
+            return t("ohne Grenze", "no limit") if n is None else t(f"Grenze {n}", f"limit {n}")
+        old, new = name(self.report.max_plies), name(self.max_plies())
+        return t(f"⚠ Die Ergebnisse unten stammen noch aus dem Lauf mit {old}. Für die neue Einstellung "
+                 f"({new}) bitte ① neu starten.",
+                 f"⚠ The results below still come from the run with {old}. For the new setting ({new}) "
+                 "please start ① again.")
 
     def preview_text(self, pv: "th.PlanPreview", sec_per_pos: float | None = None) -> str:
         def n(x: int) -> str:
@@ -765,6 +908,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             trees = self.selected_trees()
             if not trees:
                 self.preview.setText("")
+                self.big_num.setText("0")
+                self.cache_note.setText("")
                 return
             from opening_trainer.analysis_cache import AnalysisCache
             cache = AnalysisCache.load(self.win.analysis_cache_path) if self._thread is None else None
@@ -773,6 +918,23 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                                  self.max_plies(), cache=cache, depth=depth)
             spp = th.seconds_per_position(self.report.progress) if self.report is not None else None
             self.preview.setText(self.preview_text(pv, spp))
+            n_ = pv.total_limited if pv.max_plies is not None else pv.total_unlimited
+            fresh_ = max(n_ - pv.cached_limited, 0)
+            sep_ = " " if t("d", "e") == "d" else ","
+
+            def num_(x: int) -> str:
+                return f"{x:,}".replace(",", sep_)
+            self.big_num.setText(num_(n_))
+            note_ = t(f"{num_(pv.cached_limited)} davon sind schon gerechnet, {num_(fresh_)} kommen neu dazu.",
+                      f"{num_(pv.cached_limited)} of them are already calculated, {num_(fresh_)} are new.")
+            if spp and fresh_ > 0:
+                note_ += t(f" Geschätzt ca. {round(fresh_ * spp / 60)} Min.", f" About {round(fresh_ * spp / 60)} min.")
+            self.cache_note.setText(note_)
+            side_ = t("Weiß", "White") if self.color.currentData() == chess.WHITE else t("Schwarz", "Black")
+            lim_ = (t(f", bis {pv.max_plies} Halbzüge", f", up to {pv.max_plies} plies")
+                    if pv.max_plies is not None else t(", ganze Linien", ", whole lines"))
+            self.s1_sub.setText(t(f"{n_} Stellungen aus deinem {side_}-Repertoire{lim_}",
+                                  f"{n_} positions from your {side_} repertoire{lim_}"))
         except Exception:  # noqa: BLE001 — Vorschau ist nur Zugabe, nie ein Grund für einen Fehler
             self.preview.setText("")
 
@@ -780,6 +942,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._preview_timer.start()
         ok, text = self.release_status(self.selected_trees())
         self.release.setText(text + self.win._engine_fallback_note())
+        self.release.setProperty("tone", "ok" if ok else "bad")
+        self.release.style().unpolish(self.release)
+        self.release.style().polish(self.release)
         self.start_btn.setEnabled(ok and self._thread is None)
         self._update_actions()
 
@@ -802,6 +967,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
     def step_states(self) -> list[str]:
         """Zustand der Arbeitsschritte ①–③: erledigt / nächster Schritt / noch nicht dran."""
         rep = self.report
+        if self.stale_text():
+            return ["next", "later", "later"]
         done1 = rep is not None and rep.state == th.STATE_DONE
         db = getattr(rep, "database", None) if rep is not None else None
         done2 = db is not None and db.state == "complete"
@@ -821,16 +988,339 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 states.append("later")
         return states
 
+    def _step_head(self, num: int, title: QtWidgets.QLabel, sub: QtWidgets.QLabel, right=None, row=None):
+        """Kopf eines Schritts wie im Entwurf: Kreis mit Zahl, Titel, Untertitel, rechts ein Knopf."""
+        row = row if row is not None else QtWidgets.QHBoxLayout()
+        row.setSpacing(16)
+        circle = QtWidgets.QLabel(str(num))
+        circle.setObjectName("stepnum")
+        circle.setAlignment(QtCore.Qt.AlignCenter)
+        circle.setFixedSize(36, 36)
+        self._step_nums.append(circle)
+        row.addWidget(circle, 0, QtCore.Qt.AlignTop)
+        col = QtWidgets.QVBoxLayout()
+        col.setSpacing(2)
+        title.setObjectName("steptitle")
+        sub.setObjectName("hint")
+        sub.setWordWrap(True)
+        col.addWidget(title)
+        col.addWidget(sub)
+        row.addLayout(col, 1)
+        if right is not None:
+            for w in (right if isinstance(right, (list, tuple)) else [right]):
+                row.addWidget(w, 0, QtCore.Qt.AlignTop)
+        return row
+
+    def _link_button(self, text: str, slot) -> QtWidgets.QPushButton:
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("linkbtn")
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        b.clicked.connect(slot)
+        return b
+
+    def _rule(self) -> QtWidgets.QFrame:
+        f = QtWidgets.QFrame()
+        f.setObjectName("rule")
+        f.setFixedHeight(1)
+        return f
+
+    def _sync_depth(self) -> None:
+        """Umschalter »Bis N Halbzüge | Ganze Linien« folgt Zahlenfeld und Haken."""
+        self.depth.setLabel(0, t(f"Bis {self.ply_spin.value()} Halbzüge", f"Up to {self.ply_spin.value()} plies"))
+        self.depth.setCurrentIndex(1 if self.ply_unlimited.isChecked() else 0)
+
+    def _toggle_fine1(self) -> None:
+        on = not self.fine1_box.isVisible()
+        self.fine1_box.setVisible(on)
+        self.fine1_toggle.setText(t("▾ Feineinstellungen", "▾ Fine settings") if on
+                                  else t("▸ Feineinstellungen", "▸ Fine settings"))
+
+    def _build_steps(self, outer) -> None:
+        """Drei nummerierte Schritte statt einer Knopfreihe (Entwurf »Theorieanalyse«)."""
+        # Schritt 1 — Kopf; Auswahl links, Zusammenfassung rechts
+        self.s1_title = QtWidgets.QLabel("")
+        self.s1_sub = QtWidgets.QLabel("")
+        self.sel_toggle = self._link_button(t("Auswahl ändern", "Change selection"), self._toggle_selection)
+        self._step_head(1, self.s1_title, self.s1_sub, [self.sel_toggle], row=self.s1_head)
+        self.start_btn.setObjectName("step")
+        card = QtWidgets.QFrame()
+        card.setObjectName("sumcard")
+        card.setFixedWidth(320)
+        cl = QtWidgets.QVBoxLayout(card)
+        cl.setContentsMargins(24, 20, 24, 24)
+        cl.setSpacing(8)
+        self.big_num = QtWidgets.QLabel("–")
+        self.big_num.setObjectName("bignum")
+        self.big_cap = QtWidgets.QLabel(t("Stellungen werden geprüft", "positions will be checked"))
+        self.big_cap.setObjectName("bigcap")
+        self.cache_note = QtWidgets.QLabel("")
+        self.cache_note.setObjectName("hint")
+        self.cache_note.setWordWrap(True)
+        self.release.setObjectName("relnote")
+        line_ = self.fontMetrics().lineSpacing()
+        self.cache_note.setMinimumHeight(line_ * 3 + 6)       # Zeilenumbruch in fester Kartenbreite: Platz reservieren
+        self.release.setMinimumHeight(line_ * 2 + 6)
+        for w in (self.big_num, self.big_cap, self.cache_note, self.release, self.stale_lbl):
+            cl.addWidget(w)
+        cl.addSpacing(6)
+        cl.addWidget(self.start_btn)
+        self.sel_row.addWidget(card, 0, QtCore.Qt.AlignTop)
+        self.sel_box.setVisible(True)
+        self._sync_s1()
+        outer.addSpacing(4)
+        outer.addWidget(self._rule())
+        # Schritt 2 — Meisterpraxis
+        self.s2_title = QtWidgets.QLabel(t("Mit der Meisterpraxis vergleichen", "Compare with master practice"))
+        self.s2_sub = QtWidgets.QLabel("")
+        outer.addLayout(self._step_head(2, self.s2_title, self.s2_sub, None))
+        self.box2 = QtWidgets.QWidget()
+        b2 = QtWidgets.QVBoxLayout(self.box2)
+        b2.setContentsMargins(52, 0, 0, 0)
+        lab = QtWidgets.QLabel(t("Welche Partien?", "Which games?"))
+        lab.setObjectName("rowname")
+        b2.addWidget(lab)
+        prow = QtWidgets.QHBoxLayout()
+        prow.setSpacing(16)
+        prow.addWidget(self.db_profile, 1)
+        prow.addWidget(self.db_btn)
+        b2.addLayout(prow)
+        self.fine_toggle = self._link_button(t("▸ Feineinstellungen", "▸ Fine settings"), self._toggle_fine)
+        b2.addWidget(self.fine_toggle, 0, QtCore.Qt.AlignLeft)
+        self.fine_box = QtWidgets.QWidget()
+        fl = QtWidgets.QHBoxLayout(self.fine_box)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.addWidget(self.db_refresh)
+        fl.addWidget(self.db_supp_all_btn)
+        fl.addStretch(1)
+        self.fine_box.setVisible(False)
+        b2.addWidget(self.fine_box)
+        self.master_box = QtWidgets.QWidget()
+        mb = QtWidgets.QVBoxLayout(self.master_box)
+        mb.setContentsMargins(0, 14, 0, 0)
+        mb.setSpacing(4)
+        mt = QtWidgets.QLabel(t("So oft spielen Meister deinen Zug", "How often masters play your move"))
+        mt.setObjectName("sectitle")
+        mb.addWidget(mt)
+        mc = QtWidgets.QLabel(t("Häufig heißt nicht automatisch gut: Die Zahl zeigt die Praxis, nicht die Stärke.",
+                                "Common is not automatically good: the number shows practice, not strength."))
+        mc.setObjectName("hint")
+        mb.addWidget(mc)
+        self.master_grid = QtWidgets.QGridLayout()
+        self.master_grid.setHorizontalSpacing(24)
+        self.master_grid.setVerticalSpacing(0)
+        self.master_grid.setColumnStretch(0, 1)
+        mb.addLayout(self.master_grid)
+        self.master_more = self._link_button(t("Alle Stellungen in der Tabelle  ›", "All positions in the table  ›"),
+                                             self._open_master_table)
+        mb.addWidget(self.master_more, 0, QtCore.Qt.AlignLeft)
+        b2.addWidget(self.master_box)
+        outer.addWidget(self.box2)
+        outer.addSpacing(4)
+        outer.addWidget(self._rule())
+        # Schritt 3 — Befunde
+        self.s3_title = QtWidgets.QLabel(t("Befunde durchgehen", "Review findings"))
+        self.s3_sub = QtWidgets.QLabel("")
+        outer.addLayout(self._step_head(3, self.s3_title, self.s3_sub, self.rev_go_btn))
+        self.box3 = QtWidgets.QWidget()
+        b3 = QtWidgets.QVBoxLayout(self.box3)
+        b3.setContentsMargins(52, 4, 0, 0)
+        def _row(label: str, links) -> QtWidgets.QHBoxLayout:
+            r = QtWidgets.QHBoxLayout()
+            r.setSpacing(22)
+            lb = QtWidgets.QLabel(label)
+            lb.setObjectName("hint")
+            lb.setFixedWidth(84)                      # gleiche Anfangsspalte: alle Links beginnen untereinander
+            r.addWidget(lb)
+            for w in links:
+                r.addWidget(w)
+            r.addStretch(1)
+            return r
+        b3.addLayout(_row(t("Bericht:", "Report:"), [
+            self._link_button(t("speichern", "save"), lambda: self.save_report()),
+            self._link_button(t("öffnen", "open"), lambda: self.open_report()),
+            self._link_button(t("exportieren (JSON, CSV, PGN)", "export (JSON, CSV, PGN)"),
+                              lambda: self.export_report())]))
+        b3.addLayout(_row(t("Weiteres:", "More:"), [
+            self._link_button(t("Fassungen vergleichen", "compare versions"), lambda: self.compare_versions_dialog()),
+            self.to_results_btn]))
+        self.final_toggle = self._link_button(t("▸ Abschlussstatus", "▸ Completion status"), self._toggle_final)
+        b3.addWidget(self.final_toggle, 0, QtCore.Qt.AlignLeft)
+        self.final_lbl.setVisible(False)
+        b3.addWidget(self.final_lbl)
+        outer.addWidget(self.box3)
+        outer.addStretch(1)
+
+    def _toggle_final(self) -> None:
+        on = not self.final_lbl.isVisible()
+        self.final_lbl.setVisible(on)
+        self.final_toggle.setText(t("▾ Abschlussstatus", "▾ Completion status") if on
+                                  else t("▸ Abschlussstatus", "▸ Completion status"))
+
+    def _open_master_table(self) -> None:
+        self.view.setCurrentIndex(self.view.findData(VIEW_DB))
+        self.tabs.setCurrentIndex(1)
+
+    def fill_master_table(self) -> None:
+        """Tabelle »So oft spielen Meister deinen Zug« (Schritt 2) aus dem Datenbank-Bericht."""
+        while self.master_grid.count():
+            w = self.master_grid.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        db = getattr(self.report, "database", None) if self.report is not None else None
+        rows = []
+        if db is not None:
+            from opening_trainer import theory_db as tdb
+            seen = set()
+            thr = float(db.settings.get("freq_threshold_pct", 5.0)) / 100
+            for r in self.report.own:
+                if r.position_key in seen:
+                    continue
+                c = tdb.own_comparison(self.report, db, r)
+                rep = (c or {}).get("repertoire")
+                if not rep:
+                    continue
+                seen.add(r.position_key)
+                rows.append((rep["frequency"], r, "practice_and_engine_disagree" in c.get("flags", []) or
+                             rep["frequency"] < thr))
+        rows.sort(key=lambda x: x[0])                # Auffälligstes (seltenste Züge) zuerst
+        self.master_box.setVisible(bool(rows))
+        self._master_total = len(rows)
+        from qt_app.main_window import UI_THEMES
+        th_ = UI_THEMES[getattr(self.win, "_ui_theme", "light")]
+        from qt_app.ui_blocks import ThinProgress
+        for col, text in enumerate((t("Stellung nach", "Position after"), t("Dein Zug", "Your move"),
+                                    t("Anteil der Meisterpartien", "Share of master games"))):
+            h = QtWidgets.QLabel(text)
+            h.setObjectName("hint")
+            self.master_grid.addWidget(h, 0, col)
+        for i, (freq, r, flag) in enumerate(rows[:8], start=1):
+            sep = self._rule()
+            self.master_grid.addWidget(sep, 2 * i - 1, 0, 1, 4)
+            pos = QtWidgets.QLabel(ttab.book_path(r.path or "") or t("(Start)", "(start)"))
+            pos.setWordWrap(True)
+            mv = QtWidgets.QLabel(f"<b>{r.move_san}</b>")
+            for lb_ in (pos, mv):
+                lb_.setContentsMargins(0, 9, 0, 9)
+            bar = ThinProgress()
+            bar.setProperty("fill", th_["warn"] if flag else th_["accent"])
+            bar.setProperty("track", th_["border"])
+            bar.setMinimumWidth(190)
+            bar.set_fraction(freq)
+            pct = QtWidgets.QLabel(f"{freq * 100:.0f} %")
+            for w_, col in ((pos, 0), (mv, 1)):
+                self.master_grid.addWidget(w_, 2 * i, col)
+            bw = QtWidgets.QHBoxLayout()
+            bw.setSpacing(10)
+            bw.addWidget(bar, 1, QtCore.Qt.AlignVCenter)
+            bw.addWidget(pct)
+            holder = QtWidgets.QWidget()
+            bw.setContentsMargins(0, 9, 0, 9)
+            holder.setLayout(bw)
+            self.master_grid.addWidget(holder, 2 * i, 2)
+        more = len(rows) - 8
+        self.master_more.setVisible(more > 0)
+        if more > 0:
+            self.master_more.setText(t(f"Alle {len(rows)} Stellungen in der Tabelle  ›",
+                                       f"All {len(rows)} positions in the table  ›"))
+
+    def open_flow(self) -> None:
+        self.flow.refresh()
+        self.tabs.setCurrentIndex(2)
+
+    def _toggle_selection(self) -> None:
+        self.sel_box.setVisible(not self.sel_box.isVisible())
+        self._sync_s1()
+
+    def _sync_s1(self) -> None:
+        """Kopf von Schritt 1: Untertitel + »Auswahl ändern« nur, wenn die Auswahl eingeklappt ist."""
+        shown = self.sel_box.isVisible()
+        self.s1_sub.setVisible(not shown)
+        self.sel_toggle.setVisible(self.report is not None)
+        self.sel_toggle.setText(t("Auswahl einklappen", "Hide selection") if shown else t("Auswahl ändern", "Change selection"))
+
+    def _toggle_fine(self) -> None:
+        on = not self.fine_box.isVisible()
+        self.fine_box.setVisible(on)
+        self.fine_toggle.setText(t("▾ Feineinstellungen", "▾ Fine settings") if on else t("▸ Feineinstellungen", "▸ Fine settings"))
+
+    def _update_step_blocks(self, states) -> None:
+        """Kreise einfärben, Überschriften und Untertitel dem Stand anpassen."""
+        if not hasattr(self, "s1_title"):
+            return
+        for circle, st in zip(self._step_nums, states):
+            circle.setText("✓" if st == "done" else circle.text() if circle.text().isdigit() else str(self._step_nums.index(circle) + 1))
+            if circle.property("step_state") != st:
+                circle.setProperty("step_state", st)
+                circle.style().unpolish(circle)
+                circle.style().polish(circle)
+        done1 = states[0] == "done"
+        self.s1_title.setText(t("Mit Stockfish gerechnet", "Calculated with Stockfish") if done1
+                              else t("Mit Stockfish rechnen", "Calculate with Stockfish"))
+        have = self.report is not None
+        if have:
+            try:
+                n_open = sum(1 for r in self.flow._collect() if self.flow._is_open(r))
+            except Exception:  # noqa: BLE001 — nur Anzeige
+                n_open = 0
+            self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung.",
+                                  f"{n_open} findings are waiting for your decision.") if n_open else
+                                t("Keine eigenen Züge zu prüfen — Gegnerzüge und Variantenenden stehen in der Tabelle.", "No own moves to review — opponent moves and variation ends are in the table."))
+            if getattr(self, "_sel_auto", None) != id(self.report):
+                self._sel_auto = id(self.report)
+                self.sel_box.setVisible(not done1)
+        else:
+            self.s3_sub.setText(t("Hier erscheinen Brett, Filter und Vorschläge, sobald es Befunde gibt.",
+                                  "Board, filters and suggestions appear here once there are findings."))
+        # Schritt 2 und 3 klappen erst auf, wenn sie dran sind (wie im Entwurf)
+        self.box2.setVisible(done1)
+        self.s2_sub.setVisible(not done1)
+        self.s2_sub.setText(t("Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
+                              "Shows what masters played in the same positions. Possible once the analysis is done."))
+        self.box3.setVisible(have)
+        self.rev_go_btn.setVisible(have)
+        self._sync_s1()
+        db = getattr(self.report, "database", None) if have else None
+        sig = (id(self.report), id(db), getattr(db, "state", None), len(db.results) if db is not None else 0)
+        if sig != getattr(self, "_master_sig", None):
+            self._master_sig = sig
+            try:
+                self.fill_master_table()
+            except Exception:  # noqa: BLE001 — Anzeige-Zugabe, nie ein Grund, die Seite zu blockieren
+                self.master_box.setVisible(False)
+
+    def _sync_run_bar(self) -> None:
+        """Laufleiste zeigen, solange etwas rechnet oder es etwas zu melden gibt."""
+        running = self._thread is not None
+        default = t("Noch keine Analyse.", "No analysis yet.")
+        self.run_bar.setVisible(running or self.status.text() not in ("", default))
+        self.cancel_btn.setVisible(running)
+        self.run_prog.setVisible(running and getattr(self, "_run_frac", None) is not None)
+        if running and getattr(self, "_run_frac", None) is not None:
+            from qt_app.main_window import UI_THEMES
+            th_ = UI_THEMES[getattr(self.win, "_ui_theme", "light")]
+            self.run_prog.setProperty("fill", th_["accent"])
+            self.run_prog.setProperty("track", th_["border"])
+            self.run_prog.set_fraction(self._run_frac)
+
     def _color_steps(self) -> None:
         """Farbige Reihenfolge: grün = erledigt (✓), blau = nächster Schritt, grau = noch nicht dran."""
+        has = self.report is not None
+        self._sync_run_bar()
+        self.res_stack.setCurrentIndex(1 if has else 0)
+        self.to_results_btn.setVisible(has)
         if not hasattr(self, "rev_go_btn"):
             return
-        labels = ((self.start_btn, ("①  Engine-Analyse starten", "①  Start engine analysis")),
-                  (self.db_btn, ("②  Meisterpraxis abfragen", "②  Query master practice")),
-                  (self.rev_go_btn, ("③  Befunde durchgehen", "③  Review findings")))
+        stale = self.stale_text()
+        self.stale_lbl.setText(stale)
+        self.stale_lbl.setVisible(bool(stale))
+        labels = ((self.start_btn, ("Analyse starten", "Start analysis")),
+                  (self.db_btn, ("Neu abfragen", "Query again")),
+                  (self.rev_go_btn, ("Befunde öffnen", "Open findings")))
         if hasattr(self, "final_lbl"):
             self.final_lbl.setText(self.final_status_text() if self.report is not None else "—")
-        for (btn, (de, en)), state in zip(labels, self.step_states()):
+        states_now = self.step_states()
+        self._update_step_blocks(states_now)
+        for (btn, (de, en)), state in zip(labels, states_now):
             btn.setText(t(de, en) + ("  ✓" if state == "done" else ""))
             btn.setStyleSheet("")                       # Farben kommen aus dem Theme (ui_style)
             btn.setObjectName("step")
@@ -1107,6 +1597,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._thread = None
         self._worker = None
         self.cancel_btn.setVisible(False)
+        self._run_frac = None
+        self._sync_run_bar()
         self._update_release()
 
     def stop(self) -> None:
@@ -1130,16 +1622,27 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
               f"{p.incomplete} incomplete · {p.remaining} still unchecked · time {clock}"),
         ]
         if p.current_chapter or p.current_path:
-            lines.append(t(f"Kapitel: {p.current_chapter} · Variante: {p.current_path or '(Startstellung)'}",
-                           f"Chapter: {p.current_chapter} · variation: {p.current_path or '(start position)'}"))
+            path = ttab.book_path(p.current_path)
+            lines.append(t(f"Kapitel: {p.current_chapter} · Variante: {path or '(Startstellung)'}",
+                           f"Chapter: {p.current_chapter} · variation: {path or '(start position)'}"))
         return "\n".join(lines)
+
+    def progress_short(self, p: th.Progress, elapsed: float | None = None) -> str:
+        """Eine feste, kurze Zeile für die Laufleiste (springt nicht)."""
+        secs = int(p.elapsed_s if elapsed is None else elapsed)
+        clock = f"{secs // 3600:d}:{secs // 60 % 60:02d}:{secs % 60:02d}"
+        got = max(p.total - p.remaining, 0)
+        return t(f"Stockfish rechnet · {got} von {p.total} Stellungen · {clock}",
+                 f"Stockfish is calculating · {got} of {p.total} positions · {clock}")
 
     def _render_progress(self) -> None:
         p = self._running_progress
         if p is None:
             return
         elapsed = self._clock.elapsed() / 1000 if self._clock.isValid() and self._thread is not None else None
-        self.status.setText(self.progress_text(p, elapsed))
+        self._run_frac = (max(p.total - p.remaining, 0) / p.total) if p.total else None
+        self.status.setText(self.progress_short(p, elapsed))
+        self._sync_run_bar()
 
     def _on_finished(self, report) -> None:
         self._teardown()
@@ -1184,7 +1687,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                      t("kritischste Variantenenden", "most critical variation ends")]
             rows = []
             for c in tx.chapter_summary(self.report):
-                crit = " | ".join(f"{x['path']} ({_ev_short(x['eval'])})" for x in c["critical_endpoints"]) or "—"
+                crit = " | ".join(f"{ttab.book_path(x['path'])} ({_ev_short(x['eval'])})" for x in c["critical_endpoints"]) or "—"
                 vals = [c["positions_unique"], c["occurrences"]]
                 cells = [(self._ch(c["chapter"]), c["chapter"])] + [(str(v), v) for v in vals] + [
                     (f"{c['completeness_pct']:.0f} %", c["completeness_pct"])] + [

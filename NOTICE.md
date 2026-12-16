@@ -67,3 +67,9 @@ replaced.
   that explicitly permits distributing the resulting app under any license
   (here: GPLv3+).
 - **Project:** https://pyinstaller.org/
+
+## Hanken Grotesk (font)
+
+- **Use:** The interface font, bundled in `assets/fonts/` (Regular, Medium, SemiBold, Bold, Italic).
+- **License:** SIL Open Font License 1.1 (`assets/fonts/OFL.txt`) — bundling and redistribution permitted.
+- **Project:** https://github.com/marcologous/hanken-grotesk

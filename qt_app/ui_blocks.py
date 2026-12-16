@@ -1,0 +1,271 @@
+"""Wiederverwendbare Bausteine im Stil des Entwurfs (Zugfolge-Tabelle, dünner Fortschrittsbalken)."""
+from __future__ import annotations
+
+import re
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+_MOVE = re.compile(r"(\d+)\.\s*(\S+)(?:\s+(?!\d+\.)(\S+))?")
+
+
+class MoveGrid(QtWidgets.QWidget):
+    """Zugfolge als Tabelle (Nr. | Weiß | Schwarz) statt als Fließtext.
+
+    Nimmt denselben Text wie vorher ein Label (``1.e4 c5 2.Nf3 Nc6  …?``): ``setText`` zerlegt ihn.
+    Der letzte Zug steht fett, das ``…?`` blau (der gesuchte Zug)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._text = ""
+        self._grid = QtWidgets.QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(10)
+        self._grid.setVerticalSpacing(6)
+        self._grid.setColumnMinimumWidth(0, 28)
+        self._grid.setColumnMinimumWidth(1, 72)
+        self._grid.setColumnStretch(2, 1)
+        self.setObjectName("movegrid")
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str) -> None:  # noqa: N802 — Name wie beim Label, damit alter Code passt
+        self._text = text or ""
+        while self._grid.count():
+            it = self._grid.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)      # sofort aus dem Bild (deleteLater allein wartet auf die Ereignisschleife)
+                w.deleteLater()
+        ask = "…?" in self._text
+        body = self._text.replace("…?", "").strip()
+        rows = [m.groups() for m in _MOVE.finditer(body)]
+        if not rows and not ask:
+            return
+        last = len(rows) - 1
+        r = -1
+        for r, (num, w, b) in enumerate(rows):
+            n = QtWidgets.QLabel(num)
+            n.setObjectName("mgnum")
+            wl = QtWidgets.QLabel(w)
+            wl.setObjectName("mgmove")
+            bl = QtWidgets.QLabel(b or "")
+            bl.setObjectName("mgmove")
+            if r == last:
+                if not ask or b is None:
+                    pass
+                wl.setProperty("last", True)
+                if b:
+                    bl.setProperty("last", True)
+            self._grid.addWidget(n, r, 0)
+            self._grid.addWidget(wl, r, 1)
+            self._grid.addWidget(bl, r, 2)
+        if ask:
+            if rows and rows[-1][2] is None:
+                row = r                                   # Schwarz ist gesucht: Zeile des letzten Weißzugs
+                col = 2
+            else:
+                row = r + 1
+                col = 1 if not rows else 1
+                nxt = QtWidgets.QLabel(str(int(rows[-1][0]) + 1) if rows else "1")
+                nxt.setObjectName("mgnum")
+                self._grid.addWidget(nxt, row, 0)
+            q = QtWidgets.QLabel("…?")
+            q.setObjectName("mgask")
+            self._grid.addWidget(q, row, col)
+        self._grid.setRowStretch(max(r + 2, 1), 1)
+
+
+class ThinProgress(QtWidgets.QWidget):
+    """Dünner Fortschrittsbalken (8 px, abgerundet) wie im Entwurf."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._value = 0.0
+        self.setFixedHeight(8)
+        self.setMinimumWidth(120)
+        self.setObjectName("thinprogress")
+
+    def set_fraction(self, f: float) -> None:
+        self._value = max(0.0, min(1.0, f))
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        rect = QtCore.QRectF(0, 0, self.width(), self.height())
+        path = QtGui.QPainterPath()
+        path.addRoundedRect(rect, 4, 4)
+        p.setClipPath(path)
+        p.fillRect(rect, QtGui.QColor(self.property("track") or "#DDE1E7"))
+        p.fillRect(QtCore.QRectF(0, 0, self.width() * self._value, self.height()),
+                   QtGui.QColor(self.property("fill") or "#1F5FAE"))
+
+
+class SegSwitch(QtWidgets.QWidget):
+    """Schalter mit 2–3 Feldern statt Auswahlliste (»Weiß | Schwarz«), wie im Entwurf."""
+
+    currentChanged = QtCore.Signal(int)
+
+    def __init__(self, labels, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("segwrap")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(4)
+        self._group = QtWidgets.QButtonGroup(self)
+        self._group.setExclusive(True)
+        self._btns = []
+        self._lay = lay
+        for text in labels:
+            self._add(text)
+        self._group.idClicked.connect(self.currentChanged.emit)
+
+    def _add(self, text: str) -> None:
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("seg2")
+        b.setCheckable(True)
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        self._group.addButton(b, len(self._btns))
+        self._lay.addWidget(b, 1)
+        self._btns.append(b)
+        if len(self._btns) == 1:
+            b.setChecked(True)
+
+    def setCurrentIndex(self, i: int) -> None:  # noqa: N802
+        if 0 <= i < len(self._btns) and not self._btns[i].isChecked():
+            self._btns[i].setChecked(True)
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return max(0, self._group.checkedId())
+
+    def setLabel(self, i: int, text: str) -> None:  # noqa: N802
+        self._btns[i].setText(text)
+
+
+class SegCombo(SegSwitch):
+    """SegSwitch mit der Schnittstelle einer Auswahlliste (addItem / currentData / findData /
+    currentIndexChanged), damit Seiten ein Feld austauschen können, ohne ihre Logik zu ändern."""
+
+    currentIndexChanged = QtCore.Signal(int)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__([], parent)
+        self._data = []
+        self._group.idToggled.connect(lambda i, on: self.currentIndexChanged.emit(i) if on else None)
+
+    def addItem(self, text: str, data=None) -> None:  # noqa: N802
+        self._add(text)
+        self._data.append(data)
+
+    def count(self) -> int:
+        return len(self._btns)
+
+    def currentData(self):  # noqa: N802
+        i = self.currentIndex()
+        return self._data[i] if 0 <= i < len(self._data) else None
+
+    def findData(self, data) -> int:  # noqa: N802
+        return self._data.index(data) if data in self._data else -1
+
+
+class ElidedLabel(QtWidgets.QLabel):
+    """Meldungszeile mit FESTER Höhe (höchstens zwei Zeilen): zu langer Text wird abgeschnitten,
+    das Layout springt nie. ``text()`` liefert den ganzen Text; der steht auch als Tooltip da.
+    Zeilen »Kapitel: … · Variante: …« (wechseln laufend) werden nicht angezeigt."""
+
+    changed = QtCore.Signal()
+    _SKIP = ("Kapitel:", "Chapter:")
+
+    def __init__(self, text: str = "", parent=None) -> None:
+        super().__init__("", parent)
+        self._full = ""
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+        self.setMinimumWidth(40)
+        self.setText(text)
+
+    def _fix_height(self) -> None:
+        self.setFixedHeight(self.fontMetrics().lineSpacing() * 2 + 4)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._full = text
+        self.setToolTip(text if ("\n" in text or len(text) > 90) else "")
+        shown = [x.strip() for x in text.split("\n") if x.strip() and not x.strip().startswith(self._SKIP)]
+        super().setText(" · ".join(shown))
+        self.setWordWrap(True)
+        self._fix_height()
+        self.changed.emit()
+
+    def text(self) -> str:
+        return self._full
+
+    def sizeHint(self) -> QtCore.QSize:  # noqa: N802
+        return QtCore.QSize(200, self.height())
+
+    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802
+        return QtCore.QSize(40, self.height())
+
+
+class ClickCard(QtWidgets.QFrame):
+    """Anklickbare Karte (Zählkarte/Filter) — wie ein umschaltbarer Knopf, aber mit freiem Inhalt."""
+
+    clicked = QtCore.Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("statcard")
+        self._checked = False
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+
+    def setChecked(self, on: bool) -> None:
+        self._checked = bool(on)
+        self.setProperty("checked", self._checked)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def isChecked(self) -> bool:
+        return self._checked
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == QtCore.Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+
+class TrendBars(QtWidgets.QWidget):
+    """Zwei Säulen »früher« und »zuletzt« mit Prozentzahl darüber (Entwurf: Trefferquote)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._vals = None
+        self._colors = ("#c3c9d3", "#a8410f")
+        self.setFixedSize(140, 74)
+
+    def set_colors(self, first: str, last: str) -> None:
+        self._colors = (first, last)
+        self.update()
+
+    def set_values(self, first, last) -> None:
+        self._vals = None if first is None or last is None else (first, last)
+        self.setVisible(self._vals is not None)
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        if not self._vals:
+            return
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        base = self.height() - 4
+        for i, v in enumerate(self._vals):
+            x = 10 + i * 66
+            h = max(4, int(34 * v))
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor(self._colors[i]))
+            p.drawRoundedRect(QtCore.QRectF(x, base - h, 48, h), 3, 3)
+            p.setPen(QtGui.QColor(self._colors[1] if i else self.palette().text().color()))
+            f = p.font()
+            f.setPixelSize(14)
+            f.setWeight(QtGui.QFont.DemiBold)
+            p.setFont(f)
+            p.drawText(QtCore.QRectF(x - 8, base - h - 20, 64, 18), QtCore.Qt.AlignCenter, f"{round(v * 100)} %")

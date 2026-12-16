@@ -15,6 +15,7 @@ def _win(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(win, "_spar_engine_move", lambda: calls.append("engine"))   # kein echtes Rechnen
     monkeypatch.setattr(win, "_spar_evaluate", lambda *a, **k: None)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.Yes)
     return win, calls
 
 
@@ -61,3 +62,24 @@ def test_restart_keeps_colour(tmp_path, monkeypatch):
     win._spar_board.push_uci("d2d4")
     win._spar_reset()
     assert win._spar_color == chess.BLACK and win._spar_board.move_stack == []
+
+
+def test_start_from_my_opening_and_confirm_on_colour_change(tmp_path, monkeypatch):
+    from opening_trainer.repertoire_tree import RepertoireTree
+    win, _ = _win(tmp_path, monkeypatch)
+    t = RepertoireTree.new("Italienisch", "white")
+    p = t.root_id
+    for u in ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4"]:
+        p = t.add_child(p, u).id
+    win.tree_store.add(t)
+    win._spar_new_game(chess.WHITE)                      # »Ab meiner Eröffnung«
+    assert len(win._spar_board.move_stack) == 5
+    assert "e4" in win.spar_moves_lbl.text() and win.spar_opening_lbl.text()
+    win._spar_reset_start()                              # »Ab Grundstellung«
+    assert win._spar_board.move_stack == []
+    # Farbwechsel mitten in der Partie: Nein -> Partie bleibt
+    win._spar_new_game(chess.WHITE)
+    win._spar_board.push_uci("d7d6"); win._spar_board.push_uci("d2d3")
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: QtWidgets.QMessageBox.No)
+    win._spar_choose_color(chess.BLACK)
+    assert win._spar_color == chess.WHITE and win._spar_board.move_stack[-1].uci() == "d2d3"

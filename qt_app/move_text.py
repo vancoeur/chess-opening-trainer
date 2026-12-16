@@ -146,30 +146,38 @@ class MoveTextView(QtWidgets.QTextBrowser):
         pos = bar.value()
         c = self._colors
         parts = [f"<style>a{{text-decoration:none;color:{c['text']};}} a.own{{font-weight:bold;}} "
-                 f"a.head{{color:{c['accent']};font-weight:bold;}} "
+                 f"a.head{{color:{c['text']};font-weight:bold;}} "
                  f"a.go{{color:{c['accent']};font-weight:bold;}} .meta{{color:{c['muted']};}} "
-                 f".fork{{color:{c['muted']};}} .gap{{color:{c['bad']};font-weight:bold;}} "
-                 f".cmt{{color:{c['muted']};font-style:italic;}}</style>"]
+                 f".gap{{color:{c['bad']};font-weight:bold;}} "
+                 f".cmt{{color:{c['muted']};}}</style>"]
         for gi, g in enumerate(self._groups):
             if not self._show_heads:
                 for seg in outline_segments(g["nodes"]):
                     self._render_segment(parts, gi, seg, 0, False)
                 continue
             open_ = gi in self._expanded
-            name = html.escape(g.get("name") or t("ohne Namen", "unnamed"))
+            raw = g.get("name") or t("ohne Namen", "unnamed")
+            code = ""
+            if " · " in raw[:8]:
+                code, raw = raw.split(" · ", 1)
+            name = html.escape(raw)
             n = g.get("lines", 0)
             lw = t("Linie", "line") if n == 1 else t("Linien", "lines")
             meta = f"{n} {lw}" + (f" · ⚠ {g['gaps']}" if g.get("gaps") else "")
-            label = f'{"▾" if open_ else "▸"}&nbsp;{name}'
+            label = f"{name}"
+            if code:
+                label += f' <span class="meta" style="font-weight:normal;">{html.escape(code)}</span>'
             if self._selected == (gi, None):
-                # Markierung direkt am Element (Klassen-Kombinationen setzt Qt nicht zuverlässig um):
-                # helle Hinterlegung, Schrift bleibt in Textfarbe -> Name immer lesbar
-                label = (f'<span style="background-color:{c["sel"]}; color:{c["text"]}; font-weight:bold;">'
+                label = (f'<span style="background-color:{c["sel"]}; color:{c["text"]};">'
                          f'&nbsp;{label}&nbsp;</span>')
+            sign = "−" if open_ else "+"
             parts.append(
-                f'<p style="margin:{8 if gi else 2}px 0 2px 0;"><a class="head" href="grp:{gi}">'
-                f'{label}</a>&nbsp;&nbsp;<span class="meta">{meta}</span>'
-                f'&nbsp;&nbsp;&nbsp;<a class="go" href="train:{gi}">▶&nbsp;{t("üben", "train")}</a></p>')
+                f'<table width="100%" cellspacing="0" cellpadding="6" style="margin-top:{4 if gi else 0}px;"><tr>'
+                f'<td width="22" class="meta">{sign}</td>'
+                f'<td><a class="head" href="grp:{gi}">{label}</a></td>'
+                f'<td align="right" class="meta" width="120">{meta}</td>'
+                f'<td align="right" width="56"><a class="go" href="train:{gi}">{t("Üben", "Train")}</a></td>'
+                f'</tr></table><hr style="color:{c.get("line", c["muted"])};">')
             if open_:
                 for seg in outline_segments(g["nodes"]):
                     self._render_segment(parts, gi, seg, 1, False)
@@ -180,8 +188,6 @@ class MoveTextView(QtWidgets.QTextBrowser):
         c = self._colors
         indent = INDENT_PX * min(depth, MAX_INDENT)
         pieces = []
-        if is_branch:
-            pieces.append('<span class="fork">⎇</span>&nbsp;')
         comments = []
         for i, m in enumerate(seg["moves"]):
             txt = html.escape(self._germ(book_move_text(m, i == 0)))
@@ -189,25 +195,22 @@ class MoveTextView(QtWidgets.QTextBrowser):
             shown = txt
             if self._selected == (gi, m["node_id"]):
                 weight = "bold" if m.get("is_user_move") else "normal"
-                shown = (f'<span style="background-color:{c["accent"]}; '
-                         f'color:{c.get("on_accent", "#ffffff")}; '
+                shown = (f'<span style="background-color:{c["sel"]}; color:{c["text"]}; '
                          f'font-weight:{weight};">&nbsp;{txt}&nbsp;</span>')
             mark = '<a name="sel"></a>' if self._selected == (gi, m["node_id"]) else ""
             pieces.append(f'{mark}<a class="{cls}" href="mv:{gi}:{m["node_id"]}">{shown}</a>')
             if m.get("is_gap"):
-                # ⚠ kommt aus einer Ersatzschrift mit großer Zeilenhöhe — kleiner gesetzt,
-                # sonst steht unter dieser Zeile ein sichtbarer Leerraum
                 warn = f'<span style="font-size:{max(7, round(self.font().pointSizeF() * 0.7))}pt;">⚠</span>'
                 pieces.append(f'&nbsp;<span class="gap">{warn}&nbsp;{t("Lücke", "gap")}</span>')
-            if len(m["children"]) > 1 and i == len(seg["moves"]) - 1:
-                pieces.append('&nbsp;<span class="fork">⎇</span>')
             cmt = clean_comment_text(m.get("comment") or "")   # [%csl]/[%cal]-Codes raus
             if cmt:
                 short = cmt if len(cmt) <= 140 else cmt[:137] + "…"
-                comments.append(f"{txt}: {html.escape(short)}")
-        parts.append(f'<p style="margin:1px 0 1px {indent}px; line-height:150%;">{" ".join(pieces)}</p>')
-        for cm in comments:
-            parts.append(f'<p class="cmt" style="margin:0 0 2px {indent + 14}px;"><span class="cmt">{cm}</span></p>')
+                comments.append((txt, html.escape(short), bool(m.get("is_user_move"))))
+        parts.append(f'<p style="margin:5px 0 3px {indent}px; line-height:150%;">{" &nbsp;".join(pieces)}</p>')
+        for mv, cm, own in comments:
+            weight = "bold" if own else "normal"
+            parts.append(f'<p style="margin:0 0 3px {indent}px; line-height:140%;">'
+                         f'<span style="font-weight:{weight};">{mv}</span> <span class="cmt">{cm}</span></p>')
         for b in seg["branches"]:
             self._render_segment(parts, gi, b, depth + 1, True)
 

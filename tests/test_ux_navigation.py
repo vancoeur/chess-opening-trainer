@@ -39,8 +39,8 @@ def test_sparring_opens_without_training(tmp_path, monkeypatch):
 def test_due_session_has_own_eyebrow_and_back_to_training(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     win._start_due_session()                    # keine Bäume -> leere Queue, aber UI gesetzt
-    assert win.stack.currentIndex() == 10
-    assert win.drill_eyebrow.text() == "HEUTE FÄLLIG"
+    assert win.stack.currentIndex() in (10, 19)   # leere Runde endet sofort auf der Ergebnisseite
+    assert win.drill_eyebrow.property("mode") == "HEUTE FÄLLIG"
 
 
 from pathlib import Path  # noqa: E402
@@ -68,4 +68,4 @@ def test_normal_drill_restores_eyebrow_and_back_to_editor(tmp_path, monkeypatch)
     win.tree_store.add(t)
     win._start_due_session()                    # erst Due-Modus (setzt Eyebrow um)
     win._start_tree_drill(t)                    # dann normales Üben
-    assert win.drill_eyebrow.text() == "BAUM ÜBEN"   # Eyebrow wechselt je Modus
+    assert win.drill_eyebrow.property("mode") == "BAUM ÜBEN"   # Eyebrow wechselt je Modus

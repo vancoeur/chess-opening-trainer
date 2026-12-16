@@ -188,6 +188,8 @@ def test_table_fits_without_sideways_scrolling_and_groups_by_chapter(tmp_path, m
     win, page, _e, _i = _ran(tmp_path, monkeypatch)
     win.show()
     win.resize(1440, 900)
+    page.tabs.setCurrentIndex(1)                       # Tabelle liegt im Reiter »Befunde«
+    QtWidgets.QApplication.processEvents()
     for i in range(page.view.count()):
         page.view.setCurrentIndex(i)
         QtWidgets.QApplication.processEvents()

@@ -87,6 +87,7 @@ def test_confirmed_switch_cancels_honestly_and_keeps_selection(tmp_path, monkeyp
     win, page = _setup(tmp_path, monkeypatch, engine=_SlowEngine(EVALS))
     monkeypatch.setattr(win, "_confirm_language_switch", lambda busy: True)
     page.scope.setCurrentIndex(page.scope.findData(tp.SCOPE_FILE))
+    page.file.setCurrentIndex(page.file.findData("Weiss.pgn"))
     page.start()
     _pump(300)
     win._set_language(_other())
@@ -95,12 +96,13 @@ def test_confirmed_switch_cancels_honestly_and_keeps_selection(tmp_path, monkeyp
     assert ("Sprachwechsel abgebrochen" in new.status.text()) or ("cancelled by the language change" in new.status.text())
 
 
-def test_file_field_explains_why_it_is_locked(tmp_path, monkeypatch):
+def test_file_field_only_appears_when_a_file_must_be_chosen(tmp_path, monkeypatch):
     win, page = _setup(tmp_path, monkeypatch)
     page.scope.setCurrentIndex(page.scope.findData(tp.SCOPE_ALL))
-    assert not page.file.isEnabled() and page.file.toolTip() and not page.file_hint.isHidden()
+    assert page.file.isHidden() and page.file_lbl.isHidden()          # ganzes Repertoire: keine Datei zu wählen
     page.scope.setCurrentIndex(page.scope.findData(tp.SCOPE_FILE))
-    assert page.file.isEnabled() and page.file_hint.isHidden() and page.file.toolTip() == ""
+    assert not page.file.isHidden() and page.file.isEnabled()
+    assert page.file.currentData() is None                              # nichts vorbelegt
 
 
 # --- übrige Seiten ----------------------------------------------------------------------------------
@@ -108,7 +110,7 @@ def test_sparring_board_shows_the_running_game_after_switch(tmp_path, monkeypatc
     win, page = _setup(tmp_path, monkeypatch)
     monkeypatch.setattr(win, "_spar_evaluate", lambda: None)
     monkeypatch.setattr(win, "_spar_engine_move", lambda: None)
-    win._open_sparring()
+    win._spar_new_game(chess.WHITE, from_opening=False)
     for u in ("e2e4", "e7e5", "g1f3"):
         win._spar_board.push_uci(u)
     win._set_language(_other())

@@ -6,6 +6,7 @@ import chess
 from PySide6 import QtCore, QtGui, QtWidgets, QtSvg
 
 from opening_trainer.board_geometry import BoardGeometry
+from qt_app import fonts
 from qt_app.paths import asset_dir
 
 _PIECE_FILE = {
@@ -19,7 +20,8 @@ _PIECE_FILE = {
 
 # Wählbare Brettfarben (helles Feld, dunkles Feld). Reihenfolge = Menü-Reihenfolge.
 BOARD_THEMES: dict[str, tuple[str, str]] = {
-    "green": ("#ebecd0", "#779556"),   # Standard (Lichess-Grün)
+    "modern": ("#eef0f3", "#a3abb9"),  # Standard seit 1.7 (Entwurf: kühles Grau-Blau)
+    "green": ("#ebecd0", "#779556"),   # Lichess-Grün
     "brown": ("#f0d9b5", "#b58863"),   # Holz/Braun
     "blue":  ("#dee3e6", "#8ca2ad"),   # Blau
     "grey":  ("#e8e8e8", "#8f8f8f"),   # Grau
@@ -47,6 +49,8 @@ COORD_DARK = QtGui.QColor("#779556")
 
 # Vom UI-Theme (hell/dunkel) gesetzte Palette für selbstgemalte Hilfs-Widgets
 # (MasteryBar/Koordinaten), damit sie im Dunkelmodus nicht hell aufleuchten.
+ARROW_BEST = QtGui.QColor("#1F5FAE")       # Pfeil: Vorschlag (Befunde)
+ARROW_MINE = QtGui.QColor("#B25E09")       # Pfeil: eigener Repertoirezug
 UI_MUTED = QtGui.QColor("#6b7180")
 UI_BORDER = QtGui.QColor("#e4e6ef")
 UI_NEUTRAL = QtGui.QColor("#d2d2c8")     # »neu/leer«-Segment der Fortschritts-Leiste
@@ -208,6 +212,7 @@ class BoardView(QtWidgets.QWidget):
         self.wrong_from = None
         self.solution_squares = None
         self.correct_squares = None
+        self._arrows = []
         self._selected = None
         self._legal_targets = set()
         self._press_square = None
@@ -323,6 +328,43 @@ class BoardView(QtWidgets.QWidget):
         self.solution_squares = (from_square, to_square)
         self.update()
 
+    def set_arrows(self, arrows) -> None:
+        """Pfeile [(von, nach, QColor)] über den Figuren (Befunde: blau = Vorschlag, orange = dein Zug)."""
+        self._arrows = list(arrows or [])
+        self.update()
+
+    def _draw_arrows(self, p: QtGui.QPainter) -> None:
+        s = self._geo.square_size
+        for frm, to, color in getattr(self, "_arrows", []):
+            x1, y1 = self._geo.square_to_top_left(frm)
+            x2, y2 = self._geo.square_to_top_left(to)
+            a = QtCore.QPointF(x1 + s / 2, y1 + s / 2)
+            b = QtCore.QPointF(x2 + s / 2, y2 + s / 2)
+            d = b - a
+            length = (d.x() ** 2 + d.y() ** 2) ** 0.5
+            if length < 1:
+                continue
+            ux, uy = d.x() / length, d.y() / length
+            head = s * 0.42
+            tip = b
+            base = QtCore.QPointF(b.x() - ux * head, b.y() - uy * head)
+            c = QtGui.QColor(color)
+            c.setAlpha(225)
+            pen = QtGui.QPen(c, s * 0.16, QtCore.Qt.SolidLine, QtCore.Qt.FlatCap)
+            p.setPen(pen)
+            p.drawLine(a, base)
+            nx, ny = -uy, ux
+            tri = QtGui.QPolygonF([tip, QtCore.QPointF(base.x() + nx * s * 0.24, base.y() + ny * s * 0.24),
+                                   QtCore.QPointF(base.x() - nx * s * 0.24, base.y() - ny * s * 0.24)])
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(c)
+            p.drawPolygon(tri)
+            p.setBrush(QtCore.Qt.NoBrush)
+
+    def set_rounded(self, on: bool) -> None:
+        self._rounded = on
+        self.update()
+
     def show_correct(self, from_square: int, to_square: int) -> None:
         """Richtig gespielten Zug GRÜN markieren (bis zum nächsten set_board)."""
         self.correct_squares = (from_square, to_square)
@@ -336,6 +378,11 @@ class BoardView(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
         s = self._geo.square_size
 
+        if getattr(self, "_rounded", False):
+            clip = QtGui.QPainterPath()
+            m = self._geo.margin
+            clip.addRoundedRect(QtCore.QRectF(m, m, self._geo.board_size, self._geo.board_size), 10, 10)
+            p.setClipPath(clip)
         for sq in chess.SQUARES:
             x, y = self._geo.square_to_top_left(sq)
             p.fillRect(x, y, s, s, DARK if self._geo.is_dark_square(sq) else LIGHT)
@@ -390,6 +437,7 @@ class BoardView(QtWidgets.QWidget):
                     p.setBrush(hint)
                     p.drawEllipse(QtCore.QPointF(cx, cy), s * 0.16, s * 0.16)
 
+        self._draw_arrows(p)
         if self._anim_pm is not None and self._anim_xy is not None:
             p.drawPixmap(self._anim_xy[0], self._anim_xy[1], self._anim_pm)
 
@@ -406,9 +454,7 @@ class BoardView(QtWidgets.QWidget):
         if m <= 0:
             return
         s = g.square_size
-        font = QtGui.QFont()
-        font.setPointSize(11)
-        font.setBold(True)
+        font = fonts.font("beschriftung")
         p.setFont(font)
         p.setPen(UI_MUTED)
         board_bottom = m + g.board_size
@@ -680,6 +726,7 @@ class WdlBar(QtWidgets.QWidget):
         self._w = 0
         self._d = 0
         self._b = 0
+        self.numbers = False      # Prozentzahlen links (Weiß) / rechts (Schwarz) einblenden
 
     def set_wdl(self, white: int, draws: int, black: int) -> None:
         self._w, self._d, self._b = white, draws, black
@@ -699,4 +746,14 @@ class WdlBar(QtWidgets.QWidget):
         p.fillRect(0, 0, ww, h, self._WHITE)
         p.fillRect(ww, 0, dw, h, self._DRAW)
         p.fillRect(ww + dw, 0, w - ww - dw, h, self._BLACK)
+        if self.numbers:
+            f = p.font()
+            f.setPixelSize(max(10, h - 10))
+            p.setFont(f)
+            p.setPen(QtGui.QColor("#23272f"))
+            p.drawText(QtCore.QRect(6, 0, w // 2, h), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+                       str(int(round(100 * self._w / total))))
+            p.setPen(QtGui.QColor("#ffffff"))
+            p.drawText(QtCore.QRect(w // 2, 0, w // 2 - 6, h), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
+                       str(int(round(100 * self._b / total))))
         p.end()

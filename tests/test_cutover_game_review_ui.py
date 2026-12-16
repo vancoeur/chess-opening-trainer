@@ -49,6 +49,7 @@ def test_variation_game_is_followed_not_deviated(tmp_path, monkeypatch):
     games.write_text(GAME_PGN, encoding="utf-8")
     win._load_games_from_path(str(games), interactive=False)
 
+    win._set_games_filter("followed")      # Karten-Filter: Standard zeigt nur »abgewichen«
     statuses = [
         win.games_list.item(i).data(QtCore.Qt.UserRole)["status"]
         for i in range(win.games_list.count())

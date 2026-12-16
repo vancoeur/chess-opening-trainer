@@ -127,7 +127,11 @@ class DbPanelMixin:
         self._thread.started.connect(self._worker.run)
         self._worker.finished.connect(on_done)
         self._worker.failed.connect(on_fail)
-        self._worker.progress.connect(lambda i, n: self.status.setText(f"{text} {i}/{n}"))
+        def _prog(i, n):
+            self._run_frac = (i / n) if n else None
+            self.status.setText(f"{text} {i} / {n}")
+        self._run_frac = None
+        self._worker.progress.connect(_prog)
         self.start_btn.setEnabled(False)
         self.cancel_btn.setVisible(True)
         self._db_status_before = self.status.text()

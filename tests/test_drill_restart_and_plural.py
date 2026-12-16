@@ -57,7 +57,7 @@ def test_restart_repeats_the_same_targeted_drill(win):
     win._tree_drill_restart()
     assert called == []                            # NICHT in »Heute fällig« springen
     assert win._due_total == 1 and win._due_queue[0][0] is a
-    assert win.drill_eyebrow.text() == "STELLUNG ÜBEN"
+    assert win.drill_eyebrow.property("mode") == "STELLUNG ÜBEN"
 
 
 def test_restart_in_due_session_starts_due_again(win):

@@ -11,6 +11,8 @@ from qt_app.ui_style import Combo
 
 
 def _visible(w: QtWidgets.QWidget) -> bool:
+    if isinstance(w.window(), QtWidgets.QDialog) and not w.window().isVisible():
+        return False                       # nie geöffnetes eigenes Fenster: nichts zu prüfen
     return w.isVisibleTo(w.window()) and w.width() > 0 and w.height() > 0
 
 

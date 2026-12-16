@@ -16,10 +16,12 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-RADIUS = 11            # wie die bisherigen Knöpfe, die Achim als Vorbild gezeigt hat
+from qt_app.fonts import qss
+
+RADIUS = 10            # wie die bisherigen Knöpfe, die Achim als Vorbild gezeigt hat
 INNER_RADIUS = 7       # Einträge in Listen/Menüs
-CONTROL_PAD = "7px 14px"
-CONTROL_MIN_H = 20     # + Polster + Rahmen = ca. 36 px für jedes Bedienelement
+CONTROL_PAD = "9px 14px"
+CONTROL_MIN_H = 23     # + Polster + Rahmen = ca. 36 px für jedes Bedienelement
 
 
 def _svg(path: Path, body: str, w: int, h: int) -> None:
@@ -183,7 +185,7 @@ QPushButton::menu-indicator {{ image: url({icons}/down.svg); subcontrol-origin: 
     subcontrol-position: center right; right: 12px; width: 12px; height: 12px; }}
 QPushButton:focus {{ border-color: {t['accent']}; }}
 
-QComboBox {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px;
+QComboBox {{ background: {t['card']}; border: 1px solid {t['field']}; border-radius: {R}px;
     padding: {CONTROL_PAD}; padding-right: 32px; color: {t['text']}; }}
 QComboBox:hover, QComboBox:focus {{ border-color: {t['accent']}; }}
 QComboBox:disabled {{ background: {t['bg']}; color: {t['muted']}; border-color: {t['border']}; }}
@@ -199,7 +201,7 @@ QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selec
     background: {t['sel']}; color: {t['text']}; }}
 
 QLineEdit, QSpinBox, QDoubleSpinBox {{ background: {t['card']}; color: {t['text']};
-    border: 1px solid {t['border']}; border-radius: {R}px; padding: {CONTROL_PAD};
+    border: 1px solid {t['field']}; border-radius: {R}px; padding: {CONTROL_PAD};
     selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {t['accent']}; }}
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ background: {t['bg']}; color: {t['muted']}; }}
@@ -244,7 +246,7 @@ QListWidget::item:selected, QListView::item:selected, QTreeView::item:selected, 
 QTableView {{ gridline-color: {t['border']}; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{ background: {t['header']}; color: {t['muted']}; border: none;
-    border-bottom: 1px solid {t['border']}; padding: 6px 8px; font-weight: 600; }}
+    border-bottom: 1px solid {t['border']}; padding: 6px 8px; {qss("tabellenkopf")} }}
 QHeaderView::section:first {{ border-top-left-radius: {r}px; }}
 QHeaderView::section:last {{ border-top-right-radius: {r}px; }}
 QTableCornerButton::section {{ background: {t['header']}; border: none; }}
@@ -256,7 +258,7 @@ QProgressBar {{ background: {t['bg']}; border: 1px solid {t['border']}; border-r
 QProgressBar::chunk {{ background: {t['accent']}; border-radius: {r}px; }}
 
 /* Arbeitsschritte ①②③: Farben aus dem Theme, gesperrt deutlich grau */
-QPushButton#step {{ border-radius: {R}px; padding: {CONTROL_PAD}; font-weight: 700; }}
+QPushButton#step {{ border-radius: {R}px; padding: {CONTROL_PAD}; {qss("knopf")} }}
 QPushButton#step[step_state="done"] {{ background: {t['okbg']}; color: {t['ok']}; border: 1px solid {t['ok']}; }}
 QPushButton#step[step_state="next"] {{ background: {t['accent']}; color: {t['on_accent']}; border: 1px solid {t['accent']}; }}
 QPushButton#step[step_state="later"] {{ background: {t['card']}; color: {t['muted']}; border: 1px solid {t['border']}; }}

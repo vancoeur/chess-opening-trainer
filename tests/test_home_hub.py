@@ -29,11 +29,10 @@ def test_new_user_sees_three_step_onboarding(tmp_path, monkeypatch):
     win._open_home()
     assert not win.home_empty.isHidden()           # Erst-Einstiegs-Kärtchen
     assert not win.home_load_btn.isHidden()        # »PGN laden«-Knopf da
-    txt = win.home_new_hint.text()
-    assert "3" in txt                              # »In 3 Schritten«
+    txt = " ".join(l.text() for l in win.home_new_hint.findChildren(QtWidgets.QLabel))
     assert ("Repertoire laden" in txt or "Load a repertoire" in txt)
-    assert ("Seite zuordnen" in txt or "Assign a side" in txt)
-    assert ("Heute üben" in txt or "Train today" in txt)
+    assert ("Farbe zuordnen" in txt or "Assign a colour" in txt)
+    assert ("Täglich üben" in txt or "Practise daily" in txt)
 
 
 def test_loading_samples_dismisses_onboarding(tmp_path, monkeypatch):
@@ -58,7 +57,7 @@ def test_with_repertoire_shows_train_button(tmp_path, monkeypatch):
     assert win.home_due_btn.isEnabled()           # und aktiv (etwas fällig/neu)
     assert win.home_sample_btn.isHidden()         # kein Beispiel-Hinweis
     low = win.home_forecast.text().lower()
-    assert "heute" in low or "today" in low
+    assert "heute" in win.home_headline.text().lower() or "today" in win.home_headline.text().lower()
 
 
 def _win_with_due(tmp_path, monkeypatch):
@@ -135,7 +134,7 @@ def test_weak_card_shows_and_drills_open_errors(tmp_path, monkeypatch):
         expected_san="c6", played_san="e6", correct=False)   # offener Fehler
     win._open_home()
     assert not win.home_weak.isHidden()           # Schwächen-Karte sichtbar
-    assert "1" in win.home_weak_btn.text()        # Zähler zeigt die eine Stellung
+    assert "1" in win.home_weak_label.text()      # Zähler zeigt die eine Stellung
 
     win._start_weak_session()                     # Knopf startet die Sitzung
     assert win.stack.currentIndex() == 10         # Drill-Seite
@@ -165,4 +164,4 @@ def test_weak_card_text_is_honest_when_capped(tmp_path, monkeypatch):
     win._open_home()
     assert not win.home_weak.isHidden()
     assert "2" in win.home_weak_label.text()              # Gesamtzahl ehrlich
-    assert "(1)" in win.home_weak_btn.text()              # aber nur 1 pro Runde
+    assert "1 hartn" in win.home_weak_label.text() or "1 most" in win.home_weak_label.text()   # aber nur 1 pro Runde

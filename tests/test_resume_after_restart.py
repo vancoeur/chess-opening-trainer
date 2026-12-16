@@ -54,7 +54,7 @@ def test_learned_then_quit_recall_comes_back_after_restart(tmp_path, monkeypatch
     txt = win2.home_forecast.text()
     assert "Plus 3 just-learned moves to check once more." in txt
     assert "Already practised today: 3." in txt
-    assert "(3)" in win2.home_due_btn.text()
+    assert "3" in win2.home_headline.text()
     win2._drill_learn_new = True
     win2._start_due_session()
     assert win2._due_total == 1                          # EINE Nachfrage-Linie

@@ -24,16 +24,16 @@ def test_language_switch_is_live(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
 
     win._set_language("de")
-    assert win.lib_title.text() == "Deine Eröffnungen"     # deutsch
+    assert win.lib_title.text() == "Alle Eröffnungen"     # deutsch
 
     win._set_language("en")                                 # live umschalten
-    assert win.lib_title.text() == "Your openings"          # sofort englisch
-    assert win.stack.count() == 15                          # Oberfläche intakt (inkl. Start-Hub, Repertoire-Baum, Theorieanalyse)
+    assert win.lib_title.text() == "All openings"          # sofort englisch
+    assert win.stack.count() == 20                          # Oberfläche intakt (inkl. Start-Hub, Repertoire-Baum, Theorieanalyse)
     from qt_app import i18n
     assert i18n.language() == "en"
 
     win._set_language("de")                                 # und wieder zurück
-    assert win.lib_title.text() == "Deine Eröffnungen"
+    assert win.lib_title.text() == "Alle Eröffnungen"
 
 
 def test_switch_keeps_current_page(tmp_path, monkeypatch):

@@ -94,9 +94,9 @@ def test_move_text_is_book_style_with_side_lines_in_place(tmp_path, monkeypatch)
     win.editor_tree = t
     win._editor_goto_node(nc3.id)
     txt = win.editor_moves.toPlainText()
-    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+    lines = [" ".join(ln.split()) for ln in txt.splitlines() if ln.strip()]
     assert lines[0].startswith("1.e4 c6 2.d4 d5")           # eine Zeile, Schwarz ohne Nummer
-    assert lines[1].endswith("3.e5 Bf5") and lines[2].startswith("⎇") and "3.Nc3" in lines[2]
+    assert lines[1].endswith("3.e5 Bf5") and "3.Nc3" in lines[2]
     assert "Lücke" in lines[2] or "gap" in lines[2]          # Schwarz fehlt die Antwort auf 3.Nc3
     assert len(lines) == 3                                   # statt 7 Zeilen (je Halbzug eine)
 

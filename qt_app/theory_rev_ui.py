@@ -14,6 +14,7 @@ from opening_trainer import revision as rv
 from opening_trainer import revision_changes as rc
 from opening_trainer import theory as th
 from opening_trainer import theory_db as tdb
+from opening_trainer import theory_table as ttab
 from qt_app.i18n import t
 from qt_app import ui_style
 
@@ -442,7 +443,7 @@ class RevisionPanelMixin:
 
     def _choose_occurrence(self, occs: list, obj=None):
         """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
-        items = [f"{self._ch(o['chapter'])} · {o['path'] or t('(Start)', '(start)')}" for o in occs]
+        items = [f"{self._ch(o['chapter'])} · {ttab.book_path(o['path']) or t('(Start)', '(start)')}" for o in occs]
         cur = next((k for k, o in enumerate(occs) if obj is not None and o["chapter"] == getattr(obj, "chapter", None)
                     and o["path"] == getattr(obj, "path", None)), 0)
         item, ok = QtWidgets.QInputDialog.getItem(

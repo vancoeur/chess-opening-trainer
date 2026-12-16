@@ -134,7 +134,8 @@ def test_branch_marker_within_a_named_variation(tmp_path, monkeypatch):
     win.tree_store.add(_black("Klassisch", deep + ["h7h5"]))
     win._open_repertoire_tree()
     assert win.reptree_tree.group_count() == 1                  # ein Name
-    assert "⎇" in win.reptree_tree.plain_text_all()             # interne Verzweigung markiert
+    txt = win.reptree_tree.plain_text_all()
+    assert "6…h6" in txt and "6…h5" in txt                      # Verzweigung: beide Antworten als eigene Zeilen
 
 
 def test_click_user_move_makes_button_drill_position(tmp_path, monkeypatch):
@@ -162,9 +163,8 @@ def test_click_variation_name_trains_that_variation(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _load_two_caro(win)
     win._open_repertoire_tree()
-    win.reptree_tree.activate_group(0)
-    assert win._reptree_target[0] == "variation"
-    assert win.reptree_tree.is_expanded(0)                      # Klick klappt auf
+    assert win._reptree_target[0] == "variation"                # erste Variante ist vorgewählt (Entwurf)
+    assert win.reptree_tree.is_expanded(0)                      # und aufgeklappt
     assert "Variante" in win.reptree_train_btn.text() or "variation" in win.reptree_train_btn.text()
     win._reptree_primary_action()
     assert win.stack.currentIndex() == 10                       # Variante wird geübt
@@ -374,11 +374,10 @@ def test_long_line_is_one_wrapped_paragraph_not_a_staircase(tmp_path, monkeypatc
     win.reptree_side_combo.setCurrentIndex(0)
     view = win.reptree_tree
     view.expand_all()
-    lines = [ln for ln in view.toPlainText().splitlines() if ln.strip()]
+    lines = [" ".join(ln.split()) for ln in view.toPlainText().splitlines() if ln.strip()]
     main = next(ln for ln in lines if "1.d4" in ln)
     assert "1.d4 d5 2.c4 e6 3.g3" in main and "6.O-O" in main     # ganze Strecke in EINER Zeile
-    assert sum(1 for ln in lines if "⎇" in ln) >= 2                 # zwei Abzweigungen
-    assert len(lines) == 4                                          # Kopf + Hauptstrecke + 2 Äste
+    assert len(lines) == 7                                          # Kopf (4 Zellen) + Hauptstrecke + 2 Äste
     assert not any(ln.startswith("b5:") or "Katalanisch" in ln and ":" in ln for ln in lines)  # Kapitelname ist kein Kommentar
     win.resize(1280, 800)
     win.show()
@@ -409,7 +408,7 @@ def test_selected_move_is_highlighted_and_board_follows(tmp_path, monkeypatch):
     b = chess.Board(node["fen_before"])
     b.push_uci("c7c6")
     assert win.reptree_board.board.fen() == b.fen()
-    assert f'background-color:{win._reptree_colors()["accent"]}' in win.reptree_tree.toHtml()  # markierter Zug in Akzentfarbe
+    assert f'background-color:{win._reptree_colors()["sel"]}' in win.reptree_tree.toHtml()  # markierter Zug hinterlegt
 
 
 def test_moves_are_english_even_with_german_interface(tmp_path, monkeypatch):

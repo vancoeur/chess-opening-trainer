@@ -29,6 +29,7 @@ def _ready(tmp_path, monkeypatch):
     win._lichess_token = "lip_test"
     client = odb.ExplorerClient("lip_test", transport=FakeTransport(), min_interval_s=0, sleep=lambda s: None)
     _query(page, client)
+    page.min_prio.setCurrentIndex(0)                  # Tests sehen alles (Standard der Seite: ab »Hoch«)
     page.view.setCurrentIndex(page.view.findData(rui.VIEW_REV))
     return win, page, client, infos
 
