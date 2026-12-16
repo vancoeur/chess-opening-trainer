@@ -48,7 +48,7 @@ def test_overview_lists_openings_and_forecast(tmp_path, monkeypatch):
     rows = [win.due_overview_list.item(i) for i in range(win.due_overview_list.count())]
     widgets = [win.due_overview_list.itemWidget(it) for it in rows]
     assert sum(1 for w in widgets if w is not None and w.findChild(QtWidgets.QPushButton)) == 2
-    assert "Train all" in win.due_overview_all_btn.text()
+    assert "Train today" in win.due_overview_all_btn.text()
 
 
 def test_overview_train_one_opening_filters_session(tmp_path, monkeypatch):
@@ -163,3 +163,26 @@ def test_shared_position_counts_and_is_asked_in_one_row_only(tmp_path, monkeypat
     per_tree = [win._round_counts(only_tree=t)[0] for t in win.tree_store.all()]
     assert sorted(per_tree) == [0, 1]
     assert win._round_counts()[0] == sum(per_tree) == 1
+
+
+def test_full_list_and_back_keep_the_window_width(tmp_path, monkeypatch):
+    from PySide6 import QtWidgets
+    import qt_app.main_window as mw
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    win = mw.MainWindow()
+    win._load_sample_lines()
+    win.resize(1300, 800)
+    win.show()
+    win._open_due_overview()
+    app.processEvents()
+    width = win.width()
+    win.home_all_btn.click()
+    app.processEvents()
+    assert win._due_full and win.width() == width
+    win._go_home()
+    win._open_due_overview()                    # wieder die Übersicht
+    app.processEvents()
+    assert not win._due_full and win.width() == width

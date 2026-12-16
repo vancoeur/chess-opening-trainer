@@ -11,6 +11,7 @@ import json
 import chess
 import contextlib
 import html
+import re
 import chess.pgn
 from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork
 
@@ -2213,26 +2214,32 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- „Heute fällig": Übersicht + stellungs-basierte Tagessitzung ----
     def _build_due_overview_page(self) -> QtWidgets.QWidget:
-        """»Heute fällig«: links Tageszahl, Knöpfe und die Tabelle der Eröffnungen, rechts die
-        nächste Stellung und »Dein Repertoire«."""
+        """»Heute fällig«, wie die frühere Startseite (Achim 2026-12-16): oben Tageszahl und Knöpfe,
+        daneben die nächste Stellung; darunter die größten fälligen Eröffnungen und »Dein Repertoire«.
+        »Alle Eröffnungen zeigen« wechselt zur vollständigen Liste."""
         page = QtWidgets.QWidget()
-        columns = QtWidgets.QHBoxLayout(page)
-        columns.setContentsMargins(44, 36, 44, 24)
-        columns.setSpacing(40)
-        outer = QtWidgets.QVBoxLayout()
-        outer.setSpacing(6)
-        columns.addLayout(outer, 1)
+        root = QtWidgets.QVBoxLayout(page)
+        root.setContentsMargins(44, 36, 44, 24)
+        root.setSpacing(0)
+        self.due_hero = QtWidgets.QWidget()
+        hero = QtWidgets.QHBoxLayout(self.due_hero)
+        hero.setContentsMargins(0, 0, 0, 0)
+        hero.setSpacing(48)
+        col = QtWidgets.QVBoxLayout()
+        col.setSpacing(0)
+        col.addSpacing(68)                  # Text beginnt unterhalb der Brett-Oberkante
         self.home_headline = fonts.Headline("befundsatz")
         self.home_headline.setObjectName("bighead")
-        outer.addWidget(self.home_headline)
+        col.addWidget(self.home_headline)
+        col.addSpacing(24)
         self.home_forecast = self._plain_label("")
         self.home_forecast.setObjectName("lead")
         self.home_forecast.setWordWrap(True)
-        outer.addWidget(self.home_forecast)
-        outer.addSpacing(10)
+        col.addWidget(self.home_forecast)
+        col.addSpacing(26)
         btns = QtWidgets.QHBoxLayout()
         btns.setSpacing(12)
-        self.due_overview_all_btn = QtWidgets.QPushButton(t("Alle üben", "Train all"))
+        self.due_overview_all_btn = QtWidgets.QPushButton(t("Heute üben", "Train today"))
         self.due_overview_all_btn.setObjectName("primary")
         self.due_overview_all_btn.setMinimumHeight(48)
         # Lambda: das clicked(bool)-Argument NICHT an _start_due_session durchreichen.
@@ -2259,37 +2266,111 @@ class MainWindow(QtWidgets.QMainWindow):
         bl.addWidget(self.home_blitz_btn)
         btns.addWidget(self.home_blitz)
         btns.addStretch(1)
-        outer.addLayout(btns)
+        col.addLayout(btns)
+        col.addSpacing(14)
         self.home_weak_label = self._plain_label("")
         self.home_weak_label.setObjectName("cardL")
         self.home_weak_label.setWordWrap(True)
-        outer.addWidget(self.home_weak_label)
-        outer.addSpacing(8)
-        self.due_overview_forecast = self._plain_label("")
-        self.due_overview_forecast.setObjectName("hint")
-        self.due_overview_forecast.setTextFormat(QtCore.Qt.RichText)
-        outer.addWidget(self.due_overview_forecast)
-
-        # rechte Spalte: nächste Stellung + »Dein Repertoire«
-        right_box = QtWidgets.QWidget()
-        right_box.setFixedWidth(280)
-        side = QtWidgets.QVBoxLayout(right_box)
-        side.setContentsMargins(0, 0, 0, 0)
-        side.setSpacing(10)
+        col.addWidget(self.home_weak_label)
+        col.addStretch(1)
+        hero.addLayout(col, 1)
         self.home_board_box = QtWidgets.QWidget()
         bx = QtWidgets.QVBoxLayout(self.home_board_box)
         bx.setContentsMargins(0, 0, 0, 0)
         bx.setSpacing(10)
-        self.home_board = BoardView(square_size=34, margin=0)
-        self.home_board.set_preferred_square(34)
-        self.home_board.setFixedSize(34 * 8, 34 * 8)
+        self.home_board = BoardView(square_size=42, margin=0)
+        self.home_board.set_preferred_square(42)
+        self.home_board.setFixedSize(42 * 8, 42 * 8)
         self.home_board.set_rounded(True)
         bx.addWidget(self.home_board)
         self.home_board_cap = QtWidgets.QLabel("")
         self.home_board_cap.setWordWrap(True)
         bx.addWidget(self.home_board_cap)
-        side.addWidget(self.home_board_box)
-        side.addSpacing(20)
+        bx.addStretch(1)
+        self.home_board_box.setFixedWidth(42 * 8)
+        hero.addWidget(self.home_board_box, 0, QtCore.Qt.AlignTop)
+        root.addWidget(self.due_hero)
+        root.addSpacing(30)
+        columns = QtWidgets.QHBoxLayout()
+        columns.setSpacing(48)
+        root.addLayout(columns, 1)
+        self.due_short = QtWidgets.QWidget()
+        self.due_short.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Ignored)
+        short = QtWidgets.QVBoxLayout(self.due_short)
+        short.setContentsMargins(0, 0, 0, 0)
+        short.setSpacing(0)
+        lh = QtWidgets.QHBoxLayout()
+        h2 = QtWidgets.QLabel(t("Heute fällig", "Due today"))
+        h2.setObjectName("h2")
+        lh.addWidget(h2)
+        lh.addStretch(1)
+        self.home_all_btn = QtWidgets.QPushButton("")
+        self.home_all_btn.setObjectName("tlink")
+        self.home_all_btn.setCursor(QtCore.Qt.PointingHandCursor)
+        self.home_all_btn.clicked.connect(lambda: self._set_due_full(True))
+        lh.addWidget(self.home_all_btn)
+        short.addLayout(lh)
+        self.home_rows = QtWidgets.QVBoxLayout()
+        self.home_rows.setSpacing(0)
+        short.addLayout(self.home_rows)
+        short.addStretch(1)
+        columns.addWidget(self.due_short, 1)
+        self._home_due_rows: list = []
+        self._home_fit_n = -1
+        self._due_full = False
+        self.due_full = QtWidgets.QWidget()
+        outer = QtWidgets.QVBoxLayout(self.due_full)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+        back = QtWidgets.QPushButton(t("‹ Zurück zur Übersicht", "‹ Back to the overview"))
+        back.setObjectName("linkbtn")
+        back.setCursor(QtCore.Qt.PointingHandCursor)
+        back.clicked.connect(lambda: self._set_due_full(False))
+        outer.addWidget(back, 0, QtCore.Qt.AlignLeft)
+        self.due_overview_forecast = self._plain_label("")
+        self.due_overview_forecast.setObjectName("hint")
+        self.due_overview_forecast.setTextFormat(QtCore.Qt.RichText)
+        outer.addWidget(self.due_overview_forecast)
+        self.due_rules_toggle = QtWidgets.QPushButton(t("▸ So wird gezählt", "▸ How this is counted"))
+        self.due_rules_toggle.setObjectName("linkbtn")
+        self.due_rules_toggle.setCursor(QtCore.Qt.PointingHandCursor)
+        outer.addWidget(self.due_rules_toggle, 0, QtCore.Qt.AlignLeft)
+        self.due_overview_rules = self._plain_label("")      # wie die Zahlen zustande kommen
+        self.due_overview_rules.setObjectName("rowsub")
+        self.due_overview_rules.setWordWrap(True)
+        self.due_overview_rules.setVisible(False)
+        outer.addWidget(self.due_overview_rules)
+
+        def _toggle_rules() -> None:
+            on = not self.due_overview_rules.isVisible()
+            self.due_overview_rules.setVisible(on)
+            self.due_rules_toggle.setText(t("▾ So wird gezählt", "▾ How this is counted") if on
+                                          else t("▸ So wird gezählt", "▸ How this is counted"))
+        self.due_rules_toggle.clicked.connect(_toggle_rules)
+        # Kopfzeile der Tabelle
+        self.due_table_head = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(self.due_table_head)
+        hl.setContentsMargins(8, 0, 8, 4)
+        self.due_count_lbl = QtWidgets.QLabel("")
+        self.due_count_lbl.setObjectName("hint")
+        hl.addWidget(self.due_count_lbl, 1)
+        for text, width in ((t("Farbe", "Colour"), self._DUE_COL_COLOUR), (t("Fällig", "Due"), self._DUE_COL_DUE),
+                            ("", self._DUE_COL_BTN)):
+            h = QtWidgets.QLabel(text)
+            h.setObjectName("hint")
+            h.setFixedWidth(width)
+            if text == t("Fällig", "Due"):
+                h.setAlignment(QtCore.Qt.AlignRight)
+                h.setContentsMargins(0, 0, 18, 0)
+            hl.addWidget(h)
+        outer.addWidget(self.due_table_head)
+        self.due_overview_list = QtWidgets.QListWidget()
+        self.due_overview_list.setObjectName("plainlist")
+        self.due_overview_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.due_overview_list.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
+        outer.addWidget(self.due_overview_list, 1)
+        columns.addWidget(self.due_full, 1)
+        self.due_full.setVisible(False)
         self.home_stats = QtWidgets.QWidget()
         right = QtWidgets.QVBoxLayout(self.home_stats)
         right.setContentsMargins(0, 0, 0, 0)
@@ -2327,49 +2408,107 @@ class MainWindow(QtWidgets.QMainWindow):
         right.addWidget(self.home_rep_note)
         self._home_stat_labels = [QtWidgets.QLabel("0") for _ in range(3)]   # Kennzahlen (unsichtbar, für Tests/Texte)
         right.addStretch(1)
-        side.addWidget(self.home_stats)
-        side.addStretch(1)
-        columns.addWidget(right_box, 0)
-        self.due_rules_toggle = QtWidgets.QPushButton(t("▸ So wird gezählt", "▸ How this is counted"))
-        self.due_rules_toggle.setObjectName("linkbtn")
-        self.due_rules_toggle.setCursor(QtCore.Qt.PointingHandCursor)
-        outer.addWidget(self.due_rules_toggle, 0, QtCore.Qt.AlignLeft)
-        self.due_overview_rules = self._plain_label("")      # wie die Zahlen zustande kommen
-        self.due_overview_rules.setObjectName("rowsub")
-        self.due_overview_rules.setWordWrap(True)
-        self.due_overview_rules.setVisible(False)
-        outer.addWidget(self.due_overview_rules)
-
-        def _toggle_rules() -> None:
-            on = not self.due_overview_rules.isVisible()
-            self.due_overview_rules.setVisible(on)
-            self.due_rules_toggle.setText(t("▾ So wird gezählt", "▾ How this is counted") if on
-                                          else t("▸ So wird gezählt", "▸ How this is counted"))
-        self.due_rules_toggle.clicked.connect(_toggle_rules)
-        outer.addSpacing(10)
-        # Kopfzeile der Tabelle
-        self.due_table_head = QtWidgets.QWidget()
-        hl = QtWidgets.QHBoxLayout(self.due_table_head)
-        hl.setContentsMargins(8, 0, 8, 4)
-        self.due_count_lbl = QtWidgets.QLabel("")
-        self.due_count_lbl.setObjectName("hint")
-        hl.addWidget(self.due_count_lbl, 1)
-        for text, width in ((t("Farbe", "Colour"), self._DUE_COL_COLOUR), (t("Fällig", "Due"), self._DUE_COL_DUE),
-                            ("", self._DUE_COL_BTN)):
-            h = QtWidgets.QLabel(text)
-            h.setObjectName("hint")
-            h.setFixedWidth(width)
-            if text == t("Fällig", "Due"):
-                h.setAlignment(QtCore.Qt.AlignRight)
-                h.setContentsMargins(0, 0, 18, 0)
-            hl.addWidget(h)
-        outer.addWidget(self.due_table_head)
-        self.due_overview_list = QtWidgets.QListWidget()
-        self.due_overview_list.setObjectName("plainlist")
-        self.due_overview_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.due_overview_list.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
-        outer.addWidget(self.due_overview_list, 1)
+        self.home_stats.setFixedWidth(42 * 8)
+        columns.addWidget(self.home_stats, 0, QtCore.Qt.AlignTop)
+        self._due_page = page
+        page.installEventFilter(self)
         return page
+
+    def _set_due_full(self, full: bool) -> None:
+        self._due_full = full
+        # Erst ausblenden, dann einblenden: sonst verlangt die Seite kurz alles nebeneinander
+        # und das Fenster wird breiter (und bleibt es).
+        parts = [(self.due_full, full), (self.due_short, not full), (self.due_hero, not full),
+                 (self.home_stats, not full and bool(self.tree_store.all()))]
+        for widget, show in sorted(parts, key=lambda p: p[1]):
+            widget.setVisible(show)
+        if full:                                 # Zeilenbreiten hängen von der jetzt sichtbaren Liste ab
+            self._refresh_due_overview_now()
+        else:
+            QtCore.QTimer.singleShot(0, self._fit_home_rows)
+
+    def eventFilter(self, obj, event):  # noqa: N802 — Qt-Name
+        if obj is getattr(self, "_due_page", None) and event.type() in (QtCore.QEvent.Resize, QtCore.QEvent.Show):
+            QtCore.QTimer.singleShot(0, self._fit_home_rows)
+        return super().eventFilter(obj, event)
+
+    def _fit_home_rows(self) -> None:
+        n = self._home_row_count(len(self._home_due_rows))
+        if n != self._home_fit_n:
+            self._render_home_rows()
+
+    def _home_row_count(self, total: int) -> int:
+        """So viele Zeilen, wie bis zur Unterkante passen — nie eine angeschnittene."""
+        if not self.due_short.isVisible():
+            return min(total, 6)
+        room = self.due_short.height() - 40 - 40          # Überschrift, Tabellenkopf
+        return max(min(total, 1), min(total, room // 49))
+
+    def _render_home_rows(self) -> None:
+        rows = self._home_due_rows
+        while self.home_rows.count():
+            it = self.home_rows.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()
+                it.widget().deleteLater()
+        n = self._home_fit_n = self._home_row_count(len(rows))
+        if not rows:
+            text = (t("Nichts fällig — schau morgen wieder vorbei.", "Nothing due — come back tomorrow.")
+                    if self.tree_store.all() else
+                    t("Noch kein Repertoire — lade eine PGN-Datei unter Einstellungen → Geladene Dateien.",
+                      "No repertoire yet — load a PGN file under Settings → Loaded files."))
+            lab = self._plain_label(text)
+            lab.setObjectName("hint")
+            lab.setWordWrap(True)
+            self.home_rows.addWidget(lab)
+            return
+        head = QtWidgets.QWidget()
+        hl = QtWidgets.QHBoxLayout(head)
+        hl.setContentsMargins(0, 10, 9, 6)
+        hl.setSpacing(8)
+        head.setMinimumHeight(40)
+        for text, width, align in ((t("Eröffnung", "Opening"), 0, QtCore.Qt.AlignLeft),
+                                   (t("Farbe", "Colour"), 72, QtCore.Qt.AlignLeft),
+                                   (t("Fällig", "Due"), 48, QtCore.Qt.AlignRight)):
+            lab = QtWidgets.QLabel(text)
+            lab.setObjectName("thead")
+            lab.setMinimumHeight(22)
+            if width:
+                lab.setFixedWidth(width)
+            lab.setAlignment(align | QtCore.Qt.AlignVCenter)
+            hl.addWidget(lab, 0 if width else 1)
+        hl.addSpacing(64)
+        self.home_rows.addWidget(head)
+        muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
+        for r in rows[:n]:
+            tree = r["tree"]
+            row = QtWidgets.QFrame()
+            row.setObjectName("trow")
+            rl = QtWidgets.QHBoxLayout(row)
+            rl.setContentsMargins(0, 6, 0, 6)
+            rl.setSpacing(8)
+            found = re.match(r"^([A-E]\d\d) · (.*)$", self._tname(tree))
+            name = (NameCodeLabel(found.group(2), found.group(1), muted) if found
+                    else NameCodeLabel(self._tname(tree), "", muted))
+            name.setObjectName("trname")
+            rl.addWidget(name, 1)
+            colour = QtWidgets.QLabel(t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black"))
+            colour.setFixedWidth(72)
+            rl.addWidget(colour)
+            now = r["due"] + r["recall"]
+            count = QtWidgets.QLabel(str(now) if now else t(f"{r['new']} neu", f"{r['new']} new"))
+            count.setObjectName("trcount")
+            count.setFixedWidth(48)
+            count.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            rl.addWidget(count)
+            go = QtWidgets.QPushButton(t("Üben", "Train"))
+            go.setObjectName("tlink")
+            go.setCursor(QtCore.Qt.PointingHandCursor)
+            go.setFixedSize(64, 28)
+            go.clicked.connect(lambda _c=False, tr=tree: self._start_due_session(only_tree=tr))
+            rl.addWidget(go)
+            row.setFixedHeight(49)
+            self.home_rows.addWidget(row)
 
     _DUE_COL_COLOUR = 80
     _DUE_COL_DUE = 70
@@ -2483,6 +2622,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return w
 
     def _open_due_overview(self) -> None:
+        self._set_due_full(False)                  # immer mit der Übersicht beginnen
         self._show_refreshed(11, self._refresh_due_overview)
 
     def _refresh_due_overview(self) -> None:
@@ -2541,8 +2681,12 @@ class MainWindow(QtWidgets.QMainWindow):
             "What you get wrong or had forgotten can stay due — so the number may even go up while you practise."))
         self.due_overview_rules.setText("\n".join(rules))
 
-        self.due_overview_all_btn.setText(t(f"Alle {total} üben", f"Train all {total}") if total
-                                          else t("Alle üben", "Train all"))
+        # Kurztabelle: die Eröffnungen mit dem meisten Fälligen zuerst (bzw. mit Neuem).
+        short = [r for r in rows if r["due"] + r["recall"] + r["new"]]
+        self._home_due_rows = sorted(short, key=lambda r: (-(r["due"] + r["recall"]), -r["new"], self._tname(r["tree"])))
+        self._render_home_rows()
+        self.home_all_btn.setText(t(f"Alle {len(rows)} Eröffnungen zeigen", f"Show all {len(rows)} openings"))
+        self.home_all_btn.setVisible(bool(rows))
         self.due_overview_all_btn.setToolTip(self._round_text(due_n, new_n, recall_n) if total else "")
         self.due_overview_all_btn.setEnabled(total > 0)
         n_due_rows = sum(1 for r in rows if r.get("due", 0) > 0)
@@ -3539,7 +3683,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_due_btn.setVisible(has_rep)
         self.home_weak.setVisible(has_rep and weak > 0)
         self.home_blitz.setVisible(has_rep)
-        self.home_stats.setVisible(has_rep)
+        self.home_stats.setVisible(has_rep and not self._due_full)
 
     def _set_due_badge(self, total: int) -> None:
         if getattr(self, "_nav_badge", None) is not None:
@@ -6293,6 +6437,8 @@ class MainWindow(QtWidgets.QMainWindow):
         ui_style.apply_app_rules(UI_THEMES[code])
         pal = UI_THEMES[code]
         set_ui_palette(pal["muted"], pal["border"], pal["neutral"])
+        if getattr(self, "due_short", None) is not None:   # ECO-Codes tragen die Farbe im Text
+            self._render_home_rows()
         # Die vom Nutzer gewählte Brettfarbe BLEIBT (Hell/Dunkel wechselt nur die
         # Oberfläche, nicht das Brett). Alle selbst gemalten Widgets neu zeichnen —
         # Bretter UND die Balken (Bewertung/Mastery/WDL), die der Palette folgen.
