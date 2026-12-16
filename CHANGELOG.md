@@ -7,6 +7,11 @@ version are on the [Releases page](https://github.com/vancoeur/chess-opening-tra
 The interface is bilingual (English/German); version numbers follow
 `MAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+**Changed: »Due today« looks like the former start page again:** headline, buttons and next position on top, the
+openings with most due below and your repertoire beside them; the full list is one click away.
+
 ## [1.7.0] — 2026-12-16
 
 A large release: a new look, a much faster start, a restructured start page, the theory analysis

@@ -106,12 +106,15 @@ drei Wege: **PGN-Datei laden**, **selbst ziehen** (Editor) oder **Beispiele lade
 ![Heute fällig](handbuch/02_heute_faellig.png)
 
 Oben steht, wie viele Stellungen **heute fällig** sind, darunter die Knöpfe:
-**„Alle N üben"** startet die Tagessitzung, **„Schwächen üben"** (siehe 4.4) und
-**„Blitz starten"** (siehe 4.5). Die Tabelle zeigt je Eröffnung, wie viel fällig ist, mit
-eigenem **„Üben"**-Knopf; unter **„So wird gezählt"** steht, wie die Zahlen zustande kommen.
-Rechts siehst du die nächste fällige Stellung am Brett und **„Dein Repertoire"** (wie viele
-Eröffnungen sitzen, wackeln oder neu sind). Du erreichst die Seite über die Seitenleiste
-(**Üben → Heute fällig**); **⌘D** startet die Sitzung direkt.
+**„Heute üben"** startet die Tagessitzung, **„Schwächen üben"** (siehe 4.4) und
+**„Blitz starten"** (siehe 4.5). Daneben siehst du die nächste fällige Stellung am Brett.
+
+Die Tabelle darunter zeigt die Eröffnungen mit dem **meisten Fälligen**, jede mit eigenem
+**„Üben"**-Knopf; so viele, wie ins Fenster passen. Rechts daneben **„Dein Repertoire"** (wie
+viele Eröffnungen sitzen, wackeln oder neu sind). **„Alle … Eröffnungen zeigen"** öffnet die
+vollständige Liste mit Zugfolgen, der Vorschau auf die nächsten sieben Tage und **„So wird
+gezählt"**; **„‹ Zurück zur Übersicht"** führt wieder zurück. Du erreichst die Seite über die
+Seitenleiste (**Üben → Heute fällig**); **⌘D** startet die Sitzung direkt.
 
 ### 4.2 Die Übe-Ansicht (Abfrage)
 
@@ -134,7 +137,7 @@ sie in **einem Durchgang** („Linie 3 von 13").
 „Schwächen üben", „Blitz" und das Üben einzelner Stellungen bleiben Einzelstellungen.
 
 **Aufhören und später weitermachen:** Jede Antwort wird sofort gespeichert. Beendest du die
-App mitten in der Runde, macht „Alle … üben" beim nächsten Start dort weiter: Erledigtes
+App mitten in der Runde, macht „Heute üben" beim nächsten Start dort weiter: Erledigtes
 ist weg, Fehler sind noch fällig. Hast du neue Züge gelernt, deren Nachfrage am Rundenende
 durch das Beenden ausgefallen ist, kommt diese Nachfrage am **selben Tag** beim nächsten
 Start („Dazu 3 eben gelernte Züge zur Nachfrage"). „Heute fällig" zeigt außerdem
