@@ -5,7 +5,7 @@ und meldet jede Stelle, an der der Text nicht vollständig in sein Element passt
 (abgeschnitten, übergelaufen oder mit »…« gekürzt, obwohl das nicht gewollt ist)."""
 from __future__ import annotations
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from qt_app.ui_style import Combo
 
@@ -82,6 +82,26 @@ def text_overflows(root: QtWidgets.QWidget) -> list[str]:
         if lab.height() + 1 < fm.height() * lines or (vis and vis + 1 < min(lab.height(), fm.height())):
             out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {min(lab.height(), vis or lab.height())} px < "
                        f"Schrift {fm.height()} px (unten abgeschnitten)")
+    # formatierte, einzeilige Beschriftung: breiter als ihr Platz -> Text läuft in die Nachbarspalte
+    for lab in root.findChildren(QtWidgets.QLabel):
+        if _visible(lab) and not lab.wordWrap() and "<" in lab.text() and lab.width() + 2 < lab.sizeHint().width():
+            out.append(f"Beschriftung »{lab.text()[:50]}«: {lab.width()} px < {lab.sizeHint().width()} px")
+    # Listenzeilen: ragt etwas aus der Zeile seitlich über die Liste hinaus?
+    for view in root.findChildren(QtWidgets.QListWidget):
+        if not _visible(view):
+            continue
+        port = view.viewport()
+        for i in range(view.count()):
+            row = view.itemWidget(view.item(i))
+            if row is None:
+                continue
+            cut = [c for c in row.findChildren(QtWidgets.QWidget)
+                   if c.isVisibleTo(row) and c.width() > 0
+                   and c.mapTo(port, QtCore.QPoint(c.width(), 0)).x() > port.width() + 1]
+            if cut:
+                what = next((c.text() for c in cut if isinstance(c, QtWidgets.QLabel)), type(cut[0]).__name__)
+                out.append(f"Listenzeile {i}: »{what[:50]}« ragt rechts aus der Liste")
+                break
     # seitliches Scrollen in Listen/Tabellen/Textansichten (Achims Regel: nie)
     for sa in root.findChildren(QtWidgets.QAbstractScrollArea):
         if _visible(sa) and isinstance(sa, (QtWidgets.QAbstractItemView, QtWidgets.QTextEdit)) \

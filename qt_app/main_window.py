@@ -6947,8 +6947,7 @@ class MainWindow(QtWidgets.QMainWindow):
             box = QtWidgets.QVBoxLayout()
             box.setSpacing(2)
             if first:
-                name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{theme['muted']}; font-weight:400'>{code}</span>" if code else ""))
-                name.setTextFormat(QtCore.Qt.RichText)
+                name = NameCodeLabel(nm, code, theme['muted'])
                 name.setObjectName("duename")
                 name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
                 box.addWidget(name)
@@ -7613,8 +7612,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if len(full) > 6 and full[3:6] == " · ":
             code, nm = full.split(" · ", 1)
         muted = UI_THEMES[self._ui_theme]["muted"]
-        name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{muted}; font-weight:400'>{code}</span>" if code else ""))
-        name.setTextFormat(QtCore.Qt.RichText)
+        name = NameCodeLabel(nm, code, muted)
         name.setObjectName("duename")
         name.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         box = QtWidgets.QVBoxLayout()
@@ -7671,7 +7669,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_tree_drill(tree)
 
     # ---- Lichess-Eröffnungsexplorer ------------------------------------
-    _EXP_COLS = (70, 80, 150, 240)     # Zug | Anteil % | Anzahl+Balken (Rest) | Gewinn-Verteilung
+    _EXP_COLS = (56, 60, 130, 190)     # Zug | Anteil % | Anzahl+Balken (Rest) | Gewinn-Verteilung
 
     def _build_explorer_page(self) -> QtWidgets.QWidget:
         """»Eröffnungs-Explorer« wie im Entwurf: Brett links, rechts Titel, Zusammenfassung, Zugtabelle."""
@@ -8680,8 +8678,7 @@ class MainWindow(QtWidgets.QMainWindow):
         code, nm = "", full
         if len(full) > 6 and full[3:6] == " · ":
             code, nm = full.split(" · ", 1)
-        name = QtWidgets.QLabel(_html.escape(nm) + (f" <span style='color:{theme['muted']}; font-weight:400'>{code}</span>" if code else ""))
-        name.setTextFormat(QtCore.Qt.RichText)
+        name = NameCodeLabel(nm, code, theme['muted'])
         name.setObjectName("duename")
         name.setWordWrap(True)
         played = problem.get("played")
@@ -8818,9 +8815,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if len(title) > 6 and title[3:6] == " · ":
             code, nm = title.split(" · ", 1)
         muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
-        name = QtWidgets.QLabel(("📝  " if has_note else "") + _html.escape(nm) +
-                                (f" <span style='color:{muted}; font-weight:400'>{code}</span>" if code else ""))
-        name.setTextFormat(QtCore.Qt.RichText)
+        name = NameCodeLabel(("📝  " if has_note else "") + nm, code, muted)
         name.setObjectName("duename")
         if has_note:
             name.setToolTip(self.line_notes.note_of(line.source_name, line.name))

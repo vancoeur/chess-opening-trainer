@@ -95,6 +95,13 @@ def test_audit_finds_planted_overflows():
     assert any("Knopf" in p for p in probs) and any("Beschriftung" in p for p in probs)
 
 
+# Die längsten ECO-Namen aus echten Repertoires (A29, B22, B78): daran lief die Zeile über.
+LONG_NAMES = "".join(f'\n\n[Event "{n}"]\n\n{m} *\n' for n, m in (
+    ("Englisch", "1. c4 e5 2. Nc3 Nf6 3. g3 d5 4. cxd5 Nxd5 5. Bg2 Nb6 6. Nf3 Nc6"),
+    ("Alapin", "1. e4 c5 2. c3 Nf6 3. e5 Nd5 4. d4 cxd4 5. Nf3 Nc6 6. cxd4 d6"),
+    ("Drache", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6 6. Be3 Bg7")))
+
+
 @pytest.mark.parametrize("lang", ["de", "en"])
 def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
     """Achims Regel auf allen Seiten, MacBook-Größe, beide Sprachen (Testrepertoire)."""
@@ -110,7 +117,7 @@ def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
     i18n.set_language(lang)
     win._apply_language_live()
     pgn = tmp_path / "Weiss.pgn"
-    pgn.write_text(PGN)
+    pgn.write_text(PGN + LONG_NAMES)          # mit winzigen Daten fällt kein Überlauf auf
     win._add_pgn_source(str(pgn))
     win._assign_side_for_file("Weiss.pgn", "white")
     monkeypatch.setattr(win, "_explorer_fetch", lambda fen: None)
@@ -120,7 +127,8 @@ def test_no_text_leaves_its_box_on_any_page(tmp_path, monkeypatch, lang):
     found = []
     for opener in (win._open_home, win._open_due_overview, win._open_repertoire_tree, win._open_library,
                    win._open_editor, win._open_progress, win._open_stats, win._open_game_review, win._open_tuv,
-                   win._open_explorer, win._open_sparring, win._open_theory):
+                   win._open_explorer, win._open_sparring, win._open_theory, win._open_settings,
+                   win._open_sources_page, win._open_profiles_page, win._open_new_version_page):
         opener()
         for _ in range(3):
             _app.processEvents()

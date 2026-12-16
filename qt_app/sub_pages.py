@@ -397,8 +397,10 @@ class NewVersionPage(QtWidgets.QScrollArea):
         self.moves = win._lbl("hint", "")
         self.moves.setWordWrap(True)
         right.addWidget(self.moves)
-        right.addWidget(win._lbl("hint", t("Orangefarbener Pfeil: bisheriger Zug. Blauer Pfeil: neuer Zug.",
-                                           "Orange arrow: current move. Blue arrow: new move.")))
+        legend = win._lbl("hint", t("Orangefarbener Pfeil: bisheriger Zug. Blauer Pfeil: neuer Zug.",
+                                    "Orange arrow: current move. Blue arrow: new move."))
+        legend.setWordWrap(True)
+        right.addWidget(legend)
         right.addStretch(1)
         side = QtWidgets.QWidget()
         side.setLayout(right)
