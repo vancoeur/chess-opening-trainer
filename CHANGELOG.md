@@ -12,6 +12,9 @@ The interface is bilingual (English/German); version numbers follow
 **Changed: »Due today« looks like the former start page again:** headline, buttons and next position on top, the
 openings with most due below and your repertoire beside them; the full list is one click away.
 
+**Fixed: the board no longer jumps to a bigger size while practising.** A long move list or note now scrolls
+instead of stretching the window.
+
 ## [1.7.0] — 2026-12-16
 
 A large release: a new look, a much faster start, a restructured start page, the theory analysis

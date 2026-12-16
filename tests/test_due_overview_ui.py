@@ -186,3 +186,23 @@ def test_full_list_and_back_keep_the_window_width(tmp_path, monkeypatch):
     win._open_due_overview()                    # wieder die Übersicht
     app.processEvents()
     assert not win._due_full and win.width() == width
+
+
+def test_long_move_list_does_not_grow_the_practice_page(tmp_path, monkeypatch):
+    """Sonst wächst beim Üben das Fenster und das Brett springt größer (Achim 2026-12-16)."""
+    from PySide6 import QtWidgets
+    import qt_app.main_window as mw
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    win = mw.MainWindow()
+    page = win.stack.widget(10)
+    win.tree_drill_line.setText("1.e4 e5")
+    app.processEvents()
+    short = page.minimumSizeHint().height()
+    win.tree_drill_line.setText(" ".join(f"{n}.Nf3 Nf6" for n in range(1, 41)))
+    win.tree_drill_note.setText("Eine sehr lange Idee. " * 80)
+    win.tree_drill_note.setVisible(True)
+    app.processEvents()
+    assert page.minimumSizeHint().height() <= max(short, 500)

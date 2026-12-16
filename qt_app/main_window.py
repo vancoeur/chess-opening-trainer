@@ -41,7 +41,7 @@ from qt_app.board_view import (
 from qt_app import i18n
 from qt_app import fonts
 from qt_app.board_panel import BoardPanel, EvalService
-from qt_app.ui_blocks import ElidedLabel, MoveGrid, NameCodeLabel, ThinProgress
+from qt_app.ui_blocks import CappedScroll, ElidedLabel, MoveGrid, NameCodeLabel, ThinProgress
 from qt_app.fonts import qss
 from qt_app import ui_style
 from qt_app.i18n import n_, plural_, t
@@ -1979,7 +1979,8 @@ class MainWindow(QtWidgets.QMainWindow):
         zh = QtWidgets.QLabel(t("Zugfolge", "Move list"))
         zh.setObjectName("zugtitle")
         zb.addWidget(zh)
-        zb.addWidget(self.tree_drill_line)
+        move_list = CappedScroll(self.tree_drill_line, follow_end=True)
+        zb.addWidget(move_list)
         self.drill_zugbox = zug_box
         side.addWidget(zug_box)
         # »Idee zu dieser Stellung«: Kommentar des vorgesehenen Zuges (falls vorhanden).
@@ -2075,7 +2076,12 @@ class MainWindow(QtWidgets.QMainWindow):
         side.insertLayout(0, head)
         side.insertWidget(0, self.drill_free_head)
         side.addStretch(1)
-        layout.addLayout(side, 4)
+        column = QtWidgets.QWidget()              # ganze Spalte rollt, statt das Fenster zu dehnen
+        column.setLayout(side)
+        side.setContentsMargins(0, 0, 0, 0)
+        self.drill_column = CappedScroll(column, min_height=320)
+        self.drill_column.shrink_first = move_list
+        layout.addWidget(self.drill_column, 4)
         return page
 
     def _page_shortcut(self, page: QtWidgets.QWidget, keys, slot) -> None:

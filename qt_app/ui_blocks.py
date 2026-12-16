@@ -76,6 +76,63 @@ class MoveGrid(QtWidgets.QWidget):
         self._grid.setRowStretch(max(r + 2, 1), 1)
 
 
+class CappedScroll(QtWidgets.QScrollArea):
+    """Rollfeld um einen wachsenden Inhalt: so hoch wie der Inhalt, solange Platz ist, sonst rollt
+    es. So kann eine lange Zugfolge oder Notiz das Fenster nicht höher drücken (sonst sprang beim
+    Üben das Brett auf eine größere Stufe). ``follow_end`` zeigt immer das Ende (letzter Zug)."""
+
+    def __init__(self, content: QtWidgets.QWidget, min_height: int = 120, follow_end: bool = False,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self._min, self._follow = min_height, follow_end
+        self.shrink_first = None      # Teil des Inhalts, der schrumpft, bevor dieses Feld rollt
+        self.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.setWidgetResizable(True)
+        self.setWidget(content)
+        self.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.setSizePolicy(QtWidgets.QSizePolicy.Preferred,
+                           QtWidgets.QSizePolicy.Maximum if follow_end else QtWidgets.QSizePolicy.Preferred)
+        content.installEventFilter(self)
+        if follow_end:
+            self.verticalScrollBar().rangeChanged.connect(lambda _lo, _hi: self._to_end())
+
+    def _to_end(self) -> None:
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+
+    def sizeHint(self) -> QtCore.QSize:  # noqa: N802
+        hint = self.widget().sizeHint()
+        return QtCore.QSize(hint.width(), hint.height())
+
+    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802
+        hint = self.widget().sizeHint()
+        return QtCore.QSize(self.widget().minimumSizeHint().width(), min(hint.height(), self._min))
+
+    def _shrink(self) -> None:
+        part, content = self.shrink_first, self.widget()
+        if part is None:
+            return
+        width = self.viewport().width()
+        natural = content.heightForWidth(width) if content.hasHeightForWidth() else content.sizeHint().height()
+        now = min(part.sizeHint().height(), part.maximumHeight())
+        cap = max(120, self.viewport().height() - (natural - now))
+        if cap != part.maximumHeight():
+            part.setMaximumHeight(cap)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QtCore.QTimer.singleShot(0, self, self._shrink)
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if obj is self.widget() and event.type() == QtCore.QEvent.LayoutRequest:
+            self.updateGeometry()
+            if self._follow:                     # neuer Inhalt: wieder ans Ende, auch gleich hoch
+                QtCore.QTimer.singleShot(0, self, self._to_end)
+            else:
+                QtCore.QTimer.singleShot(0, self, self._shrink)
+        return super().eventFilter(obj, event)
+
+
 class ThinProgress(QtWidgets.QWidget):
     """Dünner Fortschrittsbalken (8 px, abgerundet) wie im Entwurf."""
 
