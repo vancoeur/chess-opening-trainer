@@ -21,18 +21,17 @@ def test_new_user_sees_sample_prompt(tmp_path, monkeypatch):
     win._open_home()
     assert win.stack.currentIndex() == 12
     assert not win.home_sample_btn.isHidden()    # Beispiel-Knopf sichtbar
-    assert win.home_due_btn.isHidden()           # keine Tagesaktion
+    win._open_due_overview()
+    assert win.home_due_btn.isHidden()           # auf »Heute fällig« keine Tagesaktion
 
 
-def test_new_user_sees_three_step_onboarding(tmp_path, monkeypatch):
+def test_new_user_sees_three_ways_to_start(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)              # kein Repertoire
     win._open_home()
-    assert not win.home_empty.isHidden()           # Erst-Einstiegs-Kärtchen
-    assert not win.home_load_btn.isHidden()        # »PGN laden«-Knopf da
-    txt = " ".join(l.text() for l in win.home_new_hint.findChildren(QtWidgets.QLabel))
-    assert ("Repertoire laden" in txt or "Load a repertoire" in txt)
-    assert ("Farbe zuordnen" in txt or "Assign a colour" in txt)
-    assert ("Täglich üben" in txt or "Practise daily" in txt)
+    assert not win.home_empty.isHidden()
+    assert win.home_gap.isHidden()
+    for btn in (win.home_load_btn, win.home_enter_btn, win.home_sample_btn):
+        assert not btn.isHidden()
 
 
 def test_loading_samples_dismisses_onboarding(tmp_path, monkeypatch):
@@ -42,7 +41,9 @@ def test_loading_samples_dismisses_onboarding(tmp_path, monkeypatch):
     win._load_sample_lines()                       # Beispiele laden
     win._open_home()
     assert win.home_empty.isHidden()               # Erst-Einstieg verschwindet
-    assert not win.home_due_btn.isHidden()         # Tagesaktion erscheint
+    assert not win.home_gap.isHidden()             # Aufbau-Seite erscheint
+    win._open_due_overview()
+    assert not win.home_due_btn.isHidden()         # Tagesaktion auf »Heute fällig«
 
 
 def test_with_repertoire_shows_train_button(tmp_path, monkeypatch):
@@ -52,12 +53,38 @@ def test_with_repertoire_shows_train_button(tmp_path, monkeypatch):
     nid = tr.add_child(tr.root_id, "e2e4").id
     tr.add_child(nid, "c7c6")                     # fällige Schwarz-Stellung
     win.tree_store.add(tr)
-    win._open_home()
-    assert not win.home_due_btn.isHidden()        # Tagesaktion sichtbar
-    assert win.home_due_btn.isEnabled()           # und aktiv (etwas fällig/neu)
-    assert win.home_sample_btn.isHidden()         # kein Beispiel-Hinweis
-    low = win.home_forecast.text().lower()
+    win._open_due_overview()
+    assert not win.home_due_btn.isHidden() and win.home_due_btn.isEnabled()
     assert "heute" in win.home_headline.text().lower() or "today" in win.home_headline.text().lower()
+
+
+def test_home_shows_first_gap_and_opens_editor_there(tmp_path, monkeypatch):
+    from opening_trainer.repertoire_tree import RepertoireTree
+    win = _win(tmp_path, monkeypatch)
+    tr = RepertoireTree.new("Caro", "white")
+    nid = tr.add_child(tr.root_id, "e2e4").id
+    end = tr.add_child(nid, "c7c6").id            # Weiß am Zug, keine Antwort
+    win.tree_store.add(tr)
+    win._open_home()
+    assert not win.home_gap.isHidden()
+    assert "1.e4 c6" in win.home_gap_line.text()
+    assert win.home_gap_next_btn.isHidden()       # nur eine Lücke
+    win.home_gap_add_btn.click()
+    assert win.stack.currentIndex() == 9
+    assert win.editor_tree is tr and win.editor_node == end
+
+
+def test_position_continued_in_another_chapter_is_no_gap(tmp_path, monkeypatch):
+    from opening_trainer.repertoire_tree import RepertoireTree
+    win = _win(tmp_path, monkeypatch)
+    for name, moves in (("Kurz", ["e2e4", "c7c6"]), ("Lang", ["e2e4", "c7c6", "d2d4"])):
+        tr = RepertoireTree.new(name, "white")
+        nid = tr.root_id
+        for u in moves:
+            nid = tr.add_child(nid, u).id
+        win.tree_store.add(tr)
+    win._open_home()
+    assert win._home_gaps == []
 
 
 def _win_with_due(tmp_path, monkeypatch):
@@ -67,21 +94,15 @@ def _win_with_due(tmp_path, monkeypatch):
     nid = tr.add_child(tr.root_id, "e2e4").id
     tr.add_child(nid, "c7c6")                     # neue Schwarz-Stellung -> heute übbar
     win.tree_store.add(tr)
-    win._open_home()
     return win
 
 
-def test_home_train_today_starts_session_directly(tmp_path, monkeypatch):
+def test_due_page_train_button_starts_session_directly(tmp_path, monkeypatch):
     win = _win_with_due(tmp_path, monkeypatch)
+    win._open_due_overview()
     assert win.home_due_btn.isEnabled()
     win.home_due_btn.click()
-    assert win.stack.currentIndex() == 10        # DIREKT in die Sitzung, kein Umweg über 11
-
-
-def test_home_breakdown_link_opens_overview(tmp_path, monkeypatch):
-    win = _win_with_due(tmp_path, monkeypatch)
-    win.home_breakdown_btn.click()
-    assert win.stack.currentIndex() == 11        # Aufschlüsselung pro Eröffnung (entmachtet)
+    assert win.stack.currentIndex() == 10
 
 
 def _black_caro(win):
@@ -112,14 +133,14 @@ def test_repertoires_card_counts_named_openings_not_chapters(tmp_path, monkeypat
     # Lehrmaterial zählt NICHT als Repertoire:
     add("Instructive Game #1 A - B", ["e2e4", "c7c6", "d2d4"])
 
-    win._open_home()
+    win._open_due_overview()
     assert win._home_stat_labels[0].text() == "2"   # Repertoires = 2 Eröffnungen, nicht 4 Kapitel
 
 
 def test_weak_card_hidden_without_errors(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
     _black_caro(win)                              # Repertoire, aber keine Fehler
-    win._open_home()
+    win._open_due_overview()
     assert win.home_weak.isHidden()               # nichts wacklig -> Karte weg
 
 
@@ -132,7 +153,7 @@ def test_weak_card_shows_and_drills_open_errors(tmp_path, monkeypatch):
     win.stats_store.add_event(
         source_name="s", line_name="l", fen_before=board.fen(),
         expected_san="c6", played_san="e6", correct=False)   # offener Fehler
-    win._open_home()
+    win._open_due_overview()
     assert not win.home_weak.isHidden()           # Schwächen-Karte sichtbar
     assert "1" in win.home_weak_label.text()      # Zähler zeigt die eine Stellung
 
@@ -161,7 +182,7 @@ def test_weak_card_text_is_honest_when_capped(tmp_path, monkeypatch):
         win.stats_store.add_event(source_name="s", line_name="l",
                                   fen_before=b.fen(), expected_san=exp,
                                   played_san=played, correct=False)
-    win._open_home()
+    win._open_due_overview()
     assert not win.home_weak.isHidden()
     assert "2" in win.home_weak_label.text()              # Gesamtzahl ehrlich
     assert "1 hartn" in win.home_weak_label.text() or "1 most" in win.home_weak_label.text()   # aber nur 1 pro Runde

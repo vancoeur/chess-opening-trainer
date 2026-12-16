@@ -50,7 +50,7 @@ def test_learned_then_quit_recall_comes_back_after_restart(tmp_path, monkeypatch
     win.close()                                          # beendet — Nachfrage fiel aus
 
     win2 = _win(data, tmp_path, monkeypatch)             # Neustart, selber Tag
-    win2._refresh_home()
+    win2._refresh_due_overview()
     txt = win2.home_forecast.text()
     assert "Plus 3 just-learned moves to check once more." in txt
     assert "Already practised today: 3." in txt
@@ -66,7 +66,7 @@ def test_learned_then_quit_recall_comes_back_after_restart(tmp_path, monkeypatch
     assert win2._day().pending_recall == []              # abgehakt
     assert win2._day().practised == 3                    # Nachfrage zählt nicht doppelt
     assert "Practised today in total: 3." in win2.drill_summary_next.text()
-    win2._refresh_home()
+    win2._refresh_due_overview()
     assert "check once more" not in win2.home_forecast.text()
 
 

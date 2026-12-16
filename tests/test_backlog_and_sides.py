@@ -106,7 +106,7 @@ def test_no_new_positions_while_backlog_is_large(tmp_path, monkeypatch):
     for tree, node_id, color in items:
         tr = PositionTrainer(tree, color, start_node_id=node_id, auto_opponent=True)
         assert not is_new(win.position_schedule.card_for(tr.board.epd()))
-    win._refresh_home()
+    win._refresh_due_overview()
     text = win.home_forecast.text().lower()
     assert "paused" in text and "+ " not in text            # keine »+ N neue«
     # Rückstau wieder klein -> neue Stellungen kommen zurück
@@ -120,6 +120,6 @@ def test_no_new_positions_while_backlog_is_large(tmp_path, monkeypatch):
 
 def test_home_shows_no_pause_hint_when_backlog_small(tmp_path, monkeypatch):
     win = _win(tmp_path, monkeypatch)
-    win._refresh_home()
+    win._refresh_due_overview()
     assert "paused" not in win.home_forecast.text().lower()
     assert "new position" in win.home_forecast.text().lower()

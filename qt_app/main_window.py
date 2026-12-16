@@ -40,7 +40,7 @@ from qt_app.board_view import (
 from qt_app import i18n
 from qt_app import fonts
 from qt_app.board_panel import BoardPanel, EvalService
-from qt_app.ui_blocks import ElidedLabel, MoveGrid, ThinProgress
+from qt_app.ui_blocks import ElidedLabel, MoveGrid, NameCodeLabel, ThinProgress
 from qt_app.fonts import qss
 from qt_app import ui_style
 from qt_app.i18n import n_, plural_, t
@@ -2210,28 +2210,123 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- „Heute fällig": Übersicht + stellungs-basierte Tagessitzung ----
     def _build_due_overview_page(self) -> QtWidgets.QWidget:
-        """»Heute fällig« wie im Entwurf: Titel + Zählzeile links, großer Knopf rechts, darunter eine
-        ruhige Tabelle (Eröffnung · Farbe · Fällig · Üben)."""
+        """»Heute fällig«: links Tageszahl, Knöpfe und die Tabelle der Eröffnungen, rechts die
+        nächste Stellung und »Dein Repertoire«."""
         page = QtWidgets.QWidget()
-        outer = QtWidgets.QVBoxLayout(page)
-        outer.setContentsMargins(44, 36, 44, 24)
+        columns = QtWidgets.QHBoxLayout(page)
+        columns.setContentsMargins(44, 36, 44, 24)
+        columns.setSpacing(40)
+        outer = QtWidgets.QVBoxLayout()
         outer.setSpacing(6)
-        head = QtWidgets.QHBoxLayout()
-        left = QtWidgets.QVBoxLayout()
-        left.setSpacing(6)
-        title = QtWidgets.QLabel(t("Heute fällig", "Due today"))
-        title.setObjectName("name")
-        left.addWidget(title)
+        columns.addLayout(outer, 1)
+        self.home_headline = fonts.Headline("befundsatz")
+        self.home_headline.setObjectName("bighead")
+        outer.addWidget(self.home_headline)
+        self.home_forecast = self._plain_label("")
+        self.home_forecast.setObjectName("lead")
+        self.home_forecast.setWordWrap(True)
+        outer.addWidget(self.home_forecast)
+        outer.addSpacing(10)
+        btns = QtWidgets.QHBoxLayout()
+        btns.setSpacing(12)
+        self.due_overview_all_btn = QtWidgets.QPushButton(t("Alle üben", "Train all"))
+        self.due_overview_all_btn.setObjectName("primary")
+        self.due_overview_all_btn.setMinimumHeight(48)
+        # Lambda: das clicked(bool)-Argument NICHT an _start_due_session durchreichen.
+        self.due_overview_all_btn.clicked.connect(lambda: self._start_due_session())
+        self.home_due_btn = self.due_overview_all_btn
+        btns.addWidget(self.due_overview_all_btn)
+        # Schwächen + Blitz: je in einem Behälter, damit sie einzeln ein- und ausgeblendet werden.
+        self.home_weak = QtWidgets.QWidget()
+        wl = QtWidgets.QHBoxLayout(self.home_weak)
+        wl.setContentsMargins(0, 0, 0, 0)
+        self.home_weak_btn = QtWidgets.QPushButton(t("Schwächen üben", "Drill weak spots"))
+        self.home_weak_btn.setObjectName("more")
+        self.home_weak_btn.setMinimumHeight(48)
+        self.home_weak_btn.clicked.connect(self._start_weak_session)
+        wl.addWidget(self.home_weak_btn)
+        btns.addWidget(self.home_weak)
+        self.home_blitz = QtWidgets.QWidget()
+        bl = QtWidgets.QHBoxLayout(self.home_blitz)
+        bl.setContentsMargins(0, 0, 0, 0)
+        self.home_blitz_btn = QtWidgets.QPushButton(t("Blitz starten", "Start blitz"))
+        self.home_blitz_btn.setObjectName("more")
+        self.home_blitz_btn.setMinimumHeight(48)
+        self.home_blitz_btn.clicked.connect(self._start_blitz_session)
+        bl.addWidget(self.home_blitz_btn)
+        btns.addWidget(self.home_blitz)
+        btns.addStretch(1)
+        outer.addLayout(btns)
+        self.home_weak_label = self._plain_label("")
+        self.home_weak_label.setObjectName("cardL")
+        self.home_weak_label.setWordWrap(True)
+        outer.addWidget(self.home_weak_label)
+        outer.addSpacing(8)
         self.due_overview_forecast = self._plain_label("")
         self.due_overview_forecast.setObjectName("hint")
         self.due_overview_forecast.setTextFormat(QtCore.Qt.RichText)
-        left.addWidget(self.due_overview_forecast)
-        head.addLayout(left, 1)
-        self.due_overview_all_btn = QtWidgets.QPushButton(t("Alle üben", "Train all"))
-        self.due_overview_all_btn.setObjectName("primary")
-        self.due_overview_all_btn.clicked.connect(lambda: self._start_due_session())
-        head.addWidget(self.due_overview_all_btn, 0, QtCore.Qt.AlignTop)
-        outer.addLayout(head)
+        outer.addWidget(self.due_overview_forecast)
+
+        # rechte Spalte: nächste Stellung + »Dein Repertoire«
+        right_box = QtWidgets.QWidget()
+        right_box.setFixedWidth(280)
+        side = QtWidgets.QVBoxLayout(right_box)
+        side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(10)
+        self.home_board_box = QtWidgets.QWidget()
+        bx = QtWidgets.QVBoxLayout(self.home_board_box)
+        bx.setContentsMargins(0, 0, 0, 0)
+        bx.setSpacing(10)
+        self.home_board = BoardView(square_size=34, margin=0)
+        self.home_board.set_preferred_square(34)
+        self.home_board.setFixedSize(34 * 8, 34 * 8)
+        self.home_board.set_rounded(True)
+        bx.addWidget(self.home_board)
+        self.home_board_cap = QtWidgets.QLabel("")
+        self.home_board_cap.setWordWrap(True)
+        bx.addWidget(self.home_board_cap)
+        side.addWidget(self.home_board_box)
+        side.addSpacing(20)
+        self.home_stats = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(self.home_stats)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        h3 = QtWidgets.QLabel(t("Dein Repertoire", "Your repertoire"))
+        h3.setObjectName("h2")
+        h3.setMinimumHeight(34)
+        right.addWidget(h3)
+        right.addSpacing(6)
+        self.home_mastery = MasteryBar(height=22)
+        self.home_mastery.setMinimumWidth(120)
+        right.addWidget(self.home_mastery)
+        right.addSpacing(14)
+        self._home_mastery_labels = []
+        for dot, caption in (("#1e6b43", t("sitzen", "solid")), ("#d8a657", t("wackeln", "shaky")),
+                             ("#c9ced6", t("sind neu", "are new"))):
+            line = QtWidgets.QHBoxLayout()
+            line.setSpacing(8)
+            n = QtWidgets.QLabel("0")
+            n.setObjectName("trcount")
+            n.setMinimumHeight(30)
+            n.setMinimumWidth(40)
+            n.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+            line.addWidget(n)
+            d = QtWidgets.QLabel("●")
+            d.setStyleSheet(f"color: {dot}; background: transparent;")
+            line.addWidget(d)
+            line.addWidget(QtWidgets.QLabel(caption), 1)
+            right.addLayout(line)
+            self._home_mastery_labels.append(n)
+        right.addSpacing(10)
+        self.home_rep_note = QtWidgets.QLabel("")
+        self.home_rep_note.setObjectName("cardL")
+        self.home_rep_note.setWordWrap(True)
+        right.addWidget(self.home_rep_note)
+        self._home_stat_labels = [QtWidgets.QLabel("0") for _ in range(3)]   # Kennzahlen (unsichtbar, für Tests/Texte)
+        right.addStretch(1)
+        side.addWidget(self.home_stats)
+        side.addStretch(1)
+        columns.addWidget(right_box, 0)
         self.due_rules_toggle = QtWidgets.QPushButton(t("▸ So wird gezählt", "▸ How this is counted"))
         self.due_rules_toggle.setObjectName("linkbtn")
         self.due_rules_toggle.setCursor(QtCore.Qt.PointingHandCursor)
@@ -2273,8 +2368,8 @@ class MainWindow(QtWidgets.QMainWindow):
         outer.addWidget(self.due_overview_list, 1)
         return page
 
-    _DUE_COL_COLOUR = 150
-    _DUE_COL_DUE = 110
+    _DUE_COL_COLOUR = 80
+    _DUE_COL_DUE = 70
     _DUE_COL_BTN = 70
 
     def _due_line_texts(self, rows: list) -> dict:
@@ -2335,10 +2430,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if len(full) > 6 and full[3:6] == " · ":
             code, name_txt = full.split(" · ", 1)
         muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
-        import html as _html
-        name = QtWidgets.QLabel(_html.escape(name_txt) + (f" <span style='color:{muted}; font-weight:400'>{code}</span>"
-                                                          if code else ""))
-        name.setTextFormat(QtCore.Qt.RichText)
+        name = NameCodeLabel(name_txt, code, muted)
         name.setObjectName("duename")
         title_row = QtWidgets.QHBoxLayout()
         title_row.addWidget(name, 1)
@@ -2349,6 +2441,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if moves:                       # Zugfolge in eigener Zeile: unterscheidet gleiche ECO-Titel
             mv = self._plain_label(moves)
             mv.setObjectName("rowsub")
+            mv.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
             title_box.addWidget(mv)
         colour = QtWidgets.QLabel(t("Weiß", "White") if r["tree"].side == "white" else t("Schwarz", "Black"))
         colour.setFixedWidth(self._DUE_COL_COLOUR)
@@ -2396,6 +2489,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _refresh_due_overview_now(self) -> None:
         """Übersicht vor dem Üben: Vorschau + Aufschlüsselung pro Eröffnung."""
         from opening_trainer.tree_session import due_breakdown, due_forecast, sort_due_rows
+        self._refresh_today_now()
         today = date.today()
         allowance = self._new_allowance()
         rows: list = []
@@ -3153,236 +3247,115 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_pgn_warn.setVisible(False)
         outer.addWidget(self.home_pgn_warn)
 
-        # --- Kopfbereich nach dem Entwurf: große Aussage, Knöpfe, daneben die nächste Stellung ---
-        self.home_hero = QtWidgets.QWidget()
-        hero = QtWidgets.QHBoxLayout(self.home_hero)
-        hero.setContentsMargins(0, 0, 0, 0)
-        hero.setSpacing(48)
+        # --- mit Repertoire: die nächste Lücke (Aufbauen; Wiederholen liegt auf »Heute fällig«) ---
+        self.home_gap = QtWidgets.QWidget()
+        gl = QtWidgets.QHBoxLayout(self.home_gap)
+        gl.setContentsMargins(0, 0, 0, 0)
+        gl.setSpacing(56)
         col = QtWidgets.QVBoxLayout()
         col.setSpacing(0)
-        col.addSpacing(68)                  # Entwurf: Text beginnt unterhalb der Brett-Oberkante
-        self.home_headline = fonts.Headline("befundsatz")
-        self.home_headline.setObjectName("bighead")
-        col.addWidget(self.home_headline)
-        col.addSpacing(24)
-        self.home_forecast = self._plain_label("")
-        self.home_forecast.setObjectName("lead")
-        self.home_forecast.setWordWrap(True)
-        col.addWidget(self.home_forecast)
-        col.addSpacing(26)
-        btns = QtWidgets.QHBoxLayout()
-        btns.setSpacing(12)
-        # Haupt-Aktion: startet die Lernplan-Sitzung DIREKT.
-        self.home_due_btn = QtWidgets.QPushButton(t("Heute üben", "Train today"))
-        self.home_due_btn.setObjectName("primary")
-        self.home_due_btn.setMinimumHeight(48)
-        # Lambda: das clicked(bool)-Argument NICHT an _start_due_session durchreichen.
-        self.home_due_btn.clicked.connect(lambda: self._start_due_session())
-        btns.addWidget(self.home_due_btn)
-        # Schwächen + Blitz: gleichrangige Zweitknöpfe (je in einem Behälter, damit sie einzeln
-        # ein- und ausgeblendet werden können).
-        self.home_weak = QtWidgets.QWidget()
-        wl = QtWidgets.QHBoxLayout(self.home_weak)
-        wl.setContentsMargins(0, 0, 0, 0)
-        self.home_weak_btn = QtWidgets.QPushButton(t("Schwächen üben", "Drill weak spots"))
-        self.home_weak_btn.setObjectName("more")
-        self.home_weak_btn.setMinimumHeight(48)
-        self.home_weak_btn.clicked.connect(self._start_weak_session)
-        wl.addWidget(self.home_weak_btn)
-        btns.addWidget(self.home_weak)
-        self.home_blitz = QtWidgets.QWidget()
-        bl = QtWidgets.QHBoxLayout(self.home_blitz)
-        bl.setContentsMargins(0, 0, 0, 0)
-        self.home_blitz_btn = QtWidgets.QPushButton(t("Blitz starten", "Start blitz"))
-        self.home_blitz_btn.setObjectName("more")
-        self.home_blitz_btn.setMinimumHeight(48)
-        self.home_blitz_btn.clicked.connect(self._start_blitz_session)
-        bl.addWidget(self.home_blitz_btn)
-        btns.addWidget(self.home_blitz)
-        btns.addStretch(1)
-        col.addLayout(btns)
-        col.addSpacing(14)
-        self.home_weak_label = self._plain_label("")
-        self.home_weak_label.setObjectName("cardL")
-        self.home_weak_label.setWordWrap(True)
-        col.addWidget(self.home_weak_label)
-        self.home_blitz_desc = self._plain_label(t(
-            f"Blitz: {BLITZ_SECONDS} Sekunden, zählt nicht für den Lernplan.",
-            f"Blitz: {BLITZ_SECONDS} seconds, does not count for the schedule."))
-        self.home_blitz_desc.setObjectName("cardL")
-        self.home_blitz_desc.setWordWrap(True)
-        self.home_blitz_desc.hide()
-        col.addWidget(self.home_blitz_desc)
-        # Dezenter Zweitweg zur Aufschlüsselung pro Eröffnung.
-        self.home_breakdown_btn = QtWidgets.QPushButton(
-            t("Aufschlüsselung pro Eröffnung ansehen", "See the per-opening breakdown"))
-        self.home_breakdown_btn.setObjectName("link")
-        self.home_breakdown_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self.home_breakdown_btn.clicked.connect(self._open_due_overview)
-        self.home_breakdown_btn.hide()                 # im Entwurf nicht vorhanden (»Alle … zeigen« rechts)
-        col.addWidget(self.home_breakdown_btn, 0, QtCore.Qt.AlignLeft)
+        col.addSpacing(40)
+        self.home_gap_eyebrow = self._plain_label("")
+        self.home_gap_eyebrow.setObjectName("lead")
+        col.addWidget(self.home_gap_eyebrow)
+        col.addSpacing(10)
+        self.home_gap_headline = fonts.Headline("befundsatz")
+        self.home_gap_headline.setObjectName("bighead")
+        col.addWidget(self.home_gap_headline)
+        col.addSpacing(28)
+        self.home_gap_name = self._plain_label("")
+        self.home_gap_name.setObjectName("rowname")
+        self.home_gap_name.setWordWrap(True)
+        col.addWidget(self.home_gap_name)
+        col.addSpacing(8)
+        self.home_gap_line = self._plain_label("")
+        self.home_gap_line.setObjectName("lead")
+        self.home_gap_line.setWordWrap(True)
+        col.addWidget(self.home_gap_line)
+        col.addSpacing(28)
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(12)
+        self.home_gap_add_btn = QtWidgets.QPushButton(t("Antwort festlegen", "Add an answer"))
+        self.home_gap_add_btn.setObjectName("primary")
+        self.home_gap_add_btn.setMinimumHeight(48)
+        self.home_gap_add_btn.clicked.connect(self._home_gap_add)
+        row.addWidget(self.home_gap_add_btn)
+        self.home_gap_next_btn = QtWidgets.QPushButton(t("Nächste Lücke", "Next gap"))
+        self.home_gap_next_btn.setObjectName("more")
+        self.home_gap_next_btn.setMinimumHeight(48)
+        self.home_gap_next_btn.clicked.connect(self._home_gap_next)
+        row.addWidget(self.home_gap_next_btn)
+        row.addStretch(1)
+        col.addLayout(row)
+        col.addSpacing(36)
+        more = QtWidgets.QHBoxLayout()
+        self.home_gap_more = self._plain_label("")
+        self.home_gap_more.setObjectName("cardL")
+        self.home_gap_more.setWordWrap(True)
+        more.addWidget(self.home_gap_more, 1)
+        self.home_gap_all_btn = QtWidgets.QPushButton(t("Repertoire-Baum", "Repertoire tree"))
+        self.home_gap_all_btn.setObjectName("more")
+        self.home_gap_all_btn.clicked.connect(self._open_repertoire_tree)
+        more.addWidget(self.home_gap_all_btn)
+        col.addLayout(more)
         col.addStretch(1)
-        hero.addLayout(col, 7)
-        # rechts: die nächste fällige Stellung
-        side = QtWidgets.QVBoxLayout()
-        side.setContentsMargins(0, 0, 0, 0)
-        side.setSpacing(10)
-        self.home_board = BoardView(square_size=42, margin=0)
-        self.home_board.set_preferred_square(42)
-        self.home_board.setMaximumSize(42 * 8, 42 * 8)   # Höhe nie größer als das Brett selbst (Beschriftung bleibt direkt darunter)
-        self.home_board.set_rounded(True)             # Entwurf: abgerundet, ohne Balken und Drehknopf
-        side.addWidget(self.home_board, 0, QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
-        self.home_board_cap = QtWidgets.QLabel("")
-        self.home_board_cap.setWordWrap(True)
-        side.addWidget(self.home_board_cap)
-        side.addStretch(1)
-        self.home_board_box = QtWidgets.QWidget()
-        self.home_board_box.setLayout(side)
-        hero.addWidget(self.home_board_box, 3)
-        self.home_hero.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
-        outer.addWidget(self.home_hero, 0, QtCore.Qt.AlignTop)
-        outer.addSpacing(30)
+        gl.addLayout(col, 1)
+        self.home_gap_board = BoardView(square_size=58, margin=0)
+        self.home_gap_board.set_preferred_square(58)
+        self.home_gap_board.setFixedSize(58 * 8, 58 * 8)
+        self.home_gap_board.set_rounded(True)
+        gl.addWidget(self.home_gap_board, 0, QtCore.Qt.AlignTop)
+        outer.addWidget(self.home_gap, 1)
 
-        # --- unten: »Heute dran« (Tabelle) + »Dein Repertoire« (Kennzahlen) ---
-        self.home_stats = QtWidgets.QWidget()
-        lower = QtWidgets.QHBoxLayout(self.home_stats)
-        lower.setContentsMargins(0, 0, 0, 0)
-        lower.setSpacing(48)
-        left = QtWidgets.QVBoxLayout()
-        left.setContentsMargins(0, 0, 0, 0)
-        left.setSpacing(0)
-        lh = QtWidgets.QHBoxLayout()
-        h2 = QtWidgets.QLabel(t("Heute dran", "Due today"))
-        h2.setObjectName("h2")
-        lh.addWidget(h2)
-        lh.addStretch(1)
-        self.home_all_btn = QtWidgets.QPushButton("")
-        self.home_all_btn.setObjectName("tlink")
-        self.home_all_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self.home_all_btn.clicked.connect(self._open_due_overview)
-        lh.addWidget(self.home_all_btn)
-        left.addLayout(lh)
-        self.home_rows = QtWidgets.QVBoxLayout()
-        self.home_rows.setSpacing(0)
-        left.addLayout(self.home_rows)
-        left.addStretch(1)
-        lower.addLayout(left, 7)
-        right = QtWidgets.QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        h3 = QtWidgets.QLabel(t("Dein Repertoire", "Your repertoire"))
-        h3.setObjectName("h2")
-        h3.setMinimumHeight(34)
-        right.addWidget(h3)
-        right.addSpacing(6)
-        right.setSpacing(0)
-        self.home_mastery = MasteryBar(height=22)
-        self.home_mastery.setMinimumWidth(120)
-        right.addWidget(self.home_mastery)
-        right.addSpacing(14)
-        self._home_mastery_labels = []
-        for dot, caption in (("#1e6b43", t("sitzen", "solid")), ("#d8a657", t("wackeln", "shaky")),
-                             ("#c9ced6", t("sind neu", "are new"))):
-            line = QtWidgets.QHBoxLayout()
-            line.setSpacing(8)
-            n = QtWidgets.QLabel("0")
-            n.setObjectName("trcount")
-            n.setMinimumHeight(30)
-            n.setMinimumWidth(40)
-            n.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-            line.addWidget(n)
-            d = QtWidgets.QLabel("●")
-            d.setStyleSheet(f"color: {dot}; background: transparent;")
-            line.addWidget(d)
-            line.addWidget(QtWidgets.QLabel(caption), 1)
-            right.addLayout(line)
-            self._home_mastery_labels.append(n)
-        right.addSpacing(10)
-        self.home_rep_note = QtWidgets.QLabel("")
-        self.home_rep_note.setObjectName("cardL")
-        self.home_rep_note.setWordWrap(True)
-        right.addWidget(self.home_rep_note)
-        self._home_stat_labels = [QtWidgets.QLabel("0") for _ in range(3)]   # Kennzahlen (unsichtbar, für Tests/Texte)
-        right.addStretch(1)
-        lower.addLayout(right, 3)
-        lower.setAlignment(QtCore.Qt.AlignTop)
-        self.home_stats.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Maximum)
-        page.installEventFilter(self)
-        self._home_page = page
-        self._home_fit_n = 0
-        outer.addWidget(self.home_stats, 0, QtCore.Qt.AlignTop)
-
-        # --- Leer-Zustand (kein Repertoire): sanfter Erst-Einstieg in 3 Schritten ---
-        self.home_empty = QtWidgets.QWidget()      # Erster Start: ganze Seite wie im Entwurf
-        eh = QtWidgets.QHBoxLayout(self.home_empty)
-        eh.setContentsMargins(0, 40, 0, 0)
-        eh.setSpacing(40)
-        ev = QtWidgets.QVBoxLayout()
-        ev.setSpacing(12)
+        # --- erster Start (noch kein Repertoire): drei Wege zum Anfangen ---
+        self.home_empty = QtWidgets.QWidget()
+        ev = QtWidgets.QVBoxLayout(self.home_empty)
+        ev.setContentsMargins(0, 50, 0, 0)
+        ev.setSpacing(0)
         welcome = fonts.Headline("befundsatz")
         welcome.setObjectName("bighead")
-        welcome.setText(t("Lade dein erstes Repertoire", "Load your first repertoire"))
+        welcome.setText(t("Wie willst du anfangen?", "How do you want to start?"))
         ev.addWidget(welcome)
-        intro = self._plain_label(t(
-            "Eine PGN-Datei genügt, zum Beispiel eine exportierte Lichess-Studie. "
-            "Oder du beginnst mit den Beispiel-Eröffnungen.",
-            "One PGN file is enough, for example an exported Lichess study. "
-            "Or start with the sample openings."))
+        ev.addSpacing(14)
+        intro = self._plain_label(t("Zum Üben braucht das Programm zuerst ein Repertoire.",
+                                    "You need a repertoire before there is anything to train."))
         intro.setObjectName("lead")
         intro.setWordWrap(True)
         ev.addWidget(intro)
-        row = QtWidgets.QHBoxLayout()
-        self.home_load_btn = QtWidgets.QPushButton(t("PGN laden", "Load PGN"))
-        self.home_load_btn.setObjectName("primary")
-        self.home_load_btn.clicked.connect(lambda: self._load_pgn_dialog())
-        self.home_sample_btn = QtWidgets.QPushButton(t("Beispiele ausprobieren", "Try the samples"))
-        self.home_sample_btn.setObjectName("more")
-        self.home_sample_btn.clicked.connect(self._load_sample_lines)
-        row.addWidget(self.home_load_btn)
-        row.addWidget(self.home_sample_btn)
-        row.addStretch(1)
-        ev.addLayout(row)
-        ev.addSpacing(16)
-        steps = (
-            (t("Repertoire laden", "Load a repertoire"),
-             t("Verzweigungen aus der Datei übernimmt das Programm.", "The program takes the branches from the file.")),
-            (t("Farbe zuordnen", "Assign a colour"),
-             t("Weiß oder Schwarz erkennt es am Dateinamen. Ändern kannst du das jederzeit.",
-               "White or Black is recognised from the file name. You can change it any time.")),
-            (t("Täglich üben", "Practise daily"),
-             t("Das Programm fragt dich ab und plant die Wiederholungen von selbst.",
-               "The program quizzes you and plans the reviews by itself.")),
+        ev.addSpacing(30)
+        ways = (
+            ("home_load_btn", "primary", t("PGN-Datei laden", "Load a PGN file"),
+             t("Ich habe schon ein Repertoire, zum Beispiel als Lichess-Studie.",
+               "I already have a repertoire, for example a Lichess study."),
+             t("Datei wählen", "Choose file"), lambda: self._load_pgn_dialog()),
+            ("home_enter_btn", "more", t("Selbst ziehen", "Play the moves"),
+             t("Zug für Zug am Brett eintragen.", "Enter them on the board, move by move."),
+             t("Brett öffnen", "Open board"), lambda: self._open_editor()),
+            ("home_sample_btn", "more", t("Beispiel ansehen", "Try the samples"),
+             t("Ein paar Eröffnungen zum Ausprobieren.", "A few openings to look around."),
+             t("Beispiele laden", "Load samples"), lambda: self._load_sample_lines()),
         )
-        self.home_new_hint = QtWidgets.QWidget()
-        sl = QtWidgets.QVBoxLayout(self.home_new_hint)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.setSpacing(14)
-        for i, (head, body) in enumerate(steps, 1):
-            line = QtWidgets.QHBoxLayout()
-            line.setSpacing(12)
-            num = QtWidgets.QLabel(str(i))
-            num.setObjectName("stepnum")
-            num.setAlignment(QtCore.Qt.AlignCenter)
-            num.setFixedSize(28, 28)
+        for attr, style, head, body, caption, action in ways:
+            box = QtWidgets.QFrame()
+            box.setObjectName("trow")
+            box.setMaximumWidth(760)
+            line = QtWidgets.QHBoxLayout(box)
+            line.setContentsMargins(0, 14, 0, 14)
             txt = QtWidgets.QVBoxLayout()
-            txt.setSpacing(2)
+            txt.setSpacing(4)
             txt.addWidget(self._lbl("rowname", head))
-            bl = self._lbl("rowsub", body)
-            bl.setWordWrap(True)
-            txt.addWidget(bl)
-            line.addWidget(num, 0, QtCore.Qt.AlignTop)
+            sub = self._lbl("rowsub", body)
+            sub.setWordWrap(True)
+            txt.addWidget(sub)
             line.addLayout(txt, 1)
-            sl.addLayout(line)
-        ev.addWidget(self.home_new_hint)
+            btn = QtWidgets.QPushButton(caption)
+            btn.setObjectName(style)
+            btn.clicked.connect(lambda _c=False, run=action: run())
+            line.addWidget(btn, 0, QtCore.Qt.AlignVCenter)
+            setattr(self, attr, btn)
+            ev.addWidget(box)
         ev.addStretch(1)
-        eh.addLayout(ev, 1)
-        self.home_empty_board = BoardView(square_size=48, margin=0)
-        self.home_empty_board.set_preferred_square(48)
-        self.home_empty_board.setMaximumSize(48 * 8, 48 * 8)
-        self.home_empty_board.set_rounded(True)
-        eh.addWidget(self.home_empty_board, 0, QtCore.Qt.AlignTop)
-        outer.addWidget(self.home_empty)
-
-        outer.addStretch(1)
+        outer.addWidget(self.home_empty, 1)
         return page
 
     def _open_home(self) -> None:
@@ -3393,6 +3366,100 @@ class MainWindow(QtWidgets.QMainWindow):
             self._refresh_home_now()
 
     def _refresh_home_now(self) -> None:
+        has_rep = bool(self.tree_store.all())
+        if self._pgn_issues:
+            self.home_pgn_warn_label.setText(
+                t("⚠ Beim Einlesen deiner PGN-Dateien gab es Probleme: ",
+                  "⚠ There were problems reading your PGN files: ")
+                + self._pgn_issue_summary() + ".")
+        self.home_pgn_warn.setVisible(bool(self._pgn_issues))
+        due_items = self._due_items()
+        self._set_due_badge(len(due_items) + len(self._pending_recall_items(skip=due_items)))
+        self.home_empty.setVisible(not has_rep)
+        self.home_gap.setVisible(has_rep)
+        if has_rep:
+            self._home_gaps = self._collect_gaps()
+            self._home_gap_i = 0
+            self._show_home_gap()
+
+    def _collect_gaps(self) -> list:
+        """Stellen, an denen eine Linie ohne eigene Antwort endet — frühe zuerst (sie kommen am
+        ehesten aufs Brett). Was in einem anderen Kapitel weitergeht, ist keine Lücke."""
+        import hashlib
+        from opening_trainer import disk_cache
+        from opening_trainer.comments import is_instructional
+        from opening_trainer.tree_session import (_tree_signature, build_user_position_index,
+                                                  repertoire_gaps)
+        trees = [tr for tr in self.tree_store.all() if not is_instructional(tr.name)]
+        key = hashlib.blake2b(repr(([(tr.id, _tree_signature(tr)) for tr in trees], _code_stamp())
+                                   ).encode("utf-8"), digest_size=16).hexdigest()
+        if getattr(self, "_gap_memo", ("", []))[0] == key:
+            return self._gap_memo[1]
+        found = disk_cache.load("cache_gaps.json", key)
+        if found is None:
+            found = []
+            for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
+                side_trees = [tr for tr in trees if tr.side == side_name]
+                known = set(build_user_position_index(side_trees, color))
+                for gap in repertoire_gaps(side_trees, color):
+                    if gap["epd"] not in known:
+                        known.add(gap["epd"])
+                        found.append([gap["tree"].id, gap["node_id"], gap["line"]])
+            found.sort(key=lambda g: len(g[2].split()))
+            disk_cache.save("cache_gaps.json", key, found)
+        self._gap_memo = (key, found)
+        return found
+
+    def _show_home_gap(self) -> None:
+        gaps = self._home_gaps
+        for w in (self.home_gap_name, self.home_gap_line, self.home_gap_board,
+                  self.home_gap_add_btn, self.home_gap_next_btn):
+            w.setVisible(bool(gaps))
+        if not gaps:
+            self.home_gap_eyebrow.setText(t("Dein Repertoire", "Your repertoire"))
+            self.home_gap_headline.setText(t("Keine Lücken: Jede Linie endet mit deinem Zug.",
+                                             "No gaps: every line ends with your move."))
+            self.home_gap_more.setText("")
+            return
+        self._home_gap_i %= len(gaps)
+        tree_id, node_id, line = gaps[self._home_gap_i]
+        tree = self.tree_store.get(tree_id)
+        board = chess.Board(tree.start_fen) if getattr(tree, "start_fen", None) else chess.Board()
+        numbered, last, ucis = [], None, []
+        for i, san in enumerate(line.split()):
+            if board.turn == chess.WHITE:
+                numbered.append(f"{board.fullmove_number}.{san}")
+            else:
+                numbered.append(f"{board.fullmove_number}…{san}" if i == 0 else san)
+            last = board.push_san(san)
+            ucis.append(last.uci())
+        mover = t("Weiß", "White") if board.turn == chess.WHITE else t("Schwarz", "Black")
+        self.home_gap_eyebrow.setText(t("Die nächste Lücke in deinem Repertoire",
+                                        "Next gap in your repertoire"))
+        self.home_gap_headline.setText(t("Hier hast du noch keine Antwort", "You have no answer here yet"))
+        from opening_trainer.opening_id import eco_title
+        own_start = getattr(tree, "start_fen", None)     # eigene Startstellung: Züge sagen nichts
+        self.home_gap_name.setText((None if own_start else eco_title(ucis)) or self._tname(tree))
+        self.home_gap_line.setText(" ".join(numbered) + f" — {mover} {t('am Zug', 'to move')}.")
+        self.home_gap_board.set_flipped(board.turn == chess.BLACK)
+        self.home_gap_board.set_board(board, (last.from_square, last.to_square) if last else None)
+        rest = len(gaps) - 1
+        self.home_gap_next_btn.setVisible(rest > 0)
+        self.home_gap_more.setText(t(f"Weitere Lücken: {rest}. Die frühen kommen zuerst.",
+                                     f"{rest} more gaps. Early ones come first.") if rest else "")
+
+    def _home_gap_next(self) -> None:
+        self._home_gap_i += 1
+        self._show_home_gap()
+
+    def _home_gap_add(self) -> None:
+        tree_id, node_id, _line = self._home_gaps[self._home_gap_i]
+        self.editor_tree = self.tree_store.get(tree_id)
+        self._open_editor()
+        self._editor_goto_node(node_id)
+
+    def _refresh_today_now(self) -> None:
+        """Der Tages-Teil von »Heute fällig«: große Zahl, Knöpfe, Brett, »Dein Repertoire«."""
         from opening_trainer.tree_session import due_forecast, build_user_position_index
         today = date.today()
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
@@ -3401,12 +3468,6 @@ class MainWindow(QtWidgets.QMainWindow):
             for k in fc:
                 fc[k] += f[k]
         has_rep = bool(self.tree_store.all())
-        if self._pgn_issues:
-            self.home_pgn_warn_label.setText(
-                t("⚠ Beim Einlesen deiner PGN-Dateien gab es Probleme: ",
-                  "⚠ There were problems reading your PGN files: ")
-                + self._pgn_issue_summary() + ".")
-        self.home_pgn_warn.setVisible(bool(self._pgn_issues))
         due_items = self._due_items()
         recall_n = len(self._pending_recall_items(skip=due_items))
         total = len(due_items) + recall_n
@@ -3435,13 +3496,10 @@ class MainWindow(QtWidgets.QMainWindow):
             round_de += f"\nHeute schon geübt: {practised}."
             round_en += f"\nAlready practised today: {practised}."
         self.home_forecast.setText(t(round_de.strip(), round_en.strip()))
-        if getattr(self, "_nav_badge", None) is not None:
-            self._nav_badge.setText(str(total) if total else "")
+        self._set_due_badge(total)
         self.home_headline.setText(t(
             f"{total} Stellungen sind heute fällig" if total != 1 else "1 Stellung ist heute fällig",
             f"{total} positions are due today" if total != 1 else "1 position is due today"))
-        self.home_due_btn.setText(t("Heute üben", "Train today"))
-        self.home_due_btn.setEnabled(total > 0)
         # Kennzahl-Karten füllen. »Repertoires« = benannte Eröffnungen JE SEITE
         # (Familie via _tree_family), NICHT Kapitel/Bäume; Lehrmaterial zählt nicht.
         from opening_trainer.comments import is_instructional
@@ -3469,19 +3527,17 @@ class MainWindow(QtWidgets.QMainWindow):
             self.home_weak_label.setText(t(blitz_de, blitz_en))
         self.home_weak_btn.setText(t("Schwächen üben", "Drill weak spots"))
         self.home_weak_label.setVisible(has_rep)
-        self._refresh_home_lower(has_rep, due_items)
-        # Sichtbarkeit: Dashboard bei vorhandenem Repertoire, sonst Leer-Zustand.
-        self.home_hero.setVisible(has_rep)
-        self.home_stats.setVisible(has_rep)
+        self._refresh_next_position(has_rep, due_items)
+        self.home_headline.setVisible(has_rep)
+        self.home_forecast.setVisible(has_rep)
+        self.home_due_btn.setVisible(has_rep)
         self.home_weak.setVisible(has_rep and weak > 0)
         self.home_blitz.setVisible(has_rep)
-        self.home_empty.setVisible(not has_rep)
-        self.home_sub.setVisible(False)
-        self.home_forecast.setVisible(has_rep)      # explizit (Tests prüfen die Knöpfe direkt)
-        self.home_due_btn.setVisible(has_rep)
-        self.home_sample_btn.setVisible(not has_rep)
-        self.home_load_btn.setVisible(not has_rep)
-        self.home_new_hint.setVisible(not has_rep)
+        self.home_stats.setVisible(has_rep)
+
+    def _set_due_badge(self, total: int) -> None:
+        if getattr(self, "_nav_badge", None) is not None:
+            self._nav_badge.setText(str(total) if total else "")
 
     def _refresh_home_mastery(self, reps: int, positions: int) -> None:
         from opening_trainer.tree_session import tree_progress_rows
@@ -3496,13 +3552,12 @@ class MainWindow(QtWidgets.QMainWindow):
             lab.setText(str(c[key]))
         self.home_rep_note.setText(t(
             f"{len(rows)} Eröffnungen in {reps} Repertoires, zusammen {format(positions, ',').replace(',', '.')}"
-            + " Stellungen. Sitzt heißt: mindestens 85 % Trefferquote und drei Viertel der Stellungen geübt.",
+            + " Stellungen. Sitzt heißt: mindestens 85\u00a0% Trefferquote und drei Viertel der Stellungen geübt.",
             f"{len(rows)} openings in {reps} repertoires, {positions:,} positions in total. "
-            "Solid means: at least 85 % hit rate and three quarters of the positions practised."))
+            "Solid means: at least 85\u00a0% hit rate and three quarters of the positions practised."))
 
-    def _refresh_home_lower(self, has_rep: bool, due_items: list) -> None:
-        """Brett mit der nächsten fälligen Stellung + Tabelle »Heute dran« (nach dem Entwurf)."""
-        from opening_trainer.tree_session import due_breakdown
+    def _refresh_next_position(self, has_rep: bool, due_items: list) -> None:
+        """Brett mit der nächsten fälligen Stellung."""
         self.home_board_box.setVisible(has_rep and bool(due_items))
         if has_rep and due_items:
             tree, node_id, color = due_items[0]
@@ -3520,102 +3575,6 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"<b>{mover} {t('am Zug', 'to move')}.</b> {self._tname(tree)}")
             except Exception as exc:               # eine kaputte Stellung darf die Startseite nie stören
                 self.home_board_box.setVisible(False)
-        while self.home_rows.count():
-            it = self.home_rows.takeAt(0)
-            if it.widget() is not None:
-                it.widget().deleteLater()
-        if not has_rep:
-            return
-        today = date.today()
-        rows = []
-        for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
-            rows += due_breakdown(self._trainable_trees(side_name), color, self.position_schedule, today)
-        n_all = len(rows)
-        rows = [r for r in rows if r["due"] > 0]
-        rows.sort(key=lambda r: (-r["due"], r["name"]))
-        self.home_all_btn.setText(t(f"Alle {n_all} Eröffnungen zeigen", f"Show all {n_all} openings"))
-        self._home_due_rows = rows
-        self._render_home_rows()
-
-    def eventFilter(self, obj, event):  # noqa: N802 — Qt-Name
-        if obj is getattr(self, "_home_page", None) and event.type() == QtCore.QEvent.Resize:
-            QtCore.QTimer.singleShot(0, self._fit_home_rows)
-        return super().eventFilter(obj, event)
-
-    def _fit_home_rows(self) -> None:
-        rows = getattr(self, "_home_due_rows", [])
-        n = self._home_row_count(len(rows))
-        if n != self._home_fit_n and rows:
-            self._home_fit_n = n
-            self._render_home_rows()
-
-    def _home_row_count(self, total: int) -> int:
-        """So viele Zeilen, wie bis zur Unterkante des Fensters passen (mindestens 6 wie im Entwurf)."""
-        page = self.home_stats.parentWidget()
-        if page is None or not page.isVisible():
-            return min(total, 6)
-        top = self.home_stats.mapTo(page, QtCore.QPoint(0, 0)).y()
-        room = page.height() - top - 30 - 40 - 40          # Seitenrand, Überschrift, Tabellenkopf
-        return max(min(total, 6), min(total, room // 49))
-
-    def _render_home_rows(self) -> None:
-        rows = getattr(self, "_home_due_rows", [])
-        while self.home_rows.count():
-            it = self.home_rows.takeAt(0)
-            if it.widget() is not None:
-                it.widget().deleteLater()
-        if not rows:
-            return
-        head = QtWidgets.QWidget()
-        hl = QtWidgets.QHBoxLayout(head)
-        hl.setContentsMargins(0, 10, 9, 6)
-        hl.setSpacing(8)
-        head.setMinimumHeight(40)
-        for txt, w, al in ((t("Eröffnung", "Opening"), 0, QtCore.Qt.AlignLeft), (t("Farbe", "Colour"), 72, QtCore.Qt.AlignLeft),
-                           (t("Fällig", "Due"), 48, QtCore.Qt.AlignRight)):
-            lab = QtWidgets.QLabel(txt)
-            lab.setObjectName("thead")
-            lab.setMinimumHeight(22)
-            if w:
-                lab.setFixedWidth(w)
-            lab.setAlignment(al | QtCore.Qt.AlignVCenter)
-            hl.addWidget(lab, 0 if w else 1)
-        hl.addSpacing(52)
-        self.home_rows.addWidget(head)
-        for r in rows[:self._home_row_count(len(rows))]:
-            tree = r["tree"]
-            row = QtWidgets.QFrame()
-            row.setObjectName("trow")
-            rl = QtWidgets.QHBoxLayout(row)
-            rl.setContentsMargins(0, 6, 0, 6)
-            rl.setSpacing(8)
-            import re as _re
-            full = self._tname(tree)
-            m_ = _re.match(r"^([A-E]\d\d) · (.*)$", full)
-            muted = UI_THEMES[getattr(self, "_ui_theme", "light")]["muted"]
-            nm = QtWidgets.QLabel(f"{html.escape(m_.group(2))} <span style='color:{muted}; font-weight:400'>{m_.group(1)}</span>"
-                                  if m_ else html.escape(full))
-            nm.setTextFormat(QtCore.Qt.RichText)
-            nm.setObjectName("trname")
-            nm.setAlignment(QtCore.Qt.AlignVCenter)
-            rl.addWidget(nm, 1)
-            col_ = QtWidgets.QLabel(t("Weiß", "White") if tree.side == "white" else t("Schwarz", "Black"))
-            col_.setFixedWidth(72)
-            rl.addWidget(col_)
-            n = QtWidgets.QLabel(str(r["due"]))
-            n.setObjectName("trcount")
-            n.setFixedWidth(48)
-            n.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
-            rl.addWidget(n)
-            go = QtWidgets.QPushButton(t("Üben", "Train"))
-            go.setObjectName("tlink")
-            go.setCursor(QtCore.Qt.PointingHandCursor)
-            go.setFixedSize(52, 28)
-            go.clicked.connect(lambda _c=False, tr=tree: self._start_due_session(only_tree=tr))
-            rl.addWidget(go)
-            row.setFixedHeight(49)
-            self.home_rows.addWidget(row)
-
     def _open_default_session(self) -> None:
         """Beim Start auf den Start-Hub (von dort verzweigt alles); ohne die
         Navigations-Historie zu füllen (man startet frisch zuhause)."""

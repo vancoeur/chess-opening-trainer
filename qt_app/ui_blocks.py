@@ -207,6 +207,30 @@ class ElidedLabel(QtWidgets.QLabel):
         return QtCore.QSize(40, self.height())
 
 
+class NameCodeLabel(QtWidgets.QLabel):
+    """Eröffnungsname + grauer ECO-Code in EINER Zeile: Ist es zu eng, wird der Name mit »…«
+    gekürzt — der Code bleibt, und nichts läuft in die Nachbarspalte."""
+
+    def __init__(self, name: str, code: str, muted: str, parent=None) -> None:
+        super().__init__(parent)
+        self._name, self._code, self._muted = name, code, muted
+        self.setTextFormat(QtCore.Qt.RichText)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.setToolTip(name)
+        self._show(name)
+
+    def _show(self, name: str) -> None:
+        import html
+        tail = f" <span style='color:{self._muted}; font-weight:400'>{self._code}</span>" if self._code else ""
+        self.setText(html.escape(name) + tail)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        metrics = self.fontMetrics()
+        room = self.width() - metrics.horizontalAdvance(f" {self._code}") - 4
+        self._show(metrics.elidedText(self._name, QtCore.Qt.ElideRight, max(room, 40)))
+
+
 class ClickCard(QtWidgets.QFrame):
     """Anklickbare Karte (Zählkarte/Filter) — wie ein umschaltbarer Knopf, aber mit freiem Inhalt."""
 
