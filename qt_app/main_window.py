@@ -3,11 +3,13 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 import os
+import sys
 import random
 
 import json
 
 import chess
+import contextlib
 import html
 import chess.pgn
 from PySide6 import QtCore, QtGui, QtWidgets, QtNetwork
@@ -283,6 +285,16 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 
 
 APP_VERSION = "1.6.3"
+
+
+def _code_stamp() -> str:
+    """Stand des Programms: ändert er sich, gelten gemerkte Rechenergebnisse nicht mehr."""
+    import opening_trainer.tree_session as ts
+    try:
+        st = Path(sys.executable if getattr(sys, "frozen", False) else ts.__file__).stat()
+        return f"{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        return ""
 REPO_URL = "https://github.com/vancoeur/chess-opening-trainer"
 
 # Eine »Schwächen üben«-Runde nimmt höchstens so viele Stellungen (hartnäckigste
@@ -659,6 +671,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle("Opening Trainer")
 
         data = data_dir()
+        from opening_trainer import disk_cache
+        disk_cache.set_dir(data)          # Rechenergebnisse über den Neustart merken
         self.settings_path = data / "settings.json"
         self.settings_store = SettingsStore.load(self.settings_path)
         self.schedule_path = data / "schedule.json"
@@ -680,7 +694,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # Legacy-Linien NUR für die einmalige Migration parsen — NICHT als Dauer-
         # zustand halten. Die Bibliothek/Partien/Seiten-Zuordnung leiten ihre
         # Eröffnungen jetzt aus den Bäumen ab (siehe _catalog()).
-        legacy_lines = self._load_lines()
+        # Nur wenn der Umzug noch aussteht: das Parsen aller Quellen kostete sonst bei JEDEM Start Sekunden.
+        from opening_trainer.migration_v2 import MARKER_NAME
+        legacy_lines = (self._load_lines()
+                        if not (data / MARKER_NAME).exists() or not self.opening_sides.sides else [])
         self._migrate_sides_from_groups(legacy_lines)
         self.train_color = chess.BLACK if self.settings_store.settings.train_color == "black" else chess.WHITE
 
@@ -2370,10 +2387,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return w
 
     def _open_due_overview(self) -> None:
-        self._refresh_due_overview()
-        self.stack.setCurrentIndex(11)
+        self._show_refreshed(11, self._refresh_due_overview)
 
     def _refresh_due_overview(self) -> None:
+        with self._forecast_once():
+            self._refresh_due_overview_now()
+
+    def _refresh_due_overview_now(self) -> None:
         """Übersicht vor dem Üben: Vorschau + Aufschlüsselung pro Eröffnung."""
         from opening_trainer.tree_session import due_breakdown, due_forecast, sort_due_rows
         today = date.today()
@@ -2695,13 +2715,25 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_repertoire_tree(self) -> None:
         # Voreinstellung: die Seite zeigen, für die ein Repertoire existiert.
+        self.reptree_side_combo.blockSignals(True)
         if self.tree_store.by_side("black") and not self.tree_store.by_side("white"):
             self.reptree_side_combo.setCurrentIndex(1)
         elif self.tree_store.by_side("white"):
             self.reptree_side_combo.setCurrentIndex(0)
-        self._reptree_refresh_families()
-        self._refresh_repertoire_tree()
-        self.stack.setCurrentIndex(13)
+        self.reptree_side_combo.blockSignals(False)
+
+        def refresh():
+            self._reptree_refresh_families()
+            self._refresh_repertoire_tree()
+        self._show_refreshed(13, refresh)
+
+    def _show_refreshed(self, idx: int, refresh) -> None:
+        """Seite zeigen und genau EINMAL aufbauen: ein Seitenwechsel baut in
+        ``_on_page_changed`` selbst auf; nur wer schon dort ist, frischt hier auf."""
+        if self.stack.currentIndex() == idx:
+            refresh()
+        else:
+            self.stack.setCurrentIndex(idx)
 
     def _reptree_side_changed(self, _i: int) -> None:
         self._reptree_refresh_families()
@@ -2778,12 +2810,47 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reptree_gap = None
         self._reptree_set_target("repertoire")     # Standard: ganzes Repertoire
         trees, color = self._reptree_selected_trees()
-        self._reptree_gap_map = {g["epd"]: g for g in repertoire_gaps(trees, color)}
+        key = (color, self.reptree_family_combo.currentData() is not None, i18n.language(),
+               tuple((tr.id, tr.name, tr.side, tr.start_fen,
+                      tuple((nid, n.move_uci, getattr(n, "comment", ""), tuple(n.children_ids))
+                            for nid, n in tr.nodes.items())) for tr in trees))
+        cache = self.__dict__.setdefault("_reptree_cache", {})
+        slot = (color, self.reptree_family_combo.currentData())
+        from opening_trainer import disk_cache
+        disk_name = f"cache_tree_{int(color)}.json"
+        disk_key = ""
+        if fam_free := self.reptree_family_combo.currentData() is None:   # nur »Alles« (der teure Fall)
+            import hashlib
+            disk_key = hashlib.blake2b(repr((key, APP_VERSION, _code_stamp())).encode("utf-8"),
+                                       digest_size=16).hexdigest()
+        if slot not in cache or cache[slot][0] != key:
+            stored = disk_cache.load(disk_name, disk_key) if fam_free else None
+            if stored:                        # Bäume stehen nur als Kennung in der Datei
+                for gap in stored["gaps"]:
+                    gap["tree"] = self.tree_store.get(gap["tree"])
+                from opening_trainer.repertoire_tree import RepertoireTree
+                for grp in stored["groups"]:            # je Variante ein zusammengeführter Baum
+                    grp["tree"] = RepertoireTree.from_dict(grp["tree"])
+                if any(g["tree"] is None for g in stored["gaps"]):
+                    stored = None
+            cache[slot] = ((key, stored["gaps"], stored["groups"]) if stored
+                           else (key, repertoire_gaps(trees, color), None))
+        self._reptree_gap_map = {g["epd"]: g for g in cache[slot][1]}
         # Ist eine einzelne Familie gewählt (nicht »Alles«)? Dann das Familien-
         # Präfix der Varianten-Namen weglassen (die Familie steht ja in der Auswahl).
         single_family = self.reptree_family_combo.currentData() is not None
-        groups = variation_outline(trees, color, misc_label=t("Lehrmaterial", "Study material"),
-                                   strip_family=single_family)
+        groups = cache[slot][2]
+        if groups is None:
+            groups = variation_outline(trees, color, misc_label=t("Lehrmaterial", "Study material"),
+                                       strip_family=single_family)
+            cache[slot] = (key, cache[slot][1], groups)
+            if fam_free:
+                try:
+                    disk_cache.save(disk_name, disk_key,
+                                    {"gaps": [{**g, "tree": g["tree"].id} for g in cache[slot][1]],
+                                     "groups": [{**g, "tree": g["tree"].to_dict()} for g in groups]})
+                except (TypeError, ValueError):   # nicht speicherbar -> eben jedes Mal rechnen
+                    pass
         self.reptree_board.set_flipped(color == chess.BLACK)
         self.reptree_board.set_board(chess.Board())
         self.reptree_train_btn.setEnabled(bool(groups))
@@ -3319,10 +3386,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return page
 
     def _open_home(self) -> None:
-        self._refresh_home()
-        self.stack.setCurrentIndex(12)
+        self._show_refreshed(12, self._refresh_home)
 
     def _refresh_home(self) -> None:
+        with self._forecast_once():
+            self._refresh_home_now()
+
+    def _refresh_home_now(self) -> None:
         from opening_trainer.tree_session import due_forecast, build_user_position_index
         today = date.today()
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
@@ -3550,6 +3620,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """Beim Start auf den Start-Hub (von dort verzweigt alles); ohne die
         Navigations-Historie zu füllen (man startet frisch zuhause)."""
         self._go_home()
+        from opening_trainer.tree_session import save_position_cache
+        save_position_cache()
+        from opening_trainer.opening_id import save_title_cache
+        save_title_cache()
 
     def _run_position_session(self, items, eyebrow: str, kind: str = "targeted", lines: bool = False,
                               recall_items=()) -> None:
@@ -3960,15 +4034,33 @@ class MainWindow(QtWidgets.QMainWindow):
                   self.drill_action_row, self.drill_back_btn):
             w.setVisible(True)
 
+    @contextlib.contextmanager
+    def _forecast_once(self):
+        """Innerhalb dieses Blocks wird die Fälligkeits-Übersicht nur EINMAL gerechnet (sie läuft
+        über alle Stellungen; »Heute fällig« fragte sie sonst je Zeile neu ab, 10 s Wartezeit)."""
+        outer = getattr(self, "_fc_memo", None)
+        if outer is None:
+            self._fc_memo = {}
+        try:
+            yield
+        finally:
+            if outer is None:
+                self._fc_memo = None
+
     def _due_forecast_all(self) -> dict:
         """Fällig-Vorschau über beide Seiten zusammengefasst (heute/morgen/Woche/neu)."""
         from opening_trainer.tree_session import due_forecast
+        memo = getattr(self, "_fc_memo", None)
+        if memo:
+            return dict(memo["fc"])
         today = date.today()
         fc = {"today": 0, "tomorrow": 0, "week": 0, "new": 0}
         for side_name, color in (("white", chess.WHITE), ("black", chess.BLACK)):
             f = due_forecast(self._trainable_trees(side_name), color, self.position_schedule, today)
             for k in fc:
                 fc[k] += f.get(k, 0)
+        if memo is not None:
+            memo["fc"] = dict(fc)
         return fc
 
     def _show_session_summary(self) -> None:
@@ -5203,13 +5295,26 @@ class MainWindow(QtWidgets.QMainWindow):
         """Hält die automatisch erzeugten Repertoire-Bäume + Positions-Karten mit den
         geladenen Quellen + Seiten-Zuordnungen in Sync (speist die Tagessitzung).
         Idempotent, additiv — Editor-Bäume bleiben. Darf den Ablauf nie verhindern."""
-        from opening_trainer import pgn_errors
+        from opening_trainer import pgn_errors, sync_stamp
+        stamp_path = self.trees_path.parent / "sync_stamp.json"
+
+        def current() -> str:
+            return sync_stamp.signature(self._effective_sources(), self.opening_sides.sides,
+                                        (self.trees_path, self.schedule_path))
         try:
+            intact = (self.position_schedule_path.exists() and not getattr(self.tree_store, "damaged", False)
+                      and not getattr(self.position_schedule, "damaged", False))
+            known = sync_stamp.load(stamp_path, current()) if intact else None
+            if known is not None:                 # nichts geändert: Ergebnis wäre identisch
+                self._pgn_issues = known
+                self._write_pgn_log()
+                return
             report = sync_auto_trees(self._effective_sources(), self.opening_sides,
                                      self.schedule_store, self.tree_store, self.position_schedule)
             self._pgn_issues = list(report.issues)
             self.tree_store.save(self.trees_path)
             self.position_schedule.save(self.position_schedule_path)
+            sync_stamp.save(stamp_path, current(), self._pgn_issues)
         except Exception as exc:  # noqa: BLE001 — darf den Start nie verhindern, aber nicht still
             self._pgn_issues = [pgn_errors.PgnIssue(
                 file="", chapter="", kind=pgn_errors.OTHER,
@@ -6713,7 +6818,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _open_theory(self) -> None:
         self.stack.setCurrentIndex(14)
-        QtCore.QTimer.singleShot(0, self.theory_page.update_preview)   # Kennzahl gleich beim Öffnen (Entwurf: »673«)
 
     def _open_tuv(self) -> None:
         self.stack.setCurrentIndex(3)
@@ -8605,8 +8709,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._viewer_render()
 
     def _open_stats(self) -> None:
-        self._refresh_stats()
-        self.stack.setCurrentIndex(2)
+        self._show_refreshed(2, self._refresh_stats)
 
     def _stats_error_row(self, problem: dict) -> QtWidgets.QWidget:
         import html as _html
@@ -9071,8 +9174,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_library()
 
     def _open_library(self) -> None:
-        self._refresh_library()
-        self.stack.setCurrentIndex(1)
+        self._show_refreshed(1, self._refresh_library)
 
     def _close_library(self) -> None:
         self._go_home()

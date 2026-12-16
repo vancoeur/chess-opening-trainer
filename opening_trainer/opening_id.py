@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import Counter
 
 import functools
+from pathlib import Path
 import os
 import re
 import sys
@@ -279,6 +280,13 @@ def _eco_epd_table() -> dict:
     global _ECO_EPD
     if _ECO_EPD is None:
         import chess
+        from opening_trainer import disk_cache
+        import hashlib
+        stamp = hashlib.blake2b(repr(sorted(_eco_table().items())).encode("utf-8"), digest_size=16).hexdigest()
+        stored = disk_cache.load("cache_eco.json", stamp)
+        if stored is not None:
+            _ECO_EPD = {k: tuple(v) for k, v in stored.items()}
+            return _ECO_EPD
         _ECO_EPD = {}
         for seq, (eco, name) in _eco_table().items():
             if not name.strip():
@@ -293,6 +301,7 @@ def _eco_epd_table() -> dict:
             old = _ECO_EPD.get(key)
             if old is None or (":" in name and ":" not in old[1]):
                 _ECO_EPD[key] = (eco.strip(), name.strip())
+        disk_cache.save("cache_eco.json", stamp, _ECO_EPD)
     return _ECO_EPD
 
 
@@ -339,7 +348,47 @@ def eco_title(moves_uci) -> str | None:
     (z. B. »Old Benoni«), wird die deutsche Familie genommen (»London-System«), damit der
     Titel nicht in die Irre führt. ``None``, wenn
     weder ECO noch Familie greifen."""
-    return _eco_title_cached(tuple(moves_uci or ()))
+    moves = tuple(moves_uci or ())
+    from opening_trainer import disk_cache
+    if disk_cache.directory() is None:
+        return _eco_title_cached(moves)
+    titles = _disk_titles(disk_cache.directory())
+    key = " ".join(moves)
+    if key not in titles["entries"]:
+        titles["entries"][key] = _eco_title_cached(moves)
+        titles["dirty"] = True
+    return titles["entries"][key]
+
+
+# Titel über den Neustart merken (die Startseite bildet für jedes Kapitel einen).
+_TITLES: dict = {"dir": None, "key": "", "entries": {}, "dirty": False}
+
+
+def _title_key() -> str:
+    """Ändert sich die ECO-Liste oder diese Datei (Regeln), gelten die gemerkten Titel nicht mehr."""
+    stamps = []
+    for path in (Path(__file__), Path(__file__).parent / "data" / "eco_openings.tsv"):
+        try:
+            st = path.stat()
+            stamps.append(f"{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            stamps.append(str(len(_eco_table())))
+    return "|".join(stamps)
+
+
+def _disk_titles(where) -> dict:
+    if _TITLES["dir"] != where:
+        from opening_trainer import disk_cache
+        key = _title_key()
+        _TITLES.update(dir=where, key=key, entries=disk_cache.load("cache_titles.json", key) or {}, dirty=False)
+    return _TITLES
+
+
+def save_title_cache() -> None:
+    from opening_trainer import disk_cache
+    if _TITLES["dirty"] and _TITLES["dir"] == disk_cache.directory():
+        disk_cache.save("cache_titles.json", _TITLES["key"], _TITLES["entries"])
+        _TITLES["dirty"] = False
 
 
 @functools.lru_cache(maxsize=20000)

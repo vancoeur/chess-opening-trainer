@@ -12,6 +12,9 @@ from datetime import date, timedelta
 
 import chess
 
+import hashlib
+
+from opening_trainer import disk_cache
 from opening_trainer.position_book import _start_board, _legal_move, _SIDE_NAME
 from opening_trainer.position_schedule_store import NEW_PER_DAY
 from opening_trainer.scheduler import is_new, is_due
@@ -22,6 +25,23 @@ from opening_trainer.scheduler import is_new, is_due
 # Öffnen der Startseite/»Heute fällig«/»Schwächen üben« rund eine Sekunde (Messung
 # 2026-12-09). Gültig, solange der »Fingerabdruck« des Baums gleich bleibt.
 _USER_POS_CACHE: dict = {}
+
+# Dasselbe über den Neustart hinweg (Start rechnete sonst jedes Mal alle Stellungen durch).
+_DISK_NAME, _DISK_KEY = "cache_positions.json", "1"
+_disk: dict = {"dir": None, "entries": {}, "dirty": False}
+
+
+def _disk_entries() -> dict:
+    where = disk_cache.directory()
+    if _disk["dir"] != where:
+        _disk.update(dir=where, entries=disk_cache.load(_DISK_NAME, _DISK_KEY) or {}, dirty=False)
+    return _disk["entries"]
+
+
+def save_position_cache() -> None:
+    if _disk["dirty"] and _disk["dir"] == disk_cache.directory():
+        disk_cache.save(_DISK_NAME, _DISK_KEY, _disk["entries"])
+        _disk["dirty"] = False
 
 
 def _tree_signature(tree) -> tuple:
@@ -37,6 +57,15 @@ def _user_positions(tree, side) -> list:
     hit = _USER_POS_CACHE.get(key)
     if hit is not None and hit[0] == sig:
         return hit[1]
+    entries = _disk_entries() if disk_cache.directory() is not None else None
+    if entries is not None:
+        name = f"{tree.id}|{int(side)}"
+        digest = hashlib.blake2b(repr(sig).encode("utf-8"), digest_size=16).hexdigest()
+        stored = entries.get(name)
+        if stored is not None and stored[0] == digest:
+            out = [(epd, nid) for epd, nid in stored[1]]
+            _USER_POS_CACHE[key] = (sig, out)
+            return out
     out: list = []
 
     def walk(node, board):
@@ -55,6 +84,9 @@ def _user_positions(tree, side) -> list:
     if len(_USER_POS_CACHE) > 4000:            # alte Bäume (z. B. nach Neuaufbau) nicht ewig halten
         _USER_POS_CACHE.clear()
     _USER_POS_CACHE[key] = (sig, out)
+    if entries is not None:
+        entries[name] = [digest, out]
+        _disk["dirty"] = True
     return out
 
 

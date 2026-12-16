@@ -70,7 +70,13 @@ class Combo(QtWidgets.QComboBox):
     def sizeHint(self) -> QtCore.QSize:  # noqa: N802
         base = super().sizeHint()
         fm = self.fontMetrics()
-        longest = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        n = self.count()
+        # Alle Einträge messen ist bei Hunderten teuer und Qt fragt sehr oft: merken.
+        key = (n, self.itemText(0), self.itemText(n - 1), self.font().toString())
+        if getattr(self, "_longest_key", None) != key:
+            self._longest_key = key
+            self._longest = max((fm.horizontalAdvance(self.itemText(i)) for i in range(n)), default=0)
+        longest = self._longest
         return QtCore.QSize(min(self.MAX_PREF, longest + self._chrome()), base.height())
 
     def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802

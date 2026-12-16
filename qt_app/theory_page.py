@@ -289,6 +289,8 @@ class _Tabs(QtWidgets.QWidget):
 
 
 class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
+    preview_ready = QtCore.Signal(object, object)
+
     def _report_trees(self, chapter: str, obj=None) -> list:
         """Die Bäume, die mit ``chapter`` in DIESEM Bericht gemeint sein können: nur aus den
         geprüften Dateien, bei einer Ergebniszeile zusätzlich nur die, die ihre Zugfolge
@@ -352,6 +354,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._pending_meta: dict = {}
         self.shown_obj = None
         self.thresholds = th.ThresholdSettings.load(self.settings_path())
+        self.preview_ready.connect(self._on_preview_ready)
         self._build()
 
     # ---------- Aufbau ----------
@@ -530,7 +533,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._preview_timer = QtCore.QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(300)
-        self._preview_timer.timeout.connect(self.update_preview)
+        self._preview_timer.timeout.connect(self.update_preview_later)
         self.sel_box = QtWidgets.QFrame()
         self.sel_box.setObjectName("selbox")
         self.sel_row = QtWidgets.QHBoxLayout(self.sel_box)       # links Auswahl, rechts die Zusammenfassung
@@ -903,7 +906,55 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             txt += t(f" · geschätzt ca. {mins} Min. (nach dem letzten Lauf)", f" · about {mins} min (based on the last run)")
         return txt
 
-    def update_preview(self) -> None:
+    def _preview_job(self, trees):
+        """Alles, was die Vorschau braucht, auf dem Hauptfaden einsammeln; zurück kommt die
+        reine Rechnung (ohne Widgets), die auch im Hintergrund laufen darf."""
+        from opening_trainer.analysis_cache import AnalysisCache
+        cache_path = self.win.analysis_cache_path if self._thread is None else None
+        depth = int(self.win.engine_settings.profile(self.profile.currentData()).depth)
+        args = (trees, self.color.currentData(), self.history.isChecked(), self.max_plies())
+
+        def job():
+            cache = AnalysisCache.load(cache_path) if cache_path is not None else None
+            return th.plan_preview(*args, cache=cache, depth=depth)
+        return job
+
+    def update_preview_later(self) -> None:
+        """Wie ``update_preview``, aber die Rechnung (mehrere Sekunden bei großem Repertoire)
+        läuft nebenher: die Seite ist sofort bedienbar."""
+        import threading
+        try:
+            trees = self.selected_trees()
+            if not trees:
+                return self.update_preview()
+            job = self._preview_job(trees)
+        except Exception:  # noqa: BLE001 — Vorschau ist nur Zugabe
+            return
+        key = (self.scope.currentData(), self.color.currentData(), self.history.isChecked(),
+               self.max_plies(), tuple((tr.id, len(tr.nodes)) for tr in trees))
+        if getattr(self, "_later_key", None) == key:
+            return
+        self._later_key = key
+        self.big_num.setText("…")
+
+        def run():
+            try:
+                pv = job()
+            except Exception:  # noqa: BLE001
+                pv = None
+            try:
+                self.preview_ready.emit(key, pv)
+            except RuntimeError:                  # Seite inzwischen abgebaut
+                pass
+        threading.Thread(target=run, daemon=True).start()
+
+    def _on_preview_ready(self, key, pv) -> None:
+        if pv is None or key != getattr(self, "_later_key", None):
+            return
+        self._later_key = None
+        self.update_preview(ready=pv)
+
+    def update_preview(self, ready=None) -> None:
         try:
             trees = self.selected_trees()
             if not trees:
@@ -911,11 +962,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 self.big_num.setText("0")
                 self.cache_note.setText("")
                 return
-            from opening_trainer.analysis_cache import AnalysisCache
-            cache = AnalysisCache.load(self.win.analysis_cache_path) if self._thread is None else None
-            depth = int(self.win.engine_settings.profile(self.profile.currentData()).depth)
-            pv = th.plan_preview(trees, self.color.currentData(), self.history.isChecked(),
-                                 self.max_plies(), cache=cache, depth=depth)
+            if ready is not None:                    # schon im Hintergrund gerechnet
+                pv = ready
+            else:
+                pv = self._preview_job(trees)()
             spp = th.seconds_per_position(self.report.progress) if self.report is not None else None
             self.preview.setText(self.preview_text(pv, spp))
             n_ = pv.total_limited if pv.max_plies is not None else pv.total_unlimited
