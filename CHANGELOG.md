@@ -7,7 +7,10 @@ version are on the [Releases page](https://github.com/vancoeur/chess-opening-tra
 The interface is bilingual (English/German); version numbers follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased] — changes since 1.6.3 (2026-11-16 to 2026-12-16)
+## [1.7.0] — 2026-12-16
+
+A large release: a new look, a much faster start, a restructured start page, the theory analysis
+(Stockfish and master practice over your whole repertoire) and many fixes since 1.6.3.
 
 **Changed: new look for all pages**, following a fresh design.
 
@@ -19,10 +22,9 @@ so the program starts in about a second instead of about six (the first start af
 
 **Added: theory analysis can be limited to the first N half-moves.**
 
-**Fixed: long opening names were cut off in lists, and in a small window the explorer hid Black's percentage.**
+**Fixed: an opening file that could not be read once stayed missing on later starts.**
 
-Not yet published as a release. These changes are already in the app installed on
-the author's Mac; the next release will collect them under a new version number.
+**Fixed: long opening names were cut off in lists, and in a small window the explorer hid Black's percentage.**
 
 **Fixed: a new code signature no longer invalidates the stored engine analyses.** The engine is now identified
 by its code and data, not by the whole file; analyses stored so far are used again.
@@ -500,6 +502,7 @@ repertoires.** The biggest update so far — daily review is now Chessable-style
 - **Review your games** — load a PGN of your played games and see where you left
   your repertoire and where you blundered.
 
+[1.7.0]: https://github.com/vancoeur/chess-opening-trainer/releases/tag/v1.7.0
 [1.4.1]: https://github.com/vancoeur/chess-opening-trainer/releases/tag/v1.4.1
 [1.4.0]: https://github.com/vancoeur/chess-opening-trainer/releases/tag/v1.4.0
 [1.1.2]: https://github.com/vancoeur/chess-opening-trainer/releases/tag/v1.1.2

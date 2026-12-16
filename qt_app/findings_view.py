@@ -222,8 +222,8 @@ class FindingsFlow(QtWidgets.QWidget):
     def refresh(self) -> None:
         self.items = self._collect()
         n_conf = sum(1 for p in self.page.rev_state.proposals if p["status"] == rc.CONFIRMED)
-        self.fassung_lbl.setText(t(f"Neue Fassung: {n_conf} Änderungen\nDeine PGN-Dateien bleiben unverändert.",
-                                   f"New version: {n_conf} changes\nYour PGN files stay unchanged."))
+        self.fassung_lbl.setText(t(f"Neue Fassung: {n_conf} Änderung{'' if n_conf == 1 else 'en'}\nDeine PGN-Dateien bleiben unverändert.",
+                                   f"New version: {n_conf} change{'' if n_conf == 1 else 's'}\nYour PGN files stay unchanged."))
         self.refill()
 
     def refill(self) -> None:

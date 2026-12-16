@@ -1312,8 +1312,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 n_open = sum(1 for r in self.flow._collect() if self.flow._is_open(r))
             except Exception:  # noqa: BLE001 — nur Anzeige
                 n_open = 0
-            self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung.",
-                                  f"{n_open} findings are waiting for your decision.") if n_open else
+            self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung." if n_open > 1 else "1 Befund wartet auf deine Entscheidung.",
+                                  f"{n_open} findings are waiting for your decision." if n_open > 1 else "1 finding is waiting for your decision.") if n_open else
                                 t("Keine eigenen Züge zu prüfen — Gegnerzüge und Variantenenden stehen in der Tabelle.", "No own moves to review — opponent moves and variation ends are in the table."))
             if getattr(self, "_sel_auto", None) != id(self.report):
                 self._sel_auto = id(self.report)

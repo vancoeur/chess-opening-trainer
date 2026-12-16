@@ -87,6 +87,11 @@ def shot(name, widget=None):
     print("shot:", name)
 
 
+def table():                                       # Reiter »Befunde«: Tabelle mit Brett
+    page.tabs.setCurrentIndex(1)
+    settle()
+
+
 def select(pred):
     for r, obj in page.result_rows():
         if obj is not None and pred(obj):
@@ -123,37 +128,52 @@ def detail_image(name, start, stop=None, max_lines=34):
     lab.setStyleSheet("QLabel { background: white; color: #23241f; padding: 14px; border: 1px solid #cfd8dc; }")
     lab.setFixedWidth(820)
     lab.adjustSize()
+    lab.resize(820, lab.heightForWidth(820))                 # keine halbe letzte Zeile
     lab.grab().save(str(OUT / f"{name}.png"))
     print("shot:", name)
 
 
 alapin = lambda o: getattr(o, "move_san", "") == "Nf3" and "Bg4" in o.path   # noqa: E731
 
+page.depth.setCurrentIndex(1)                              # der Beispielbericht prüfte ganze Linien
+
 # 1. Überblick: die drei Schritte (① ② erledigt, ③ als Nächstes)
 page.view.setCurrentIndex(page.view.findData("own"))
+page.sel_box.setVisible(False)
+page._sync_s1()
 scroll_page(0)
 shot("20_theorie_schritte")
 
 # 2. Ergebnisse der Engine-Analyse: eigene Züge, Alapin-Fund gewählt
 page.view.setCurrentIndex(page.view.findData("own"))
+table()
 page.sort_by(0, descending=True)
 select(alapin)
-scroll_page(330)
+settle()
 shot("21_theorie_eigene_zuege")
 detail_image("21b_detail_eigener_zug", "Kapitel:", "— Revision")
 
 # 3. Meisterpraxis: Stellung nach 1.e4 c5 2.c3
 page.view.setCurrentIndex(page.view.findData(dui.VIEW_DB))
+page.min_prio.setCurrentIndex(page.min_prio.findData(-1))      # Meisterzeilen haben keine Priorität
+page.fill_table()
 select(lambda o: o.path == "1.e4 1…c5 2.c3")
-scroll_page(330)
+settle()
 show_detail_from("— Datenbank")
 shot("22_theorie_meisterpraxis")
 detail_image("22b_detail_meisterpraxis", "— Datenbank", "Referenzpartien:", 30)
 
+page.min_prio.setCurrentIndex(page.min_prio.findData(2))       # zurück zur Voreinstellung
+
+# »Befunde öffnen«: die geführte Durchsicht
+page.open_flow()
+shot("23a_theorie_durchgehen")
+
 # 4. Revision: Befund, Begründungen, Status, Kandidatenvergleich
+table()
 page.view.setCurrentIndex(page.view.findData(rui.VIEW_REV))
 select(alapin)
-scroll_page(330)
+settle()
 show_detail_from("— Revision")
 shot("23_theorie_revision")
 detail_image("23b_detail_revision", "— Revision", "— Datenbank", 30)

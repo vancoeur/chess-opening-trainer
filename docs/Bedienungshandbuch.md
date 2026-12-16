@@ -1,6 +1,6 @@
 # Opening Trainer — Bedienungshandbuch
 
-Persönlicher Schach-Eröffnungstrainer für macOS · Stand v1.6.3 mit Theorieanalyse (Ende 2026)
+Persönlicher Schach-Eröffnungstrainer für macOS · Stand v1.7.0 (Dezember 2026)
 
 Dieses Handbuch erklärt jede Funktion Schritt für Schritt, in Alltags- und
 Schachsprache. Du brauchst keine Vorkenntnisse außer Schach. Die Screenshots
@@ -413,25 +413,27 @@ Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
 ### 16.1 Vorbereitung
 
 - **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ Freigegeben …"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
-- **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen über **Einstellungen → Lichess-Token …**.
-- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Repertoirefarbe*, *Profil* (Suchtiefe; Standard „Theorieanalyse" = Tiefe 22).
+- **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
+- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *Tiefe in Halbzügen*; das Suchprofil (Standard „Theorieanalyse" = Tiefe 22) steht in den **Feineinstellungen** von Schritt ①.
 
-### 16.2 Die drei Arbeitsschritte — farbig
+### 16.2 Die drei Arbeitsschritte
 
-Oben stehen drei Knöpfe in der Reihenfolge, in der du vorgehst. Die Farbe zeigt, wo du stehst:
+Die Seite führt dich von oben nach unten durch drei nummerierte Schritte. Der Kreis vor dem
+Schritt zeigt den Stand: **Häkchen** = vollständig erledigt, farbig = als Nächstes dran, grau =
+noch nicht dran. Ein Schritt gilt nur als erledigt, wenn er **vollständig** gelaufen ist.
+Darüber steht in einer Zeile, was gerade läuft oder welcher Bericht geladen ist (ganzer Text:
+Maus darauf halten).
 
-| Farbe | Bedeutung |
-|---|---|
-| **grün mit Häkchen** | Schritt vollständig erledigt |
-| **blau** | dieser Schritt ist als Nächstes dran |
-| **grau** | noch nicht dran |
+① **Mit Stockfish rechnen** — wähle, *was* geprüft wird (ganzes Repertoire, eine Datei oder
+einzelne Kapitel), die *Farbe* und *wie tief* (bis N Halbzüge oder ganze Linien), dann
+**„Analyse starten"**. Rechts steht vorher, wie viele Stellungen das sind und wie lange es
+ungefähr dauert. Für ein großes Repertoire sind das beim ersten Mal **ein bis zwei Stunden**.
+Du kannst jederzeit **abbrechen**; ein neuer Start setzt fort, denn fertige Stellungen liegen
+im **Zwischenspeicher**. Ist der Schritt erledigt, klappt er zu (**„Auswahl ändern"** öffnet
+ihn wieder).
 
-Ein Schritt wird nur grün, wenn er **vollständig** gelaufen ist — ein abgebrochener Lauf bleibt blau. Schritt ③ wird erst grün, wenn **alle Befunde ab „Untersuchen" entschieden** sind — bloßes Ansehen der Liste zählt nicht.
-Unter den Knöpfen steht **„Stand:"** — dort liest du ab, was gerade läuft und ob alles vollständig ist (z. B. „Datenbank (Meister …): vollständig · … 0 fehlgeschlagen").
-
-① **Engine-Analyse starten** — Stockfish rechnet alle Stellungen durch. Für ein großes Repertoire (rund 600 Stellungen) dauert das beim ersten Mal **ein bis zwei Stunden**. Du kannst jederzeit **Abbrechen**; ein neuer Start setzt fort, denn fertige Stellungen liegen im **Zwischenspeicher** — ein zweiter Lauf dauert nur Sekunden.
-
-② **Meisterpraxis abfragen** — fragt für jede Stellung die Lichess-Meisterdatenbank ab. Lichess erlaubt nur **eine Anfrage pro Sekunde**; 600 Stellungen dauern daher etwa **10 Minuten** — danach kommt alles aus dem Zwischenspeicher. In der Zeile „Meisterpraxis für ②" wählst du den Zeitraum:
+② **Mit der Meisterpraxis vergleichen** — klappt auf, sobald ① fertig ist. Unter **„Welche
+Partien?"** wählst du den Zeitraum:
 
 | Profil | Inhalt |
 |---|---|
@@ -440,11 +442,16 @@ Unter den Knöpfen steht **„Stand:"** — dort liest du ab, was gerade läuft 
 | Aktuelle Meisterpraxis | die letzten fünf Kalenderjahre (einstellbar) |
 | Praktische Spielbarkeit | Lichess-**Spieler**partien (eigene Quelle, mit Wertungs- und Bedenkzeitfilter) |
 
-und ob der Zwischenspeicher genutzt wird („Cache nutzen" · „veraltete neu laden" · „alles neu laden"). Der Knopf **„alle Datenbankzüge mit Stockfish nachrechnen"** lässt Stockfish zusätzlich die Meisterzüge bewerten, die in Schritt ① nicht dabei waren.
+Lichess erlaubt nur **eine Anfrage pro Sekunde**; 600 Stellungen dauern etwa **10 Minuten**,
+danach kommt alles aus dem Zwischenspeicher. Unter **„Feineinstellungen"** legst du fest, ob
+der Zwischenspeicher genutzt wird und ob Stockfish alle Datenbankzüge nachrechnet. Darunter
+zeigt **„So oft spielen Meister deinen Zug"** den Vergleich.
 
-③ **Befunde durchgehen** — öffnet die **Revisionsansicht** (16.4).
+③ **Befunde durchgehen** — **„Befunde öffnen"** führt Befund für Befund durch (16.4). Darunter:
+Bericht speichern, öffnen, exportieren, Fassungen vergleichen, **„Alle Befunde als Tabelle"**
+(16.3) und der **Abschlussstatus**.
 
-Die Zeile **„Abschluss:"** zeigt vier **getrennte** Stufen (✓ erfüllt · ✗ offen · – entfällt). Keine folgt automatisch aus einer anderen:
+Der **„Abschlussstatus"** zeigt vier **getrennte** Stufen (✓ erfüllt · ✗ offen · – entfällt). Keine folgt automatisch aus einer anderen:
 
 | Stufe | erfüllt, wenn … |
 |---|---|
@@ -455,7 +462,9 @@ Die Zeile **„Abschluss:"** zeigt vier **getrennte** Stufen (✓ erfüllt · �
 
 ### 16.3 Die Ergebnislisten
 
-Mit dem ersten Auswahlfeld über der Tabelle wählst du die Liste:
+Über **„Alle Befunde als Tabelle"** (Reiter **Befunde**) siehst du alles als Liste mit dem Brett
+daneben. Voreingestellt sind nur Befunde **ab „Hoch"**; die Meisterpraxis-Liste siehst du mit
+**„alle Prioritäten"**. Mit dem ersten Auswahlfeld wählst du die Liste:
 
 - **Eigene Züge** — jeder deiner Repertoirezüge mit zwei getrennten Bewertungen: **Zugqualität** (wie viel er gegenüber dem besten Engine-Zug verliert) und **Stellungsqualität** (wie gut oder schlecht deine Farbe danach steht).
 - **Gegnerische Stellungen** — was der Gegner spielen kann und was davon in deinem Repertoire fehlt.
@@ -484,11 +493,20 @@ Je Fortsetzung: **Partien · Anteil · Erfolg für die ziehende Seite** (Sieg = 
 
 > **Ehrlich:** Eine hohe Erfolgsquote **beweist nicht**, dass ein Zug gut ist (Spielstärke, Auswahl und Zeitraum spielen hinein), und ein seltener Zug ist **nicht automatisch** schlechter. Die Zahlen sind Hinweise für deine Prüfung.
 
-### 16.4 Die Revisionsansicht — Befunde durchgehen
+### 16.4 Befunde durchgehen
 
-Hier steht **ein Befund je Stellung**, sortiert nach Priorität (oben das Wichtigste).
+**„Befunde öffnen"** zeigt einen Befund nach dem anderen: links die offene Liste, in der Mitte
+das Brett (Blau: Vorschlag, Orange: dein Zug), rechts beide Züge mit Bewertung. Du entscheidest
+je Befund: **Vorschlag übernehmen**, **deinen Zug behalten** oder **später entscheiden**.
+Übernehmen ändert deine PGN-Dateien nicht; daraus entsteht erst mit **„Neue Fassung ansehen"**
+eine neue Datei (16.6).
 
-![Revisionsansicht mit gewähltem Befund](handbuch/23_theorie_revision.png)
+![Befunde durchgehen](handbuch/23a_theorie_durchgehen.png)
+
+In der Tabelle zeigt die Liste **„Revision (alle Befunde)"** **einen Befund je Stellung**,
+sortiert nach Priorität (oben das Wichtigste).
+
+![Revisionsliste mit gewähltem Befund](handbuch/23_theorie_revision.png)
 
 **Prioritäten** (Spalte „Priorität"):
 
@@ -577,13 +595,13 @@ Mögliche Vorschlagsarten: Repertoirezug ersetzen (alter Zug wahlweise als Neben
 
 ### 16.7 Bericht & Einstellungen
 
-**Bericht** (Menü oben rechts):
+**Bericht** (die Links unter Schritt ③):
 
 - **Exportieren …** — legt einen **neuen Ordner** an: `bericht.json` (vollständig, maschinenlesbar, mit Schemadatei), CSV-Tabellen für Tabellenprogramme, eine **annotierte PGN-Kopie** (Bewertungen als Kommentare, Original unverändert) und einen lesbaren **`revisionsbericht.md`**. Nichts wird überschrieben.
 - **Bericht speichern / öffnen …** — eine Analyse aufheben und später weiterbearbeiten (auch unvollständige; ältere Berichte lassen sich weiter öffnen).
 - **Fassungen vergleichen …** — siehe 16.6.
 
-**Einstellungen** (Menü oben rechts): Prüfschwellen (ab wie viel Verlust „untersuchen", „hoch", „dringend"; Standard: Zugverlust 30 / 60 / 100 cp, Stellungsnachteil 50 / 100 / 150 cp; Klasse A „gravierender Bewertungsverlust" ab 300 cp) · Engine-Profile · Datenbank-Einstellungen (Zeiträume, Häufigkeitsschwelle 5 %, Mindestpartien 20, Alter des Zwischenspeichers) · Lichess-Token.
+**Einstellungen** (Schritt ① → Feineinstellungen → **Weitere Einstellungen**): Prüfschwellen (ab wie viel Verlust „untersuchen", „hoch", „dringend"; Standard: Zugverlust 30 / 60 / 100 cp, Stellungsnachteil 50 / 100 / 150 cp; Klasse A „gravierender Bewertungsverlust" ab 300 cp) · Engine-Profile · Datenbank-Einstellungen (Zeiträume, Häufigkeitsschwelle 5 %, Mindestpartien 20, Alter des Zwischenspeichers) · Lichess-Token.
 
 ### 16.8 Ehrlich: Grenzen der Theorieanalyse
 

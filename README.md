@@ -112,6 +112,10 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
     View → “Show evaluation bar”.
   - **Sparring** — play the opening position out against Stockfish (three
     strengths), with take-back and a blunder hint.
+- **Theory analysis** — Stockfish checks every one of your moves, your opponents' replies and
+  every variation end, and compares them with master practice (Lichess, free token). You go
+  through the findings one by one with the board next to them; accepted changes go into a
+  **new** PGN file, your own files stay untouched.
 - **Lichess opening explorer** — see what is actually played in each position
   (move frequencies and white/draw/black results). Requires a free Lichess API
   token (no permissions needed).

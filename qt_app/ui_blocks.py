@@ -191,11 +191,34 @@ class ElidedLabel(QtWidgets.QLabel):
     def setText(self, text: str) -> None:  # noqa: N802
         self._full = text
         self.setToolTip(text if ("\n" in text or len(text) > 90) else "")
-        shown = [x.strip() for x in text.split("\n") if x.strip() and not x.strip().startswith(self._SKIP)]
-        super().setText(" · ".join(shown))
-        self.setWordWrap(True)
-        self._fix_height()
+        self._fit()
         self.changed.emit()
+
+    def _fit(self) -> None:
+        """Höchstens zwei ganze Zeilen, der Rest endet in »…« (nie angeschnittene Schrift)."""
+        shown = [x.strip() for x in self._full.split("\n") if x.strip() and not x.strip().startswith(self._SKIP)]
+        line, width = " · ".join(shown), max(40, self.contentsRect().width())
+        layout = QtGui.QTextLayout(line, self.font())
+        layout.beginLayout()
+        first = layout.createLine()
+        if first.isValid():
+            first.setLineWidth(width)
+        layout.endLayout()
+        cut = first.textLength() if first.isValid() else 0
+        rows = [line[:cut].rstrip()]
+        if line[cut:].strip():
+            rows.append(self.fontMetrics().elidedText(line[cut:].strip(), QtCore.Qt.ElideRight, width))
+        super().setText("\n".join(rows))
+        self._fix_height()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.FontChange and hasattr(self, "_full"):
+            self._fit()
 
     def text(self) -> str:
         return self._full

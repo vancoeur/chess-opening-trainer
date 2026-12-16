@@ -284,7 +284,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 """
 
 
-APP_VERSION = "1.6.3"
+APP_VERSION = "1.7.0"
 
 
 def _code_stamp() -> str:

@@ -53,15 +53,15 @@ def text_overflows(root: QtWidgets.QWidget) -> list[str]:
         if need > avail + 1:
             out.append(f"Auswahl »{c.currentText()}«: Text {need} px > Platz {avail} px (gekürzt)")
     for lab in root.findChildren(QtWidgets.QLabel):
-        if not _visible(lab) or not lab.text().strip() or not lab.pixmap().isNull():
+        if not _visible(lab) or not QtWidgets.QLabel.text(lab).strip() or not lab.pixmap().isNull():
             continue
         fm = lab.fontMetrics()
-        if not lab.wordWrap() and "<" not in lab.text():
-            need = fm.horizontalAdvance(lab.text().split("\n")[0])
+        if not lab.wordWrap() and "<" not in QtWidgets.QLabel.text(lab):
+            need = fm.horizontalAdvance(QtWidgets.QLabel.text(lab).split("\n")[0])
             if lab.width() + 2 < need:
-                out.append(f"Beschriftung »{lab.text()[:50]}«: {lab.width()} px < {need} px")
+                out.append(f"Beschriftung »{QtWidgets.QLabel.text(lab)[:50]}«: {lab.width()} px < {need} px")
         # Höhe: Unterlängen (g, p, 3 …) dürfen nicht abgeschnitten werden — auch nicht vom Elternteil
-        lines = max(1, lab.text().count("\n") + 1) if not lab.wordWrap() else 1
+        lines = max(1, QtWidgets.QLabel.text(lab).count("\n") + 1) if not lab.wordWrap() else 1
         # sichtbare Höhe nur werten, wenn das Etikett NICHT in einem Bildlaufbereich steckt
         # (dort ist »halb verdeckt« bloß normales senkrechtes Scrollen)
         in_scroll = False
@@ -76,11 +76,11 @@ def text_overflows(root: QtWidgets.QWidget) -> list[str]:
             # umbrechender Text: braucht er bei dieser Breite mehr Höhe, als er bekommt?
             need_h = lab.heightForWidth(lab.width())
             if need_h > 0 and lab.height() + 2 < need_h:
-                out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {lab.height()} px < benötigt {need_h} px "
+                out.append(f"Beschriftung »{QtWidgets.QLabel.text(lab)[:40]}«: Höhe {lab.height()} px < benötigt {need_h} px "
                            f"(Zeilen abgeschnitten)")
                 continue
         if lab.height() + 1 < fm.height() * lines or (vis and vis + 1 < min(lab.height(), fm.height())):
-            out.append(f"Beschriftung »{lab.text()[:40]}«: Höhe {min(lab.height(), vis or lab.height())} px < "
+            out.append(f"Beschriftung »{QtWidgets.QLabel.text(lab)[:40]}«: Höhe {min(lab.height(), vis or lab.height())} px < "
                        f"Schrift {fm.height()} px (unten abgeschnitten)")
     # formatierte, einzeilige Beschriftung: breiter als ihr Platz -> Text läuft in die Nachbarspalte
     for lab in root.findChildren(QtWidgets.QLabel):

@@ -114,6 +114,10 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
     Ansicht → »Bewertungsbalken zeigen«.
   - **Sparring** — die Eröffnungsstellung gegen Stockfish ausspielen (drei
     Stärken), mit „Zug zurück" und Patzer-Hinweis.
+- **Theorieanalyse** — Stockfish prüft jeden deiner Züge, die Antworten des Gegners und jedes
+  Variantenende und vergleicht mit der Meisterpraxis (Lichess, kostenloser Token). Die Befunde
+  gehst du einzeln durch, das Brett daneben; übernommene Änderungen landen in einer **neuen**
+  PGN-Datei, deine eigenen Dateien bleiben unverändert.
 - **Lichess-Eröffnungsexplorer** — sehen, was in jeder Stellung tatsächlich
   gespielt wird (Häufigkeiten und Weiß/Remis/Schwarz-Ergebnisse). Braucht einen
   kostenlosen Lichess-API-Token (ohne Berechtigungen).
