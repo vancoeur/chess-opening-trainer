@@ -18,6 +18,12 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import qt_app.main_window as mw
+# Kein Hinweisfenster darf das Skript anhalten; der Blitz zeigt hier auch ungelernte Stellungen.
+for _n in ("information", "warning"):
+    setattr(QtWidgets.QMessageBox, _n, staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Ok))
+import opening_trainer.tree_session as ts
+_pool = ts.blitz_pool
+ts.blitz_pool = lambda white, black, schedule=None: _pool(white, black)
 tmp = pathlib.Path(tempfile.mkdtemp()); data = tmp / "data"; data.mkdir()
 mw.data_dir = lambda: data
 win = mw.MainWindow(); win._set_language("de")

@@ -7,7 +7,19 @@ version are on the [Releases page](https://github.com/vancoeur/chess-opening-tra
 The interface is bilingual (English/German); version numbers follow
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased] — changes since 1.6.3 (2026-11-16 to 2026-12-02)
+## [Unreleased] — changes since 1.6.3 (2026-11-16 to 2026-12-16)
+
+**Changed: new look for all pages**, following a fresh design.
+
+**Changed: Home and Due today no longer show the same thing.** Home now shows the next gap in your repertoire (or,
+with an empty program, three ways to start); everything about today's review is on Due today.
+
+**Changed: much faster.** PGN files are only re-read when something changed, and computed results are remembered,
+so the program starts in about a second instead of about six (the first start after a change still takes longer).
+
+**Added: theory analysis can be limited to the first N half-moves.**
+
+**Fixed: long opening names were cut off in lists, and in a small window the explorer hid Black's percentage.**
 
 Not yet published as a release. These changes are already in the app installed on
 the author's Mac; the next release will collect them under a new version number.

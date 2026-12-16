@@ -59,17 +59,16 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
 
 ## What it does
 
-- **Daily review (spaced repetition):** the home screen has **one** big
-  **“Train today”** button that starts the day’s due session **immediately** —
-  position by position, so transposing lines share one card and nothing is
-  reviewed twice. A small link opens the **per-opening breakdown** when you want it
-  (*due today · this week · never trained*); after each answer it shows when the
-  position is next due. When the round is done, a **summary card** sums it up
-  honestly — *how many you got right first try, wobbled on, or newly learned* —
-  and suggests your next move.
-- **Gentle onboarding:** on first launch a **Welcome card walks you through three
-  steps** (load a repertoire → assign a side → “Train today”) — or try the
-  **sample openings** in one click.
+- **Home — build your repertoire:** the start page shows the **next gap**, a position
+  where a line ends although it is your move, with one click into the editor at that exact
+  spot (early gaps first). With an empty program it asks how you want to start: load a PGN
+  file, enter the moves on the board, or try the samples.
+- **Due today — daily review (spaced repetition):** how many positions are due, one button
+  to train them all, a table **per opening** with its own button, weak spots, blitz, the
+  next position on the board and how solid your repertoire is. Positions are trained line
+  by line, so transposing lines share one card and nothing is reviewed twice. When the
+  round is done, a **summary** tells you honestly what you got right first try, wobbled on
+  or newly learned.
 - **Repertoire tree, grouped by opening name:** your whole repertoire as a
   **collapsible tree**, grouped under the **named variations** it belongs to —
   identified from a built-in **ECO opening database** (e.g. *Caro-Kann Defense:
@@ -81,7 +80,7 @@ The app ships with **three sample openings** (Italian Game, Caro-Kann, Queen’s
   right = green, wrong = red, then the correct move in green, and straight on. A pressure-free speed drill that
   deliberately leaves your review schedule and mistake stats untouched.
 - **Weak-spots radar** — the positions you keep getting wrong surface as a
-  **“Not solid yet”** card on the home screen (and on *Accuracy & mistakes*), so you
+  **“Drill weak spots”** button on *Due today* (and on *Accuracy & mistakes*), so you
   can drill exactly those, most-missed first.
 - **Build & edit repertoires — with variations:** loading a PGN keeps its
   **branches and comments**; or build and correct a repertoire move by move in

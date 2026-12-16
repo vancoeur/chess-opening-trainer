@@ -60,18 +60,16 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
 
 ## Was die App kann
 
-- **Tägliche Wiederholung (Spaced Repetition):** die Startseite hat **einen**
-  großen Knopf **„Heute üben"**, der die fällige Tagessitzung **sofort** startet —
-  Stellung für Stellung, sodass transponierende Linien sich eine Karte teilen und
-  nichts doppelt abgefragt wird. Ein kleiner Link öffnet bei Bedarf die
-  **Aufschlüsselung pro Eröffnung** (*heute fällig · diese Woche · noch nie geübt*);
-  nach jeder Antwort siehst du, wann die Stellung wieder fällig wird. Am Ende der
-  Runde fasst ein **Abschluss-Kärtchen** ehrlich zusammen — *wie viel auf Anhieb
-  saß, was gewackelt hat, was neu gelernt wurde* — und schlägt den nächsten
-  Schritt vor.
-- **Sanfter Einstieg:** Beim ersten Start führt dich eine **Willkommens-Karte in
-  drei Schritten** los (Repertoire laden → Seite zuordnen → „Heute üben") — oder du
-  probierst mit einem Klick die **Beispiel-Eröffnungen**.
+- **Start — Repertoire aufbauen:** die Startseite zeigt die **nächste Lücke**, also eine
+  Stelle, an der eine Linie endet, obwohl du am Zug bist, mit einem Klick in den Editor genau
+  dorthin (frühe Lücken zuerst). Bei leerem Programm fragt sie, wie du anfangen willst:
+  PGN-Datei laden, Züge am Brett eintragen oder die Beispiele ansehen.
+- **Heute fällig — tägliche Wiederholung (Spaced Repetition):** wie viele Stellungen dran
+  sind, ein Knopf für alle, eine Tabelle **je Eröffnung** mit eigenem Knopf, Schwächen, Blitz,
+  die nächste Stellung am Brett und wie sicher dein Repertoire sitzt. Geübt wird in
+  Zugfolgen; transponierende Linien teilen sich eine Karte, nichts wird doppelt abgefragt.
+  Am Ende der Runde fasst ein **Abschluss** ehrlich zusammen, was auf Anhieb saß, was
+  gewackelt hat und was neu gelernt wurde.
 - **Repertoire-Baum, nach Eröffnungsnamen gruppiert:** dein ganzes Repertoire als
   **aufklappbarer Baum**, gruppiert nach den **benannten Varianten** — erkannt über
   eine eingebaute **ECO-Eröffnungsdatenbank** (z. B. *Caro-Kann Defense: Advance
@@ -84,7 +82,7 @@ Die App bringt **drei Beispiel-Eröffnungen** mit (Italienische Partie, Caro-Kan
   gelernt hast: richtig = grün, falsch = rot, danach der richtige Zug grün, dann sofort weiter. Eine lockere
   Tempo-Übung, die Lernplan und Fehler-Statistik bewusst NICHT anrührt.
 - **Schwächen-Radar** — die Stellungen, die du immer wieder falsch hast, erscheinen
-  als Karte **„Das sitzt noch nicht"** auf der Startseite (und unter *Trefferquote &
+  mit dem Knopf **„Schwächen üben"** auf *Heute fällig* (und unter *Trefferquote &
   Fehler*), damit du gezielt genau die übst — die häufigsten Fehler zuerst.
 - **Repertoires bauen & bearbeiten — mit Varianten:** beim Laden einer PGN
   bleiben **Verzweigungen und Kommentare** erhalten; oder du baust und korrigierst

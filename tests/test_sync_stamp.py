@@ -54,3 +54,20 @@ def test_second_start_skips_sync_changed_file_syncs_again(tmp_path, monkeypatch)
     os.utime(pgn, ns=(1, 1))
     win = mw.MainWindow()
     assert calls and len(win.tree_store.all()[0].nodes) >= 5
+
+
+def test_unreadable_file_is_retried_on_next_start(tmp_path, monkeypatch):
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    data, pgn = tmp_path / "data", tmp_path / "Weiss.pgn"
+    data.mkdir()
+    pgn.write_text(PGN)
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    first = mw.MainWindow()
+    first.settings_store.update(pgn_sources=(str(pgn),))
+    first.settings_store.save(first.settings_path)
+    pgn.chmod(0)                                               # kurz nicht lesbar
+    try:
+        assert not mw.MainWindow().tree_store.all()
+    finally:
+        pgn.chmod(0o644)                                       # Größe und Datum unverändert
+    assert len(mw.MainWindow().tree_store.all()) == 1

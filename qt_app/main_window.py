@@ -2512,10 +2512,10 @@ class MainWindow(QtWidgets.QMainWindow):
         def _num(x: int) -> str:
             return f"{x:,}".replace(",", "." if t("d", "e") == "d" else ",")
         self.due_overview_forecast.setText(t(
-            f"<b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> heute, "
-            f"{_num(week_cum)} in den nächsten sieben Tagen, {_num(fc['new'])} noch nie geübt",
-            f"<b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> today, "
-            f"{_num(week_cum)} in the next seven days, {_num(fc['new'])} never trained"))
+            f"Wiederholungen: <b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> heute, "
+            f"{_num(week_cum)} in den nächsten sieben Tagen. {_num(fc['new'])} Stellungen noch nie geübt.",
+            f"Reviews: <b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> today, "
+            f"{_num(week_cum)} in the next seven days. {_num(fc['new'])} positions never trained."))
 
         from opening_trainer.position_schedule_store import NEW_PER_DAY
         white, black = allowance["white"], allowance["black"]
@@ -3519,7 +3519,10 @@ class MainWindow(QtWidgets.QMainWindow):
         this_round = min(weak, WEAK_SESSION_LIMIT)      # eine Runde ist gedeckelt
         blitz_de = f"Blitz: {BLITZ_SECONDS} Sekunden, zählt nicht für den Lernplan."
         blitz_en = f"Blitz: {BLITZ_SECONDS} seconds, does not count for the schedule."
-        if weak > 0:
+        if weak == 1:
+            self.home_weak_label.setText(t("Schwächen: 1 Stellung sitzt noch nicht. " + blitz_de,
+                                           "Weak spots: 1 position is not solid yet. " + blitz_en))
+        elif weak > 0:
             self.home_weak_label.setText(t(
                 f"Schwächen: die {this_round} hartnäckigsten von {weak}. " + blitz_de,
                 f"Weak spots: the {this_round} most stubborn of {weak}. " + blitz_en))
@@ -5019,7 +5022,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>Verzweigte Repertoires (Bäume):</b> wenn dein Gegner mehrere Antworten "
             "hat, baust du im <b>Repertoire-Editor</b> (Seitenleiste, ⌘E) "
             "eigene Varianten — oder lädst eine varianten-reiche PGN (z. B. Lichess-Studie); "
-            "der Import übernimmt die Verzweigungen. Üben: »Heute üben« (Tagessitzung, ⌘D) "
+            "der Import übernimmt die Verzweigungen. Üben: »Heute fällig« (Tagessitzung, ⌘D) "
             "oder im »Repertoire-Baum« (⌘R) eine Variante/Stellung markieren — der Knopf "
             "unten übt genau das.</li>"
             "<li><b>Sprache:</b> Einstellungen → Sprache (gilt sofort).</li>"
@@ -5040,7 +5043,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "<li><b>Branched repertoires (trees):</b> when your opponent has several "
             "replies, build your own variations in the <b>Repertoire editor</b> "
             "(sidebar, ⌘E) — or load a variation-rich PGN (e.g. a Lichess "
-            "study); the import keeps the branches. Practise via “Train today” (daily "
+            "study); the import keeps the branches. Practise via “Due today” (daily "
             "session, ⌘D) or select a variation/position in the “Repertoire tree” (⌘R) "
             "— the button below trains exactly that.</li>"
             "<li><b>Language:</b> “View → Language” menu (takes effect immediately).</li>"
@@ -5273,7 +5276,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self._pgn_issues = list(report.issues)
             self.tree_store.save(self.trees_path)
             self.position_schedule.save(self.position_schedule_path)
-            sync_stamp.save(stamp_path, current(), self._pgn_issues)
+            # War eine Datei gerade nicht lesbar, beim nächsten Start wieder versuchen (sonst
+            # blieben ihre Eröffnungen weg, obwohl Größe und Datum gleich sind).
+            if not any(i.kind == pgn_errors.UNREADABLE_FILE for i in report.issues):
+                sync_stamp.save(stamp_path, current(), self._pgn_issues)
         except Exception as exc:  # noqa: BLE001 — darf den Start nie verhindern, aber nicht still
             self._pgn_issues = [pgn_errors.PgnIssue(
                 file="", chapter="", kind=pgn_errors.OTHER,

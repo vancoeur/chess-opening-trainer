@@ -62,7 +62,7 @@ verzweigte Bäume und besitzt sie dann selbst (speichern, üben, bearbeiten).
 2. Die App fragt: **„Welche Farbe spielst du in dieser Datei?"** — wähle die Farbe, in der du dieses Repertoire spielst. (Bei Ordnern errät sie die Farbe oft aus dem Dateinamen.)
 3. Danach erscheint ein **Baum-Bericht**, z. B. *„Schwarz: 23 Linien → 1 Baum mit 15 Verzweigungen"* — so siehst du sofort, ob deine Datei einen echten verzweigten Baum ergibt. Ein Knopf bringt dich direkt in den Repertoire-Baum.
 
-> Geladene Repertoires **bleiben beim Neustart erhalten** — du musst nichts erneut laden. Mehrere Dateien/Ordner werden zusammengeführt. Hast du noch keine eigene PGN, bietet die Startseite **„Beispiel-Eröffnungen ausprobieren"**.
+> Geladene Repertoires **bleiben beim Neustart erhalten** — du musst nichts erneut laden. Mehrere Dateien/Ordner werden zusammengeführt. Hast du noch keine eigene PGN, bietet die Startseite **„Beispiele laden"**.
 
 ---
 
@@ -78,18 +78,22 @@ und bringt dich überallhin, gruppiert in vier Bereiche:
 - **Auswerten:** Fortschritt · Trefferquote & Fehler · Partien auswerten · Repertoire-Prüfung
 - **Erkunden:** Eröffnungs-Explorer · Gegen Stockfish · **Theorieanalyse** (Kapitel 16)
 
-Die Seite, auf der du gerade bist, ist in der Leiste **farbig markiert**. Ganz oben
-führt **Start** (⌘1) auf die hier gezeigte **Übersicht**: eine große
-**„Heute fällig"-Karte** mit dem Knopf **„Heute üben"** (startet die Tagessitzung
-sofort), darunter drei Kennzahlen — wie viele **Repertoires**, wie viele
-**Stellungen** und wie viel **diese Woche fällig** ist. Darunter erscheinen — sobald sie etwas zu zeigen haben — zwei weitere
-Karten: **„Das sitzt noch nicht"** (deine wackligen Stellungen, siehe 4.4) und
-**„Blitz-Auffrischung"** (kurzer Tempo-Modus, siehe 4.5). Hast du noch **kein
-Repertoire**, begrüßt dich hier stattdessen eine **Willkommens-Karte, die dich in
-drei Schritten** loslässt (Repertoire laden → Seite zuordnen → „Heute üben") — mit
-den Knöpfen **„🎁 Beispiele ausprobieren"** und **„📂 Eigenes PGN laden …"**.
+Die Seite, auf der du gerade bist, ist in der Leiste **farbig markiert**.
 
-![Erst-Einstieg: Willkommens-Karte in drei Schritten](handbuch/00_willkommen.png)
+**Start** (⌘1) ist die Seite zum **Aufbauen**, „Heute fällig" die Seite zum **Wiederholen**.
+
+Die Startseite zeigt **die nächste Lücke in deinem Repertoire**: eine Stelle, an der eine
+Linie endet, obwohl du am Zug bist. Du siehst die Stellung, die Zugfolge und die Eröffnung.
+**„Antwort festlegen"** öffnet den Editor genau dort, **„Nächste Lücke"** blättert weiter,
+**„Repertoire-Baum"** zeigt alles im Zusammenhang. Frühe Lücken kommen zuerst, weil man sie am
+ehesten aufs Brett bekommt. Wie oft Gegner den Zug wirklich spielen, berücksichtigt die
+Reihenfolge **noch nicht**. Geht die Stellung in einem anderen Kapitel weiter, gilt sie nicht
+als Lücke. Lehrmaterial zählt nicht mit.
+
+Hast du noch **kein Repertoire**, fragt die Startseite **„Wie willst du anfangen?"** und bietet
+drei Wege: **PGN-Datei laden**, **selbst ziehen** (Editor) oder **Beispiele laden**.
+
+![Erst-Einstieg: drei Wege zum Anfangen](handbuch/00_willkommen.png)
 
 > **Orientierung:** Die markierte Seite in der Leiste und der Fenstertitel zeigen immer, wo du gerade bist. Mit **„‹ Zurück"** geht es zur vorigen Seite.
 
@@ -101,14 +105,13 @@ den Knöpfen **„🎁 Beispiele ausprobieren"** und **„📂 Eigenes PGN laden
 
 ![Heute fällig](handbuch/02_heute_faellig.png)
 
-Der schnellste Weg: der Knopf **„Heute üben"** auf der Startseite (oder **⌘D**) —
-er startet die Tagessitzung **direkt**, ohne Zwischenschritt.
-
-Willst du vorher sehen, **was** ansteht, öffnest du über den kleinen Link
-**„Aufschlüsselung ansehen"** (oder die Seitenleiste **Üben → Heute fällig**) diese
-Übersicht: eine Vorschau (heute fällig / diese Woche / noch nie geübt) und **pro
-Eröffnung**, wie viel fällig bzw. neu ist — jeweils mit eigenem „üben"-Knopf.
-**„Alles üben"** startet die ganze Tagessitzung.
+Oben steht, wie viele Stellungen **heute fällig** sind, darunter die Knöpfe:
+**„Alle N üben"** startet die Tagessitzung, **„Schwächen üben"** (siehe 4.4) und
+**„Blitz starten"** (siehe 4.5). Die Tabelle zeigt je Eröffnung, wie viel fällig ist, mit
+eigenem **„Üben"**-Knopf; unter **„So wird gezählt"** steht, wie die Zahlen zustande kommen.
+Rechts siehst du die nächste fällige Stellung am Brett und **„Dein Repertoire"** (wie viele
+Eröffnungen sitzen, wackeln oder neu sind). Du erreichst die Seite über die Seitenleiste
+(**Üben → Heute fällig**); **⌘D** startet die Sitzung direkt.
 
 ### 4.2 Die Übe-Ansicht (Abfrage)
 
@@ -131,10 +134,10 @@ sie in **einem Durchgang** („Linie 3 von 13").
 „Schwächen üben", „Blitz" und das Üben einzelner Stellungen bleiben Einzelstellungen.
 
 **Aufhören und später weitermachen:** Jede Antwort wird sofort gespeichert. Beendest du die
-App mitten in der Runde, macht „Heute üben" beim nächsten Start dort weiter: Erledigtes
+App mitten in der Runde, macht „Alle … üben" beim nächsten Start dort weiter: Erledigtes
 ist weg, Fehler sind noch fällig. Hast du neue Züge gelernt, deren Nachfrage am Rundenende
 durch das Beenden ausgefallen ist, kommt diese Nachfrage am **selben Tag** beim nächsten
-Start („Dazu 3 eben gelernte Züge zur Nachfrage"). Die Startseite zeigt außerdem
+Start („Dazu 3 eben gelernte Züge zur Nachfrage"). „Heute fällig" zeigt außerdem
 **„Heute schon geübt: N"**. Nur die angefangene Linie beginnt wieder bei Zug 1.
 
 ![Übe-Ansicht](handbuch/04_uebe_abfrage.png)
@@ -172,7 +175,7 @@ dran.
 
 **Keine neuen Stellungen bei großem Rückstau:** Solange **mehr als 60** Wiederholungen
 fällig sind, bringt „Heute fällig" **keine neuen** Stellungen — erst festigen, dann
-Neues. Die Startseite sagt es dir („Neue Stellungen pausieren, bis höchstens 60 fällig
+Neues. Die Seite „Heute fällig" sagt es dir („Neue Stellungen pausieren, bis höchstens 60 fällig
 sind"). Sobald der Berg kleiner ist, kommen wieder bis zu 5 neue je Seite und Tag.
 
 **Am Ende der Runde** erscheint ein **Abschluss-Kärtchen** („Geschafft! 🎉") mit
@@ -201,8 +204,8 @@ Stellung für morgen eingeplant. Schon **gelernte** Stellungen werden wie immer 
 ### 4.4 Schwächen üben — „Das sitzt noch nicht"
 
 Die App merkt sich die Stellungen, in denen du **zuletzt daneben** gegriffen hast.
-Gibt es solche, erscheint auf der Startseite die Karte **„Das sitzt noch nicht"** mit
-dem Knopf **„Schwächen üben"** — der übt **gezielt nur diese** Stellungen, die
+Gibt es solche, erscheint auf **„Heute fällig"** der
+Knopf **„Schwächen üben"** — der übt **gezielt nur diese** Stellungen, die
 häufigsten Fehler zuerst. Das ist bewusst etwas anderes als „Heute fällig": Eine
 Stellung kann laut Lernplan **nicht** dran sein, dir aber **trotzdem** jedes Mal
 durchrutschen — genau die holt dich hier ab. Eine Runde ist auf die hartnäckigsten
@@ -218,7 +221,7 @@ Liste am Stück nehmen.
 
 ![Blitz-Auffrischung](handbuch/12_blitz.png)
 
-Einstieg: die Karte **„Blitz-Auffrischung"** auf der Startseite oder **Üben → ⏱ Blitz**
+Einstieg: der Knopf **„Blitz starten"** auf „Heute fällig" oder **Üben → Blitz**
 in der Seitenleiste. Abgefragt werden nur Stellungen, die du **schon gelernt** hast
 (im Lernplan, ohne Lehrmaterial); hast du noch keine, sagt die App es dir. Die erste
 Stellung steht bereit — erst **„▶ Los"** (oder **Enter**) startet die **Uhr (60 Sekunden)**.
