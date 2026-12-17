@@ -353,12 +353,30 @@ def result_to_dict(r: DbResult) -> dict:
     }
 
 
+# Die Meisterdatenbank schreibt die Rochade als »König zieht auf den Turm« (e1h1, e8a8 …),
+# das Programm (python-chess) als »König zieht zwei Felder« (e1g1, e8c8 …). Ohne Umschreiben
+# passt keine Rochade zum Repertoire (Befund 2026-12-17: 5…O-O galt als »0 Meisterpartien«).
+_CASTLE_UCI = {"e1h1": "e1g1", "e1a1": "e1c1", "e8h8": "e8g8", "e8a8": "e8c8"}
+
+
+def normalize_castling(uci: str, san: str) -> str:
+    """Rochade der Datenbank in die Schreibweise des Programms (nur bei SAN »O-O«/»O-O-O«)."""
+    if uci in _CASTLE_UCI and str(san).startswith("O-O"):
+        return _CASTLE_UCI[uci]
+    return uci
+
+
+def _norm_move(m: DbMove) -> DbMove:
+    u = normalize_castling(m.uci, m.san)
+    return m if u == m.uci else replace(m, uci=u)
+
+
 def result_from_dict(d: dict) -> DbResult:
     err = d.get("error")
     return DbResult(
         d["status"], d["source"], d["profile_key"], dict(d["params"]), d.get("fetched_at"),
         int(d.get("white", 0)), int(d.get("draws", 0)), int(d.get("black", 0)),
-        tuple(DbMove(**m) for m in d.get("moves", [])),
+        tuple(_norm_move(DbMove(**m)) for m in d.get("moves", [])),
         tuple(RefGame(g["id"], g["source"], g.get("uci"), GamePlayer(**g["white"]), GamePlayer(**g["black"]),
                       g.get("year"), g.get("month"), g.get("winner")) for g in d.get("top_games", [])),
         d.get("opening"), DbError(**err) if err else None, bool(d.get("from_cache", False)))
@@ -389,7 +407,8 @@ def parse_response(data, source: str, profile_key: str, params: dict, fetched_at
         mw, md, mb = (_int(m.get(k)) for k in ("white", "draws", "black"))
         if not m.get("uci") or None in (mw, md, mb):
             raise ValueError("ungültiger Zug-Eintrag")
-        moves.append(DbMove(str(m["uci"]), str(m.get("san") or m["uci"]), mw, md, mb, _int(m.get("averageRating"))))
+        san = str(m.get("san") or m["uci"])
+        moves.append(DbMove(normalize_castling(str(m["uci"]), san), san, mw, md, mb, _int(m.get("averageRating"))))
     games = []
     for g in data.get("topGames") or []:
         if not g.get("id"):

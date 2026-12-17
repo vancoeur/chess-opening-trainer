@@ -9,6 +9,10 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+**Fixed: castling in the master database:** the database writes castling as »king takes rook«; the theory
+analysis compared it letter by letter, so your O-O counted as »never played by masters« and an opponent's castling
+could show up as a missing reply. Castling now matches everywhere, also for data already stored.
+
 **Changed: »Due today« looks like the former start page again:** headline, buttons and next position on top, the
 openings with most due below and your repertoire beside them; the full list is one click away.
 
