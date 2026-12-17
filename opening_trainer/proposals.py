@@ -105,6 +105,21 @@ def new_item(file: str, path_uci: list, old_uci: str, new_uci: str, *, color: st
     }
 
 
+_REQUIRED = ("id", "file", "color", "path_uci", "epd", "old_uci", "new_uci", "old_label", "new_label", "status")
+
+
+def _complete(x: dict) -> bool:
+    return all(k in x for k in _REQUIRED) and x.get("status") in STATUSES
+
+
+def _keep_copy(p: Path) -> None:
+    from opening_trainer.atomic_io import keep_damaged_copy
+    try:
+        keep_damaged_copy(p)
+    except OSError:
+        pass
+
+
 class ProposalStore:
     """Alle Vorschläge (alle Dateien) — eine JSON-Datei im Datenordner."""
 
@@ -128,7 +143,11 @@ class ProposalStore:
                 pass
             return st
         if isinstance(data, dict) and data.get("format") == FORMAT:
-            st.items = [dict(x) for x in data.get("items", []) if isinstance(x, dict)]
+            st.items = [dict(x) for x in data.get("items", []) if isinstance(x, dict) and _complete(x)]
+            if len(st.items) != len(data.get("items", [])):
+                _keep_copy(p)                                # unvollständige Einträge nicht still verwerfen
+        else:                                                # unbekanntes Format: Kopie behalten, nie still überschreiben
+            _keep_copy(p)
         return st
 
     def save(self, path) -> None:
@@ -159,14 +178,18 @@ class ProposalStore:
         if old is None:
             self.items.append(item)
             return item, True
-        old["history"].append({"at": now_iso(), "event": "erneut gespeichert", "status": old["status"]})
+        old.setdefault("history", []).append({"at": now_iso(), "event": "erneut gespeichert", "status": old["status"]})
+        if old["status"] == ADOPTED:                         # aufgenommen bleibt aufgenommen (Zurücknehmen braucht den Vermerk)
+            old["updated_at"] = now_iso()
+            return old, False
         for k in ("chapters", "reason", "source", "path_uci"):
             if item.get(k):
                 old[k] = item[k]
         if old["status"] in (REJECTED, NOTED):
             old["status"] = OPEN
             old["decided_at"] = None
-        old["analysis"] = {"state": AN_WAITING}
+        if (old.get("analysis") or {}).get("state") != AN_DONE:    # fertiger Vergleich bleibt
+            old["analysis"] = {"state": AN_WAITING}
         old["updated_at"] = now_iso()
         return old, False
 
@@ -223,6 +246,41 @@ def locate(item: dict, trees) -> dict:
     return {"chapters": hits, "orphan": not hits}
 
 
+def position_index(trees) -> dict:
+    """{epd: [(Kapitel, {Züge dort})]} für ALLE Stellungen der Bäume — einmal rechnen, dann
+    ``locate_in`` je Vorschlag nachschlagen (statt jede Datei je Vorschlag neu zu durchlaufen)."""
+    idx: dict = {}
+    for tr in trees:
+        board = chess.Board(tr.start_fen) if tr.start_fen else chess.Board()
+        stack = [(tr.root, board)]
+        seen: dict = {}
+        while stack:
+            node, b = stack.pop()
+            kids = set()
+            for cid in node.children_ids:
+                child = tr.nodes[cid]
+                try:
+                    mv = chess.Move.from_uci(child.move_uci)
+                except (ValueError, TypeError):
+                    continue
+                if mv not in b.legal_moves:
+                    continue
+                kids.add(child.move_uci)
+                nb = b.copy()
+                nb.push(mv)
+                stack.append((child, nb))
+            if kids:
+                seen.setdefault(b.epd(), set()).update(kids)
+        for epd, kids in seen.items():
+            idx.setdefault(epd, []).append((tr.name, kids))
+    return idx
+
+
+def locate_in(item: dict, idx: dict) -> dict:
+    hits = [name for name, kids in idx.get(item["epd"], ()) if item["old_uci"] in kids or item["new_uci"] in kids]
+    return {"chapters": hits, "orphan": not hits}
+
+
 # ---------- Anhang als PGN ---------------------------------------------------------------------
 def attachment_name(file: str) -> str:
     stem = Path(file).stem
@@ -233,7 +291,7 @@ def _fmt(cp) -> str:
     if cp is None:
         return "–"
     if abs(cp) >= 9000:
-        return "Matt"
+        return "+Matt" if cp > 0 else "−Matt"            # Sicht des Spielers: + = er setzt matt
     v = cp / 100
     return ("±0,00" if abs(v) < 0.005 else f"{v:+.2f}").replace(".", ",").replace("-", "−")
 

@@ -89,3 +89,27 @@ def test_attachment_pgn_is_readable_and_never_a_source(tmp_path):
     assert "−0,11" in node.comment and "138" in node.comment
     # selbst wenn der Datenordner als Quelle eingetragen wäre: der Unterordner wird nicht geladen
     assert pgn_files_of_source(data) == []
+
+
+def test_mate_shows_who_mates_and_index_lookup_matches_locate():
+    assert pr._fmt(10000) == "+Matt" and pr._fmt(-10000) == "−Matt"
+    trees = import_pgn_text(PGN, "black")
+    idx = pr.position_index(trees)
+    it = _item()
+    assert pr.locate_in(it, idx) == pr.locate(it, trees)
+
+
+def test_unknown_format_is_kept_aside(tmp_path):
+    path = tmp_path / pr.FILE_NAME
+    path.write_text('{"format": 99, "items": [1]}', encoding="utf-8")
+    assert pr.ProposalStore.load(path).items == []
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_adopted_proposal_stays_adopted_when_saved_again():
+    st = pr.ProposalStore()
+    a, _ = st.add(_item())
+    a["analysis"] = {"state": pr.AN_DONE, "root": {"new_cp": 1}}
+    st.set_status(a["id"], pr.ADOPTED)
+    b, new = st.add(_item())
+    assert b is a and not new and a["status"] == pr.ADOPTED and a["analysis"]["state"] == pr.AN_DONE

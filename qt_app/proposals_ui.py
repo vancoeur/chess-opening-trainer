@@ -25,6 +25,10 @@ from qt_app.ui_blocks import SegSwitch
 PAGE_INDEX = 20
 
 
+class WrittenError(Exception):
+    """Die PGN-Datei IST geändert (mit Sicherung), aber danach ging etwas schief."""
+
+
 def fmt_cp(cp) -> str:
     s = pr._fmt(cp)
     return s if t("d", "e") == "d" else s.replace(",", ".").replace("−", "-").replace("Matt", "mate")
@@ -90,13 +94,37 @@ class ProposalCenter(QtCore.QObject):
         return self._data_dir() / "PGN-Sicherungen"
 
     # ---------- Bäume ----------
-    def trees_of(self, file: str, teaching: bool = False) -> list:
+    def trees_of(self, file: str, teaching: bool = False, side: str | None = None) -> list:
+        """Auto-Bäume dieser Datei — nur der passenden Farbe (ein Schwarz-Vorschlag gehört nie in ein
+        Weiß-Kapitel), ohne Lehrmaterial."""
         out = [tr for tr in self.win.tree_store.all()
-               if tr.headers.get("_auto") == "1" and tr.headers.get("_source") == file]
+               if tr.headers.get("_auto") == "1" and tr.headers.get("_source") == file
+               and (side is None or tr.side == side)]
         return out if teaching else [tr for tr in out if not is_instructional(tr.name)]
 
+    def _index(self, file: str, side: str) -> dict:
+        """Stellungs-Verzeichnis je Datei+Farbe, gemerkt solange sich die Bäume nicht ändern."""
+        trees = self.trees_of(file, side=side)
+        sig = tuple((tr.id, tr.name, len(tr.nodes)) for tr in trees)
+        cache = self.__dict__.setdefault("_idx_cache", {})
+        hit = cache.get((file, side))
+        if hit is None or hit[0] != sig:
+            hit = (sig, pr.position_index(trees))
+            cache[(file, side)] = hit
+        return hit[1]
+
     def locate(self, item: dict) -> dict:
-        return pr.locate(item, self.trees_of(item["file"]))
+        return pr.locate_in(item, self._index(item["file"], item["color"]))
+
+    def known_own_moves(self, item: dict) -> dict:
+        """{epd: {eigene Züge}} aller Kapitel dieser Farbe in dieser Datei (für das Ende der Linie)."""
+        idx = self._index(item["file"], item["color"])
+        user = chess.WHITE if item["color"] == "white" else chess.BLACK
+        out = {}
+        for epd, entries in idx.items():
+            if (epd.split()[1] == "w") == (user == chess.WHITE):
+                out[epd] = set().union(*(k for _n, k in entries))
+        return out
 
     def counts(self) -> int:
         return len(self.store.open_items())
@@ -108,7 +136,7 @@ class ProposalCenter(QtCore.QObject):
                            finding_id=finding_id, source=source)
         loc = self.locate(item)
         if loc["orphan"]:
-            every = pr.locate(item, self.trees_of(file, teaching=True))
+            every = pr.locate(item, self.trees_of(file, teaching=True, side=color))
             if not every["orphan"]:
                 raise pr.ProposalError(t("Diese Stellung steht nur in Lehrmaterial (Musterpartien, Pläne) — "
                                          "dort gibt es keine Vorschläge.",
@@ -131,8 +159,8 @@ class ProposalCenter(QtCore.QObject):
             return []
         pl.backup(theory_page.rev_state_path())
         items = pl.migrate(st, self.store, self.locate)
+        self.save()                         # erst die Vorschläge sichern, dann die alten Bestätigungen ablegen
         theory_page.save_rev_state()
-        self.save()
         return items
 
     # ---------- Hintergrund-Rechnung ----------
@@ -194,7 +222,7 @@ class ProposalCenter(QtCore.QObject):
         else:
             return
         color = chess.WHITE if item["color"] == "white" else chess.BLACK
-        his = pan.merged_continuation(self.trees_of(item["file"]), item["epd"], item["old_uci"])
+        his = pan.merged_continuation(self.trees_of(item["file"], side=item["color"]), item["epd"], item["old_uci"])
         masters, store_fresh = self._masters_fn()
         settings, factory = self.settings, self.engine_factory
         snapshot = dict(item)
@@ -288,10 +316,24 @@ class ProposalCenter(QtCore.QObject):
         return path
 
     def _chapter_tree(self, item: dict, chapter: str):
-        tr = next((x for x in self.trees_of(item["file"]) if x.name == chapter), None)
-        if tr is None:
-            raise padopt.AdoptError(t(f"Kapitel »{chapter}« nicht gefunden.", f"Chapter »{chapter}« not found."))
-        return tr
+        found = [x for x in self.trees_of(item["file"], side=item["color"]) if x.name == chapter]
+        if len(found) != 1:
+            raise padopt.AdoptError(t(f"Kapitel »{chapter}« nicht eindeutig gefunden.",
+                                      f"Chapter »{chapter}« not found uniquely."))
+        return found[0]
+
+    def _record(self, item: dict, status: str, chapter: str, written: str) -> None:
+        """Nach dem Schreiben in die PGN: Vermerk speichern. Scheitert DAS, ehrlich sagen, dass die
+        Datei schon geändert ist (sonst hieße es fälschlich »unverändert«)."""
+        self.store.set_status(item["id"], status, chapter)
+        try:
+            self.save()
+        except OSError as exc:
+            self._after_write()
+            raise WrittenError(t(f"{written} — aber die Vorschlagsliste konnte nicht gespeichert werden ({exc}). "
+                                 "Die Sicherung der Datei liegt im Ordner »PGN-Sicherungen«.",
+                                 f"{written} — but the proposal list could not be saved ({exc}). "
+                                 "The file backup is in the folder »PGN-Sicherungen«.")) from exc
 
     def _after_write(self) -> None:
         try:
@@ -303,14 +345,13 @@ class ProposalCenter(QtCore.QObject):
             pass
 
     def plan(self, item: dict, chapter: str, mode: str) -> dict:
-        return padopt.plan(item, self._chapter_tree(item, chapter), mode)
+        return padopt.plan(item, self._chapter_tree(item, chapter), mode, known=self.known_own_moves(item))
 
     def adopt(self, item: dict, chapter: str, mode: str) -> dict:
         rec = padopt.adopt(item, self._chapter_tree(item, chapter), self._source_path(item["file"]),
-                           self.backup_dir(), mode)
+                           self.backup_dir(), mode, known=self.known_own_moves(item))
         item["adopted"] = rec
-        self.store.set_status(item["id"], pr.ADOPTED, chapter)
-        self.save()
+        self._record(item, pr.ADOPTED, chapter, t(f"In »{chapter}« aufgenommen", f"Adopted into »{chapter}«"))
         self._after_write()
         return rec
 
@@ -320,8 +361,7 @@ class ProposalCenter(QtCore.QObject):
                           self.backup_dir())
         item["adopted"] = None
         item.setdefault("history", []).append({"at": pr.now_iso(), "event": "zurückgenommen", "note": ""})
-        self.store.set_status(item["id"], pr.OPEN, t("zurückgenommen", "undone"))
-        self.save()
+        self._record(item, pr.OPEN, t("zurückgenommen", "undone"), t("Aufnahme zurückgenommen", "Adoption undone"))
         self._after_write()
         return res
 
@@ -329,8 +369,7 @@ class ProposalCenter(QtCore.QObject):
         rec = padopt.note(item, self._chapter_tree(item, chapter), self._source_path(item["file"]),
                           self.backup_dir())
         item["noted"] = rec
-        self.store.set_status(item["id"], pr.NOTED, chapter)
-        self.save()
+        self._record(item, pr.NOTED, chapter, t(f"In »{chapter}« vermerkt", f"Noted in »{chapter}«"))
         self._after_write()
         return rec
 
@@ -351,7 +390,7 @@ class ProposalCenter(QtCore.QObject):
         side = "white" if color == chess.WHITE else "black"
         out = {}
         for x in self.store.open_items():
-            if x["color"] != side or self.locate(x)["orphan"]:
+            if x["color"] != side or x.get("instructional") or self.locate(x)["orphan"]:
                 continue
             out[(x["epd"], x["old_uci"])] = x
         return out
@@ -814,6 +853,10 @@ class ProposalsPage(QtWidgets.QWidget):
         return ch if ok else None
 
     def _fail(self, exc) -> None:
+        if isinstance(exc, WrittenError):
+            QtWidgets.QMessageBox.warning(self, t("Datei geändert", "File changed"), str(exc))
+            self.refill()
+            return
         QtWidgets.QMessageBox.warning(self, t("Nicht geändert", "Not changed"),
                                       t(f"{exc}\n\nDeine Datei ist unverändert.", f"{exc}\n\nYour file is unchanged."))
 
@@ -825,7 +868,11 @@ class ProposalsPage(QtWidgets.QWidget):
         if not chapter:
             return None
         if ask:
-            dlg = AdoptDialog(self, self.center, x, chapter)
+            try:
+                dlg = AdoptDialog(self, self.center, x, chapter)
+            except Exception as exc:  # noqa: BLE001 — z. B. Zug steht schon im Kapitel: Grund zeigen
+                self._fail(exc)
+                return None
             if dlg.exec() != QtWidgets.QDialog.Accepted:
                 return None
             mode = dlg.mode()
@@ -901,6 +948,8 @@ class AdoptDialog(QtWidgets.QDialog):
             bl.setObjectName("drillhint")
             lay.addWidget(bl)
 
+        if p.get("where_text"):
+            block(t("Wo", "Where"), t(f"nach {p['where_text']}", f"after {p['where_text']}"))
         block(t("Kommt dazu", "Added"),
               t(f"{p['line_text']}\n{len(p['line'])} Halbzüge, eine Runde, endet auf deinem eigenen Zug.",
                 f"{p['line_text']}\n{len(p['line'])} plies, one round, ends on your own move."))

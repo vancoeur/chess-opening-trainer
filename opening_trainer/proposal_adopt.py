@@ -33,8 +33,21 @@ class AdoptError(ValueError):
     """Aufnehmen/Zurücknehmen abgelehnt (lesbarer Grund)."""
 
 
-def find_node(tree, epd: str, with_child: str | None = None):
-    """Knoten in ``tree`` mit Stellung ``epd`` (bei mehreren: der, der ``with_child`` hat)."""
+def find_node(tree, epd: str, with_child: str | None = None, path=None):
+    """Knoten in ``tree`` mit Stellung ``epd``. Steht ``path`` (die Zugfolge der gewählten
+    Fundstelle) genau so im Kapitel, gilt DIESE Stelle — sonst die erste mit ``with_child``."""
+    if path:
+        node = tree.root
+        for u in path:
+            node = tree.child_with_move(node.id, u)
+            if node is None:
+                break
+        if node is not None and (with_child is None or tree.child_with_move(node.id, with_child) is not None):
+            b = chess.Board(tree.start_fen) if tree.start_fen else chess.Board()
+            for u in path:
+                b.push(chess.Move.from_uci(u))
+            if b.epd() == epd:
+                return node
     board = chess.Board(tree.start_fen) if tree.start_fen else chess.Board()
     stack = [(tree.root, board)]
     hits = []
@@ -57,9 +70,11 @@ def find_node(tree, epd: str, with_child: str | None = None):
     return hits[0] if hits else None
 
 
-def line_to_add(item: dict, max_plies: int = 10) -> list[str]:
+def line_to_add(item: dict, max_plies: int = 10, known: dict | None = None) -> list[str]:
     """Hauptlinie des Vorschlags (erstes Kind je Stufe), höchstens ``max_plies`` Halbzüge,
-    gekürzt bis sie auf einem EIGENEN Zug endet. Ohne Vergleichsrechnung: nur der neue Zug."""
+    gekürzt bis sie auf einem EIGENEN Zug endet. Ohne Vergleichsrechnung: nur der neue Zug.
+    ``known`` = {epd: {eigene Züge}} des Repertoires: erreicht die Linie eine Stellung, in der du
+    schon einen eigenen Zug hast, endet sie VORHER — sonst stünden dort zwei eigene Züge."""
     tree = (((item.get("analysis") or {}).get("strands") or {}).get("new") or {}).get("tree")
     line = []
     nodes = tree or [{"uci": item["new_uci"], "children": []}]
@@ -68,10 +83,17 @@ def line_to_add(item: dict, max_plies: int = 10) -> list[str]:
         nodes = nodes[0].get("children") or []
     if not line or line[0] != item["new_uci"]:
         line = [item["new_uci"]]
+    if known:
+        b = pr.board_after(item["path_uci"])
+        for i, u in enumerate(line):
+            if i > 0 and i % 2 == 0 and b.epd() in known:      # eigener Zug in bekannter Stellung
+                line = line[:i - 1]
+                break
+            b.push(chess.Move.from_uci(u))
     # eigener Zug = Halbzüge 1, 3, 5 … ab dem neuen Zug -> ungerade Länge
     if len(line) % 2 == 0:
         line = line[:-1]
-    return line
+    return line or [item["new_uci"]]
 
 
 def _summary(item: dict) -> str:
@@ -86,37 +108,47 @@ def _summary(item: dict) -> str:
     return " · ".join(bits)
 
 
-def plan(item: dict, tree, mode: str = MODE_SIDE, max_plies: int = 10) -> dict:
+def plan(item: dict, tree, mode: str = MODE_SIDE, max_plies: int = 10, known: dict | None = None) -> dict:
     """Was beim Aufnehmen passieren würde — ohne etwas zu schreiben (für die Vorschau)."""
-    node = find_node(tree, item["epd"], item["old_uci"])
+    node = find_node(tree, item["epd"], item["old_uci"], item.get("path_uci"))
     if node is None:
         raise AdoptError("Die Stellung steht nicht (mehr) in diesem Kapitel")
     if tree.child_with_move(node.id, item["old_uci"]) is None:
         raise AdoptError("Dein bisheriger Zug steht an dieser Stelle nicht (mehr) im Kapitel")
     if tree.child_with_move(node.id, item["new_uci"]) is not None:
         raise AdoptError("Der vorgeschlagene Zug steht schon im Kapitel")
-    line = line_to_add(item, max_plies)
+    line = line_to_add(item, max_plies, known)
     board = chess.Board(tree.start_fen) if tree.start_fen else chess.Board()
     for u in tree.path_to(node.id):
         board.push(chess.Move.from_uci(u))
     user = board.turn
-    own_new = sum(1 for i in range(len(line)) if i % 2 == 0)
+    b, own_new = board.copy(), 0
+    for i, u in enumerate(line):
+        if i % 2 == 0 and not (known and b.epd() in known):
+            own_new += 1
+        b.push(chess.Move.from_uci(u))
     return {"parent_path": tree.path_to(node.id), "line": line, "line_text": pr.book_line(line, board),
+            "where_text": pr.book_line(tree.path_to(node.id)) if not tree.start_fen else "",
             "mode": mode, "own_new_positions": own_new, "old_paths": len(tree_move_paths(tree)),
             "user_white": user == chess.WHITE}
 
 
-def adopt(item: dict, tree, pgn_path, backup_dir, mode: str = MODE_SIDE, max_plies: int = 10) -> dict:
+def adopt(item: dict, tree, pgn_path, backup_dir, mode: str = MODE_SIDE, max_plies: int = 10,
+          known: dict | None = None) -> dict:
     """Nimmt den Vorschlag in das Kapitel ``tree`` (Auto-Baum dieser Datei) auf und schreibt das
     Kapitel zurück. Liefert den Eintrag für ``item["adopted"]``."""
-    p = plan(item, tree, mode, max_plies)
+    p = plan(item, tree, mode, max_plies, known)
     before = tree_move_paths(tree)
     new_tree = copy.deepcopy(tree)
-    node = find_node(new_tree, item["epd"], item["old_uci"])
+    node = new_tree.root
+    for u in p["parent_path"]:
+        node = new_tree.child_with_move(node.id, u)
     parent = node
+    added_comments = []
     for i, u in enumerate(p["line"]):
-        parent = new_tree.add_child(parent.id, u, comment=(f"{_summary(item)} — aufgenommen {pr.now_iso()[:10]}"
-                                                           if i == 0 else ""))
+        cm = f"{_summary(item)} — aufgenommen {pr.now_iso()[:10]}" if i == 0 else ""
+        parent = new_tree.add_child(parent.id, u, comment=cm)
+        added_comments.append(cm)
     first = new_tree.child_with_move(node.id, item["new_uci"])
     if mode == MODE_MAIN:
         new_tree.promote(first.id)
@@ -126,6 +158,7 @@ def adopt(item: dict, tree, pgn_path, backup_dir, mode: str = MODE_SIDE, max_pli
         raise AdoptError("Zählprobe fehlgeschlagen — es wird nichts geschrieben")
     res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
     return {"chapter": tree.name, "parent_path": p["parent_path"], "added_uci": p["line"], "mode": mode,
+            "added_comments": added_comments,
             "backup": res.get("backup"), "at": pr.now_iso(), "old_paths": len(before),
             "kept_paths": len(before & after)}
 
@@ -150,6 +183,17 @@ def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
     if not sub <= allowed:
         raise AdoptError("Du hast die Variante inzwischen erweitert — bitte im Editor entfernen, "
                          "damit nichts Eigenes verloren geht")
+    # Kommentare/Zeichen, die du später an die aufgenommenen Züge geschrieben hast, nie still löschen
+    recorded = rec.get("added_comments") or [""] * len(rec["added_uci"])
+    n = first
+    for k in range(len(rec["added_uci"])):
+        if n is None:
+            break
+        if (n.comment or "").strip() != (recorded[k] if k < len(recorded) else "").strip() or n.nags:
+            raise AdoptError("Du hast an der aufgenommenen Variante inzwischen Kommentare oder Zeichen ergänzt — "
+                             "bitte im Editor entfernen, damit nichts Eigenes verloren geht")
+        nxt = rec["added_uci"][k + 1] if k + 1 < len(rec["added_uci"]) else None
+        n = new_tree.child_with_move(n.id, nxt) if nxt else None
     before = tree_move_paths(tree)
     new_tree.delete_subtree(first.id)
     old = new_tree.child_with_move(node.id, item["old_uci"])
@@ -165,12 +209,12 @@ def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
 def note(item: dict, tree, pgn_path, backup_dir) -> dict:
     """»Nur vermerken«: Kommentar an deinem bisherigen Zug, nichts zum Üben."""
     new_tree = copy.deepcopy(tree)
-    node = find_node(new_tree, item["epd"], item["old_uci"])
+    node = find_node(new_tree, item["epd"], item["old_uci"], item.get("path_uci"))
     old = new_tree.child_with_move(node.id, item["old_uci"]) if node is not None else None
     if old is None:
         raise AdoptError("Dein bisheriger Zug steht an dieser Stelle nicht (mehr) im Kapitel")
     text = f"[{_summary(item)}, vermerkt {pr.now_iso()[:10]}]"
-    if text in (old.comment or ""):
+    if f"[{_summary(item)}, vermerkt" in (old.comment or ""):
         raise AdoptError("Schon vermerkt")
     before = tree_move_paths(tree)
     old.comment = f"{old.comment} {text}".strip() if old.comment else text

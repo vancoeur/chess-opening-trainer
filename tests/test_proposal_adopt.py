@@ -113,3 +113,51 @@ def test_note_only_adds_a_comment(tmp_path):
     assert tree_move_paths(again[1]) == before
     assert "Vorschlag 5…Nc6 statt 5…O-O" in text and "138" in text and A6A in text
     assert rec["chapter"] == "Pirc A6b"
+
+
+def test_undo_refuses_when_own_comments_were_added_later(tmp_path):
+    """Redteam K1: eigene Kommentare an der aufgenommenen Variante nie still löschen."""
+    f, trees = _setup(tmp_path)
+    item = _item()
+    item["adopted"] = pa.adopt(item, trees[0], f, tmp_path / "bak")
+    text = f.read_text(encoding="utf-8")
+    i = text.index("6. Nf3", text.index("5... Nc6"))
+    text = text[:i] + "6. Nf3 { Meine Idee: Bg4 }" + text[i + len("6. Nf3"):]
+    f.write_text(text, encoding="utf-8")
+    now = import_pgn_text(text, "black", f.name)
+    with pytest.raises(pa.AdoptError, match="Kommentare"):
+        pa.undo(item, now[0], f, tmp_path / "bak")
+    assert "Meine Idee" in f.read_text(encoding="utf-8")
+    # ohne eigene Ergänzung klappt das Zurücknehmen (Kommentar des Programms zählt nicht)
+    f2, trees2 = _setup(tmp_path / "b") if (tmp_path / "b").mkdir() is None else None
+    item2 = _item()
+    item2["adopted"] = pa.adopt(item2, trees2[0], f2, tmp_path / "bak2")
+    again = import_pgn_text(f2.read_text(encoding="utf-8"), "black", f2.name)
+    pa.undo(item2, again[0], f2, tmp_path / "bak2")
+    assert tree_move_paths(import_pgn_text(f2.read_text(encoding="utf-8"), "black", f2.name)[0]) == \
+        tree_move_paths(trees2[0])
+
+
+def test_chosen_occurrence_wins_over_a_transposition(tmp_path):
+    """Redteam W1: gleiche Stellung zweimal im Kapitel — aufgenommen wird an der gewählten Stelle."""
+    text = ('[Event "Pirc"]\n\n1. e4 d6 2. d4 Nf6 ( 2... g6 3. Nc3 Bg7 4. Bc4 Nf6 5. Qe2 O-O ) '
+            '3. Nc3 g6 4. Bc4 Bg7 5. Qe2 O-O *\n')
+    f = tmp_path / "Schwarz - Pirc.pgn"
+    f.write_text(text, encoding="utf-8")
+    tr = import_pgn_text(text, "black", f.name)[0]
+    item = _item(with_analysis=False)
+    side_path = ["e2e4", "d7d6", "d2d4", "g7g6", "b1c3", "f8g7", "f1c4", "g8f6", "d1e2"]
+    item["path_uci"] = side_path
+    rec = pa.adopt(item, tr, f, tmp_path / "bak")
+    assert rec["parent_path"] == side_path
+
+
+def test_line_stops_before_a_position_with_an_existing_own_move():
+    """Redteam W2: nie zwei eigene Züge in derselben Stellung."""
+    item = _item()
+    b = pr.board_after(PATH)
+    for u in PROPOSAL_LINE[:4]:
+        b.push(chess.Move.from_uci(u))
+    known = {b.epd(): {"f8g7"}}                  # dort spielst du schon etwas anderes
+    line = pa.line_to_add(item, 10, known)
+    assert line == PROPOSAL_LINE[:3] and len(line) % 2 == 1
