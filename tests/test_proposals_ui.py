@@ -1,0 +1,185 @@
+"""Ablauf A+B im echten Fenster (Achim 2026-12-17): Befund -> Vorschlag als Anhang (Datei
+unverändert) -> Vergleich im Hintergrund -> Aufnehmen in EIN Kapitel / Vermerken / Zurücknehmen.
+Ersatz-Engine, keine Netzabfragen, echte QSettings unberührt."""
+import hashlib
+import os
+from types import SimpleNamespace
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import chess  # noqa: E402
+import pytest  # noqa: E402
+from PySide6 import QtCore, QtWidgets  # noqa: E402
+
+from opening_trainer import proposal_analysis as pan  # noqa: E402
+from opening_trainer import proposals as pr  # noqa: E402
+from opening_trainer.tree_sync import tree_move_paths  # noqa: E402
+
+_app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+PATH = ["e2e4", "d7d6", "d2d4", "g8f6", "b1c3", "g7g6", "f1c4", "f8g7", "d1e2"]
+PGN = ('[Event "Pirc A6a"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Bc4 Bg7 5. Qe2 O-O { mein Plan } 6. e5 Nfd7 *\n\n'
+       '[Event "Pirc A6b"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Bc4 Bg7 5. Qe2 O-O 6. Nf3 Nc6 *\n\n'
+       '[Event "Model Game Pirc"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 *\n')
+SMALL = pan.Settings(root_depth=1, move_depth=1, leaf_depth=1, horizon=6, branch_opp=1, max_opp=2)
+
+
+class FakeEngine:
+    def multipv(self, board, n, depth, root_moves=None):
+        moves = sorted(root_moves or board.legal_moves, key=lambda m: m.uci())
+        return [(m, 50 - 10 * i) for i, m in enumerate(moves[:n])]
+
+    def evaluate(self, board, depth):
+        return len(board.move_stack)
+
+
+def _md5(p):
+    return hashlib.md5(p.read_bytes()).hexdigest()
+
+
+def _win(tmp_path, monkeypatch):
+    import qt_app.main_window as mw
+    monkeypatch.setattr(QtCore.QSettings, "setValue", lambda *a, **k: None)
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(mw, "data_dir", lambda: data)
+    pgn = tmp_path / "Schwarz - Pirc.pgn"
+    pgn.write_text(PGN, encoding="utf-8")
+    win = mw.MainWindow()
+    win.settings_store.update(pgn_sources=(str(pgn),))
+    for ch in ("Pirc A6a", "Pirc A6b", "Model Game Pirc"):
+        win.opening_sides.set_side(pgn.name, ch, "black")
+    win._sync_auto_trees()
+    c = win.proposal_center
+    c.engine_factory = FakeEngine
+    c.masters_override = lambda b: None
+    c.settings = SMALL
+    return win, pgn, data
+
+
+def _finding(win, pgn, monkeypatch):
+    tp = win.theory_page
+    tp.report = SimpleNamespace(positions=[{"position_key": "k1", "occurrences": [
+        {"chapter": "Pirc A6a", "path": "p", "history_uci": PATH}]}], database=None, own=[],
+                                max_plies=tp.max_plies())
+    monkeypatch.setattr(tp, "_source_and_chapter", lambda ch, h: (pgn, pgn.name, 0, ""))
+    r = SimpleNamespace(fen=pr.board_after(PATH).fen(), move_uci="e8g8", best_uci="b8c6", position_key="k1",
+                        chapter="Pirc A6a")
+    tp.flow.cur = r
+    tp.flow.refresh = lambda: None          # Liste braucht einen echten Bericht — hier nur der Ablauf
+    monkeypatch.setattr(tp, "_color_steps", lambda: None)
+    return tp, r
+
+
+def test_saving_a_finding_keeps_the_file_and_computes_in_background(tmp_path, monkeypatch):
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    before = _md5(pgn)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    c = win.proposal_center
+    assert c.wait_idle(20000)
+    assert _md5(pgn) == before                                          # Datei unverändert
+    [item] = c.store.items
+    assert item["status"] == pr.OPEN and item["chapters"] == ["Pirc A6a", "Pirc A6b"]
+    assert item["analysis"]["state"] == pr.AN_DONE
+    assert tp.rev_state.status("k1") == "vorschlag_gespeichert"
+    att = data / pr.FOLDER_NAME / "Schwarz - Pirc - Vorschlaege.pgn"
+    assert att.exists() and "Vorschlag: 5…Nc6 statt 5…O-O" in att.read_text(encoding="utf-8")
+    # ein zweites Speichern legt kein Duplikat an
+    tp.flow.take()
+    c.wait_idle(20000)
+    assert len(c.store.items) == 1
+    # Repertoire-Baum: ◆ am bisherigen Zug (Entwurf E3)
+    from opening_trainer.tree_session import variation_outline
+    trees = [t for t in win.tree_store.all() if t.side == "black"]
+    groups = c.decorate(variation_outline(trees, chess.BLACK), chess.BLACK)
+
+    def marked(nodes):
+        return any(n.get("mark") or marked(n.get("children") or []) for n in nodes)
+    assert any(marked(g["nodes"]) for g in groups)
+
+
+def test_adopt_then_undo_through_the_page(tmp_path, monkeypatch):
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    original = pgn.read_text(encoding="utf-8")
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    win.proposal_center.wait_idle(20000)
+    win._open_proposals_page()
+    page = win.proposals_page
+    assert page.cur is not None and page.cur["status"] == pr.OPEN
+    old_paths = tree_move_paths(next(t for t in win.tree_store.all() if t.name == "Pirc A6a"))
+    rec = page.adopt_dialog(chapter="Pirc A6a", mode="variation", ask=False)
+    assert rec is not None
+    text = pgn.read_text(encoding="utf-8")
+    assert "Nc6" in text.split('[Event "Pirc A6b"]')[0] and "mein Plan" in text
+    assert '[Event "Pirc A6b"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Bc4 Bg7 5. Qe2 O-O 6. Nf3 Nc6 *' in text
+    a6a = next(t for t in win.tree_store.all() if t.name == "Pirc A6a")      # neu eingelesen
+    assert old_paths <= tree_move_paths(a6a)
+    assert win.proposal_center.store.items[0]["status"] == pr.ADOPTED
+    assert any((data / "PGN-Sicherungen").iterdir())
+    page.seg.setCurrentIndex(1)
+    page.refill(win.proposal_center.store.items[0]["id"])
+    page.undo()
+    assert tree_move_paths(next(t for t in win.tree_store.all() if t.name == "Pirc A6a")) == old_paths
+    assert win.proposal_center.store.items[0]["status"] == pr.OPEN
+    assert pgn.read_text(encoding="utf-8").count("Nc6") == original.count("Nc6")
+
+
+def test_note_only_writes_a_comment_and_trains_nothing_new(tmp_path, monkeypatch):
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    win.proposal_center.wait_idle(20000)
+    win._open_proposals_page()
+    before = tree_move_paths(next(t for t in win.tree_store.all() if t.name == "Pirc A6b"))
+    assert win.proposals_page.note_only(chapter="Pirc A6b") is not None
+    assert "Vorschlag 5…Nc6 statt 5…O-O" in pgn.read_text(encoding="utf-8")
+    assert tree_move_paths(next(t for t in win.tree_store.all() if t.name == "Pirc A6b")) == before
+    assert win.proposal_center.store.items[0]["status"] == pr.NOTED
+
+
+def test_no_proposals_for_study_material(tmp_path, monkeypatch):
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    path = ["e2e4", "d7d6", "d2d4", "g8f6", "b1c3", "g7g6", "c1e3", "f8g7", "d1d2"]
+    with pytest.raises(pr.ProposalError, match="Lehrmaterial|study material"):
+        win.proposal_center.add(pgn.name, "black", path, "c7c6", "e8g8")
+    assert win.proposal_center.store.items == []
+
+
+def test_old_style_take_can_no_longer_delete_a_move(tmp_path, monkeypatch):
+    """Die Befund-Karte legt keinen »Zug ersetzen«-Vorschlag mehr an (Redteam B1)."""
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    win.proposal_center.wait_idle(20000)
+    assert not [p for p in tp.rev_state.proposals if p["kind"] == "replace_move"]
+
+
+def test_old_take_decisions_become_open_proposals_with_backup(tmp_path, monkeypatch):
+    """Redteam B12: die drei schon »bestätigten« Ersetzungen werden offene Vorschläge."""
+    from opening_trainer import revision_changes as rc
+    win, pgn, data = _win(tmp_path, monkeypatch)
+    tp = win.theory_page
+    p1 = rc.new_proposal("replace_move", pgn.name, 0, "Pirc A6a", PATH,
+                         {"old_uci": "e8g8", "new_uci": "b8c6", "line_uci": [], "keep_old": False}, "alt", "k1")
+    p2 = rc.new_proposal("replace_move", pgn.name, 2, "Model Game Pirc",
+                         ["e2e4", "d7d6", "d2d4", "g8f6", "b1c3", "g7g6", "c1e3", "f8g7", "d1d2"],
+                         {"old_uci": "c7c6", "new_uci": "e8g8", "line_uci": [], "keep_old": False}, "alt", "k2")
+    for p in (p1, p2):
+        rc.decide(p, rc.CONFIRMED)
+        tp.rev_state.proposals.append(p)
+    tp.rev_state.set_status("k1", "aenderung_bestaetigt", "")
+    tp.save_rev_state()
+    before = _md5(pgn)
+    items = win.proposal_center.migrate_legacy(tp)
+    assert len(items) == 2 and _md5(pgn) == before
+    a, b = items
+    assert a["status"] == pr.OPEN and not a["instructional"] and a["chapters"] == ["Pirc A6a", "Pirc A6b"]
+    assert b["instructional"]                                       # nur Lehrmaterial: nur zur Kenntnis
+    assert all(p["status"] == rc.REJECTED and p["migrated_to"] for p in (p1, p2))
+    assert tp.rev_state.status("k1") == "vorschlag_gespeichert"
+    assert list(tp.rev_state_path().parent.glob("revision_state_vor_Vorschlaegen_*.json"))
+    assert win.proposal_center.migrate_legacy(tp) == []             # nur einmal
+    # »Neue Fassung« bietet nichts mehr an
+    assert not [p for p in tp.rev_state.proposals if p["status"] == rc.CONFIRMED]

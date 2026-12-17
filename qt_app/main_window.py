@@ -2868,6 +2868,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_tree = MoveTextView()
         self.reptree_tree.groupActivated.connect(self._reptree_group_selected)
         self.reptree_tree.moveActivated.connect(self._reptree_move_selected)
+        self.reptree_tree.proposalRequested.connect(lambda pid: self._open_proposals_page(pid))
         self.reptree_tree.trainRequested.connect(self._reptree_train_group)
         col.addWidget(self.reptree_tree, 1)
 
@@ -3133,6 +3134,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Eröffnungen« Weiß/Schwarz zuordnen, damit sie hier erscheinen.",
                 f"  ⚠ {unassigned} opening(s) with no side assigned — set White/Black in "
                 "»All openings« so they show up here."))
+        try:                                          # ◆ an Zügen mit offenem Vorschlag (Entwurf E3)
+            groups = self.proposal_center.decorate(groups, color)
+        except Exception:  # noqa: BLE001 — Anzeige darf nie am Hinweis scheitern
+            pass
         self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
         self.reptree_tree.activate_group(0)    # Entwurf: die erste Variante ist aufgeklappt und gewählt
 
@@ -5302,6 +5307,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
             self._explorer_reply = None
 
+        center = getattr(self, "proposal_center", None)
+        if center is not None:
+            try:
+                center.shutdown()           # Vergleichsrechnung der Vorschläge beenden
+            except Exception:  # noqa: BLE001
+                pass
         page = getattr(self, "theory_page", None)
         if page is not None:
             try:
@@ -6023,6 +6034,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self._build_due_overview_page())  # 11
         self.stack.addWidget(self._build_home_page())          # 12  (Start-Hub)
         self.stack.addWidget(self._build_repertoire_tree_page())  # 13  (Repertoire-Baum)
+        from qt_app.proposals_ui import ProposalCenter, ProposalsPage
+        if getattr(self, "proposal_center", None) is None:     # bleibt beim Sprachwechsel (Rechnung läuft weiter)
+            self.proposal_center = ProposalCenter(self, data_dir)   # Vorschläge als Anhang (vor der Theorieseite)
         from qt_app.theory_page import TheoryPage
         self.theory_page = TheoryPage(self)
         self.stack.addWidget(self.theory_page)                    # 14  (Theorieanalyse)
@@ -6037,6 +6051,14 @@ class MainWindow(QtWidgets.QMainWindow):
         from qt_app.flow_pages import SummaryPage
         self.summary_page = SummaryPage(self)
         self.stack.addWidget(self.summary_page)                   # 19  (Runde beendet)
+        self.proposals_page = ProposalsPage(self)
+        self.stack.addWidget(self.proposals_page)                 # 20  (Offene Vorschläge)
+        try:                         # einmalig: alte »Übernehmen«-Bestätigungen -> offene Vorschläge
+            self.proposal_center.migrate_legacy(self.theory_page)
+        except Exception:  # noqa: BLE001 — darf den Start nie verhindern
+            pass
+        # liegengebliebene Vergleichsrechnungen erst nach dem Start fortsetzen (Start nicht bremsen)
+        QtCore.QTimer.singleShot(20000, self.proposal_center.resume)
         ui_style.apply_app_rules(UI_THEMES[self._ui_theme])
         ui_style.mark_menu_buttons(self)
         self.setStyleSheet(build_style(UI_THEMES[self._ui_theme]))
@@ -6187,6 +6209,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def _open_profiles_page(self) -> None:
         self.profiles_page.refresh()
         self.stack.setCurrentIndex(17)
+
+    def _open_proposals_page(self, select_id: str | None = None) -> None:
+        self.stack.setCurrentIndex(20)
+        self.proposals_page.refresh(select_id)
 
     def _open_new_version_page(self) -> None:
         self.new_version_page.refresh()

@@ -9,6 +9,13 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+**New: proposals as attachments.** »Review findings« no longer changes an opening: »Save as proposal« stores
+the engine move as an attachment (your PGN file stays unchanged) and compares both moves ten moves deep in the
+background (Stockfish at the position, master games, main line and worst case). The new page »Open proposals«
+shows the comparison; there you decide: adopt as a sideline or new main move into exactly one chapter (backup,
+count check, exact undo), only note it as a comment, or reject it. Open proposals are marked ◆ in the repertoire
+tree. Earlier »Take« decisions were converted into open proposals.
+
 **Safer: a move of your repertoire is never deleted with its continuation any more.** Replacing a move
 without keeping the old one is switched off everywhere; a new repertoire version can no longer be saved into a
 folder that is loaded as repertoire (it would be trained twice); writing a chapter back refuses when a comment

@@ -194,6 +194,7 @@ class _Run:
             node = {"uci": mv.uci(), "comment": why, "children": kids or []}
             if kids is None:
                 node["comment"] = f"{why} · Ende {_cp_text(lv[0])}"
+                node["end_cp"] = lv[0]
             nodes.append(node)
             leaves.extend(lv)
         return nodes, leaves

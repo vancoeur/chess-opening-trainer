@@ -15,6 +15,7 @@ from qt_app import fonts
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
 from qt_app.ui_blocks import SegSwitch
+from opening_trainer.comments import is_instructional
 
 BLUE, ORANGE = ARROW_BEST, ARROW_MINE
 
@@ -61,8 +62,8 @@ class FindingsFlow(QtWidgets.QWidget):
         self.fassung_lbl.setObjectName("hint")
         self.fassung_lbl.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         top.addWidget(self.fassung_lbl)
-        self.fassung_btn = QtWidgets.QPushButton(t("Neue Fassung ansehen", "View new version"))
-        self.fassung_btn.clicked.connect(lambda: self.page.win._open_new_version_page() if hasattr(self.page, 'win') else self.page.proposals_dialog())
+        self.fassung_btn = QtWidgets.QPushButton("")
+        self.fassung_btn.clicked.connect(self._open_proposals)
         top.addWidget(self.fassung_btn)
         root.addLayout(top)
 
@@ -151,6 +152,14 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cont.setObjectName("drillhint")
         self.cont.setWordWrap(True)
         right.addWidget(self.cont)
+        self.cmp_title = QtWidgets.QLabel(t("Vergleich über 10 Züge", "Comparison over 10 moves"))
+        self.cmp_title.setObjectName("zugtitle")
+        self.cmp_title.setWordWrap(True)
+        right.addWidget(self.cmp_title)
+        self.cmp = QtWidgets.QLabel("")
+        self.cmp.setObjectName("drillhint")
+        self.cmp.setWordWrap(True)
+        right.addWidget(self.cmp)
         right.addStretch(1)
         self.take_btn = QtWidgets.QPushButton("")
         self.take_btn.setObjectName("primary")
@@ -164,6 +173,10 @@ class FindingsFlow(QtWidgets.QWidget):
         for b in (self.take_btn, self.keep_btn):
             right.addWidget(b)
         right.addWidget(self.later_btn, 0, QtCore.Qt.AlignHCenter)
+        self.saved_lbl = QtWidgets.QLabel("")
+        self.saved_lbl.setObjectName("hint")
+        self.saved_lbl.setWordWrap(True)
+        right.addWidget(self.saved_lbl)
         rw = QtWidgets.QWidget()
         rw.setLayout(right)
         body.addWidget(rw, 4)
@@ -221,9 +234,10 @@ class FindingsFlow(QtWidgets.QWidget):
 
     def refresh(self) -> None:
         self.items = self._collect()
-        n_conf = sum(1 for p in self.page.rev_state.proposals if p["status"] == rc.CONFIRMED)
-        self.fassung_lbl.setText(t(f"Neue Fassung: {n_conf} Änderung{'' if n_conf == 1 else 'en'}\nDeine PGN-Dateien bleiben unverändert.",
-                                   f"New version: {n_conf} change{'' if n_conf == 1 else 's'}\nYour PGN files stay unchanged."))
+        n_open = self._center().counts() if self._center() is not None else 0
+        self.fassung_lbl.setText(t("Deine PGN-Dateien werden\nhier nie geändert.",
+                                   "Your PGN files are\nnever changed here."))
+        self.fassung_btn.setText(t(f"Offene Vorschläge ({n_open})", f"Open proposals ({n_open})"))
         self.refill()
 
     def refill(self) -> None:
@@ -292,7 +306,8 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cur = r
         has = r is not None
         for w in (self.headline, self.explain, self.card_best[0], self.card_mine[0], self.cont_title, self.cont,
-                  self.take_btn, self.keep_btn, self.later_btn, self.eyebrow, self.eyebrow_name):
+                  self.take_btn, self.keep_btn, self.later_btn, self.eyebrow, self.eyebrow_name,
+                  self.cmp_title, self.cmp):
             w.setVisible(has)
         self.empty.setVisible(not has)
         if not has:
@@ -317,19 +332,26 @@ class FindingsFlow(QtWidgets.QWidget):
         side = t("Weiß", "White") if b.turn == chess.WHITE else t("Schwarz", "Black")
         self.eyebrow.setText(t(f"{side} am Zug", f"{side} to move"))
         self.eyebrow_name.setText(self.page._ch(r.chapter, r))
-        self.headline.setText(t(f"{best} ist stärker als dein {mine}", f"{best} is stronger than your {mine}"))
+        pc = b.turn                                   # Sicht des Spielers, der hier zieht
+        self.headline.setText(t(f"{best} könnte besser sein als dein {mine}",
+                                f"{best} might be better than your {mine}"))
         depth = f" {t('Suchtiefe', 'Search depth')} {r.reached_depth}." if r.reached_depth else ""
-        self.explain.setText(t(f"Stockfish bewertet {best} mit {self._ev(r.best_eval)}, {mine} mit "
-                               f"{self._ev(r.move_eval)}.{depth}",
-                               f"Stockfish rates {best} at {self._ev(r.best_eval)}, {mine} at "
-                               f"{self._ev(r.move_eval)}.{depth}"))
-        for card, cap, mv, ev in ((self.card_best, t("Vorschlag von Stockfish", "Stockfish suggestion"),
-                                   best, r.best_eval),
-                                  (self.card_mine, t("Dein Zug im Repertoire", "Your repertoire move"),
-                                   mine, r.move_eval)):
+        self.explain.setText(t(f"Stockfish bewertet {best} mit {self._ev(r.best_eval, pc)}, {mine} mit "
+                               f"{self._ev(r.move_eval, pc)} (aus deiner Sicht: + ist gut für dich).{depth} "
+                               "Das ist EIN Zug ohne die Folgezüge — deshalb erst als Vorschlag speichern "
+                               "und vergleichen.",
+                               f"Stockfish rates {best} at {self._ev(r.best_eval, pc)}, {mine} at "
+                               f"{self._ev(r.move_eval, pc)} (your view: + is good for you).{depth} "
+                               "That is ONE move without what follows — so save it as a proposal first and compare."))
+        games = self._master_games(r)
+        for card, cap, mv, ev, uci in ((self.card_best, t("Vorschlag", "Proposal"), best, r.best_eval, r.best_uci),
+                                       (self.card_mine, t("Dein Zug", "Your move"), mine, r.move_eval, r.move_uci)):
+            n = games.get(uci) if games is not None else None
+            if n is not None:
+                cap += t(f" · {n} Meisterpartien", f" · {n} master games")
             card[1].setText(cap)
             card[2].setText(mv)
-            card[3].setText(self._ev(ev))
+            card[3].setText(self._ev(ev, pc))
         pv = ()
         for c in (r.candidates or ()):
             if c.san == r.best_san:
@@ -338,16 +360,73 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cont_title.setText(t(f"So könnte es nach {best} weitergehen", f"How it could go after {best}"))
         self.cont.setText("   ".join(pv[1:7]) if len(pv) > 1 else "—")
         self.path_lbl.setText(r.path or "")
-        self.take_btn.setText(t(f"{best} übernehmen", f"Take {best}"))
-        self.keep_btn.setText(t(f"{mine} behalten", f"Keep {mine}"))
-        self.take_btn.setEnabled(self._is_open(r))
+        self.take_btn.setText(t("Als Vorschlag speichern", "Save as proposal"))
+        self.keep_btn.setText(t(f"{mine} behalten (Befund schließen)", f"Keep {mine} (close finding)"))
+        teaching = is_instructional(r.chapter or "")
+        self.take_btn.setEnabled(self._is_open(r) and not teaching)
+        self.take_btn.setToolTip(t("Lehrmaterial (Musterpartien, Pläne) bekommt keine Vorschläge.",
+                                   "Study material (model games, plans) gets no proposals.") if teaching else "")
         self.keep_btn.setEnabled(self._is_open(r))
+        self.saved_lbl.setText("")
+        self._fill_compare(r, best, mine)
 
     @staticmethod
-    def _ev(ev) -> str:
-        from qt_app.theory_page import eval_text
-        s = eval_text(ev)
-        return s.replace(".", ",") if t("d", "e") == "d" else s
+    def _ev(ev, color=chess.WHITE) -> str:
+        """Bewertung aus Sicht von ``color`` (+ = gut für diese Seite)."""
+        if ev is None:
+            return "—"
+        if ev.is_mate:
+            m = ev.mate_for(color)
+            return t("Matt", "mate") if m == 0 else (f"#{m}" if m > 0 else f"#-{-m}")
+        s = f"{ev.cp_for(color) / 100:+.2f}"
+        return s.replace(".", ",").replace("-", "−") if t("d", "e") == "d" else s
+
+    def _center(self):
+        return getattr(getattr(self.page, "win", None), "proposal_center", None)
+
+    def _open_proposals(self) -> None:
+        win = getattr(self.page, "win", None)
+        if win is not None and hasattr(win, "_open_proposals_page"):
+            win._open_proposals_page()
+
+    def _master_games(self, r):
+        """{zug: Meisterpartien} aus der Datenbank-Abfrage der Theorieanalyse (falls vorhanden)."""
+        db = getattr(self.page.report, "database", None)
+        res = db.results.get(r.position_key) if db is not None else None
+        if res is None or getattr(res, "status", "") != "ok":
+            return None
+        return {m.uci: m.total for m in res.moves}
+
+    def _existing(self, r):
+        c = self._center()
+        if c is None:
+            return None
+        epd = chess.Board(r.fen).epd()
+        return next((x for x in c.store.items if x["epd"] == epd and x["old_uci"] == r.move_uci
+                     and x["new_uci"] == r.best_uci), None)
+
+    def _fill_compare(self, r, best, mine) -> None:
+        from qt_app.proposals_ui import fmt_cp
+        from opening_trainer import proposals as pr
+        x = self._existing(r)
+        an = (x or {}).get("analysis") or {}
+        if x is not None and an.get("state") == pr.AN_DONE:
+            st = an.get("strands") or {}
+            n, o = st.get("new") or {}, st.get("old") or {}
+            self.cmp.setText(t(f"{best}: Ende {fmt_cp(n.get('main_cp'))}, ungünstigster Fall {fmt_cp(n.get('worst_cp'))}\n"
+                               f"{mine} (bisher): Ende {fmt_cp(o.get('main_cp'))}, ungünstigster Fall "
+                               f"{fmt_cp(o.get('worst_cp'))}",
+                               f"{best}: end {fmt_cp(n.get('main_cp'))}, worst case {fmt_cp(n.get('worst_cp'))}\n"
+                               f"{mine} (current): end {fmt_cp(o.get('main_cp'))}, worst case "
+                               f"{fmt_cp(o.get('worst_cp'))}"))
+        elif x is not None:
+            self.cmp.setText(t("Gespeichert — der Vergleich wird im Hintergrund gerechnet.",
+                               "Saved — the comparison is running in the background."))
+        else:
+            self.cmp.setText(t("Beide Wege werden 10 Züge weitergespielt, sobald du den Vorschlag speicherst "
+                               "(im Hintergrund, etwa 2 Minuten).",
+                               "Both ways are played on for 10 moves once you save the proposal "
+                               "(in the background, about 2 minutes)."))
 
     # ---------- Entscheidungen ----------
     def take(self) -> None:
@@ -356,19 +435,39 @@ class FindingsFlow(QtWidgets.QWidget):
             return
         pg = self.page
         pg.shown_obj = r
+        center = self._center()
+        if center is None:
+            return
+        from opening_trainer import proposals as pr
         try:
-            p = pg.propose_change("replace_move", {"old_uci": r.move_uci, "new_uci": r.best_uci, "line_uci": [],
-                                                   "keep_old": False},
-                                  t("Übernommen aus »Befunde durchgehen«", "Taken from »Review findings«"))
-        except rc.ChangeError as e:
+            pos = next(p for p in pg.report.positions if p["position_key"] == r.position_key)
+            occs = []
+            for o in pos["occurrences"]:
+                if not any(o["chapter"] == x["chapter"] and o["path"] == x["path"] for x in occs):
+                    occs.append(o)
+            occ = occs[0] if len(occs) == 1 else pg._choose_occurrence(occs, r)
+            if occ is None:
+                return
+            _p, fname, _i, _fp = pg._source_and_chapter(occ["chapter"], occ["history_uci"])
+            if pr.board_after(occ["history_uci"]).epd() != chess.Board(r.fen).epd():
+                raise pr.ProposalError(t("Dieses Kapitel beginnt nicht mit der Grundstellung — dafür gibt es "
+                                         "noch keine Vorschläge.",
+                                         "This chapter does not start from the initial position — no proposals "
+                                         "for it yet."))
+            color = "white" if chess.Board(r.fen).turn == chess.WHITE else "black"
+            item, _new = center.add(fname, color, list(occ["history_uci"]), r.move_uci, r.best_uci,
+                                    reason=t("aus »Befunde durchgehen«", "from »Review findings«"),
+                                    finding_id=r.position_key, source="stockfish")
+        except (rc.ChangeError, pr.ProposalError, StopIteration, ValueError) as e:
             QtWidgets.QMessageBox.warning(self, t("Vorschlag", "Proposal"), str(e))
             return
-        if p is None:
-            return
-        rc.decide(p, rc.CONFIRMED, "")
-        pg.rev_state.set_status(r.position_key, "aenderung_bestaetigt", "")
+        pg.rev_state.set_status(r.position_key, "vorschlag_gespeichert", "")
         pg.save_rev_state()
         self.refresh()
+        self.saved_lbl.setText(t(f"✓ {item['new_label']} als Vorschlag gespeichert — deine Datei ist unverändert. "
+                                 "Ansehen unter »Offene Vorschläge«.",
+                                 f"✓ {item['new_label']} saved as a proposal — your file is unchanged. "
+                                 "See »Open proposals«."))
 
     def keep(self) -> None:
         r = self.cur

@@ -2591,7 +2591,8 @@
       "beibehalten",
       "aenderung_vorgeschlagen",
       "aenderung_bestaetigt",
-      "zurueckgestellt"
+      "zurueckgestellt",
+      "vorschlag_gespeichert"
      ]
     },
     "to": {
@@ -2602,7 +2603,8 @@
       "beibehalten",
       "aenderung_vorgeschlagen",
       "aenderung_bestaetigt",
-      "zurueckgestellt"
+      "zurueckgestellt",
+      "vorschlag_gespeichert"
      ]
     },
     "reason": {
@@ -2714,7 +2716,8 @@
       "beibehalten",
       "aenderung_vorgeschlagen",
       "aenderung_bestaetigt",
-      "zurueckgestellt"
+      "zurueckgestellt",
+      "vorschlag_gespeichert"
      ]
     },
     "status_label": {

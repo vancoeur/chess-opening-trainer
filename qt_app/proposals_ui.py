@@ -1,0 +1,939 @@
+"""Vorschläge als Anhang — Steuerung + Seite »Offene Vorschläge« (Achim 2026-12-17, Entwürfe E1–E4).
+
+- ``ProposalCenter``: hält ``vorschlaege.json``, rechnet den Vergleich im Hintergrund (ein Vorschlag
+  nach dem anderen), nimmt auf / vermerkt / nimmt zurück — immer nur auf ausdrücklichen Wunsch und
+  nur in EINEM Kapitel; danach werden die Bäume neu eingelesen.
+- ``ProposalsPage``: Liste links (Offen/Erledigt), Brett in der Mitte, Vergleich + Entscheidung rechts.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import chess
+from PySide6 import QtCore, QtWidgets
+
+from opening_trainer import proposal_adopt as padopt
+from opening_trainer import proposal_analysis as pan
+from opening_trainer import proposals as pr
+from opening_trainer.comments import is_instructional
+from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
+from qt_app.i18n import t
+from qt_app.move_text import MoveTextView
+from qt_app.ui_blocks import SegSwitch
+
+PAGE_INDEX = 20
+
+
+def fmt_cp(cp) -> str:
+    s = pr._fmt(cp)
+    return s if t("d", "e") == "d" else s.replace(",", ".").replace("−", "-").replace("Matt", "mate")
+
+
+class _Worker(QtCore.QObject):
+    finished = QtCore.Signal(str, object)
+    failed = QtCore.Signal(str, str)
+    progress = QtCore.Signal(str, int)
+
+    def __init__(self, pid: str, fn) -> None:
+        super().__init__()
+        self.pid, self._fn, self._stop = pid, fn, False
+
+    def stop(self) -> None:
+        self._stop = True
+
+    @QtCore.Slot()
+    def run(self) -> None:
+        try:
+            res = self._fn(lambda: self._stop, lambda n, _m: self.progress.emit(self.pid, n))
+        except pan.Stopped:
+            self.failed.emit(self.pid, "")
+            return
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(self.pid, f"{type(exc).__name__}: {exc}")
+            return
+        self.finished.emit(self.pid, res)
+
+
+class ProposalCenter(QtCore.QObject):
+    """Alle Vorschläge + Hintergrund-Rechnung + sichere Änderungen an der PGN-Datei."""
+    changed = QtCore.Signal()
+
+    def __init__(self, win, data_dir_fn) -> None:
+        super().__init__(win)
+        self.win = win
+        self._data_dir = data_dir_fn
+        self.store = pr.ProposalStore.load(self.path())
+        self._queue: list[str] = []
+        self._thread = None
+        self._worker = None
+        self.running_id: str | None = None
+        self.running_step = 0
+        self.message = ""
+        self.engine_factory = None          # Tests: Ersatz-Engine
+        self.masters_override = None        # Tests: Ersatz-Meisterdaten
+        self.settings = pan.Settings()
+
+    # ---------- Dateien ----------
+    def path(self) -> Path:
+        return pr.store_path(self._data_dir())
+
+    def save(self) -> None:
+        self.store.save(self.path())
+        try:
+            pr.write_attachments(self.store, self._data_dir())
+        except OSError as exc:
+            self.message = t(f"Anhang-PGN nicht geschrieben: {exc}", f"Attachment PGN not written: {exc}")
+        self.changed.emit()
+
+    def backup_dir(self) -> Path:
+        return self._data_dir() / "PGN-Sicherungen"
+
+    # ---------- Bäume ----------
+    def trees_of(self, file: str, teaching: bool = False) -> list:
+        out = [tr for tr in self.win.tree_store.all()
+               if tr.headers.get("_auto") == "1" and tr.headers.get("_source") == file]
+        return out if teaching else [tr for tr in out if not is_instructional(tr.name)]
+
+    def locate(self, item: dict) -> dict:
+        return pr.locate(item, self.trees_of(item["file"]))
+
+    def counts(self) -> int:
+        return len(self.store.open_items())
+
+    # ---------- Anlegen ----------
+    def add(self, file: str, color: str, path_uci: list, old_uci: str, new_uci: str, reason: str = "",
+            finding_id: str = "", source: str = "") -> tuple[dict, bool]:
+        item = pr.new_item(file, path_uci, old_uci, new_uci, color=color, reason=reason,
+                           finding_id=finding_id, source=source)
+        loc = self.locate(item)
+        if loc["orphan"]:
+            every = pr.locate(item, self.trees_of(file, teaching=True))
+            if not every["orphan"]:
+                raise pr.ProposalError(t("Diese Stellung steht nur in Lehrmaterial (Musterpartien, Pläne) — "
+                                         "dort gibt es keine Vorschläge.",
+                                         "This position is only in study material (model games, plans) — "
+                                         "no proposals there."))
+            raise pr.ProposalError(t(f"Die Stellung mit deinem Zug steht nicht (mehr) in »{file}«.",
+                                     f"The position with your move is not (any longer) in »{file}«."))
+        item["chapters"] = loc["chapters"]
+        it, new = self.store.add(item)
+        self.save()
+        self.enqueue(it["id"])
+        return it, new
+
+    # ---------- alte »Übernehmen«-Entscheidungen ----------
+    def migrate_legacy(self, theory_page) -> list:
+        """Einmalig: bestätigte »Zug ersetzen« -> offene Vorschläge (Sicherung der Revisionsdatei vorher)."""
+        from opening_trainer import proposal_legacy as pl
+        st = getattr(theory_page, "rev_state", None)
+        if st is None or not pl.pending(st):
+            return []
+        pl.backup(theory_page.rev_state_path())
+        items = pl.migrate(st, self.store, self.locate)
+        theory_page.save_rev_state()
+        self.save()
+        return items
+
+    # ---------- Hintergrund-Rechnung ----------
+    def resume(self) -> None:
+        """Nach dem Programmstart: liegengebliebene Rechnungen wieder einreihen."""
+        for x in self.store.items:
+            if (x.get("analysis") or {}).get("state") in (pr.AN_WAITING, pr.AN_RUNNING) and x["status"] == pr.OPEN:
+                self.enqueue(x["id"])
+
+    def enqueue(self, pid: str) -> None:
+        if pid not in self._queue and pid != self.running_id:
+            self._queue.append(pid)
+        self._next()
+
+    def _masters_fn(self):
+        if self.masters_override is not None:
+            return self.masters_override, lambda: None
+        from opening_trainer import opening_db as odb
+        cache_path = Path(self.win.analysis_cache_path).parent / "opening_db_cache.json"
+        cache = odb.DbCache.load(cache_path)
+        profile = odb.DbSettings().profiles()["historisch"]
+        token = getattr(self.win, "_lichess_token", "") or ""
+        client = odb.ExplorerClient(token) if token else None
+        fresh: list = []
+        online = [client is not None]
+
+        def masters(board):
+            params = profile.params(board.fen())
+            r = cache.get(profile.source, params)
+            if r is not None or not online[0]:
+                return r
+            time.sleep(1.0)                       # eine Anfrage nach der anderen, freundlich
+            r = client.query(profile, board.fen())
+            if r.status in (odb.ST_OK, odb.ST_EMPTY):
+                cache.put(r)
+                fresh.append(r)
+                return r
+            online[0] = False                     # Netz/Token/Rate-Limit: ab hier nur Zwischenspeicher
+            return None
+
+        def store_fresh():
+            if not fresh:
+                return
+            merged = odb.DbCache.load(cache_path)  # frisch laden: die Theorieseite schreibt evtl. auch
+            for r in fresh:
+                merged.put(r)
+            merged.save(cache_path)
+
+        return masters, store_fresh
+
+    def _next(self) -> None:
+        if self._thread is not None or getattr(self.win, "_threads_stopped", False):
+            return
+        while self._queue:
+            pid = self._queue.pop(0)
+            item = self.store.get(pid)
+            if item is not None and item["status"] == pr.OPEN and not item.get("instructional"):
+                break
+        else:
+            return
+        color = chess.WHITE if item["color"] == "white" else chess.BLACK
+        his = pan.merged_continuation(self.trees_of(item["file"]), item["epd"], item["old_uci"])
+        masters, store_fresh = self._masters_fn()
+        settings, factory = self.settings, self.engine_factory
+        snapshot = dict(item)
+
+        def job(should_stop, progress):
+            import chess.engine
+            if factory is not None:
+                eng = factory()
+            else:
+                from qt_app.engine import find_stockfish
+                sf = find_stockfish()
+                if sf is None:
+                    raise RuntimeError(t("Stockfish nicht gefunden", "Stockfish not found"))
+                eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+            try:
+                return pan.analyse(snapshot, pan.EngineAdapter(eng, color) if factory is None else eng,
+                                   masters, his, settings, should_stop, progress)
+            finally:
+                store_fresh()
+                if factory is None:
+                    try:
+                        eng.quit()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        self.running_id, self.running_step = pid, 0
+        self.store.set_analysis(pid, {"state": pr.AN_RUNNING})
+        self._thread = QtCore.QThread(self)
+        self._worker = _Worker(pid, job)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.finished.connect(self._done)
+        self._worker.failed.connect(self._failed)
+        self._worker.progress.connect(self._progress)
+        self._thread.start()
+        self.changed.emit()
+
+    def _progress(self, pid: str, n: int) -> None:
+        self.running_step = n
+        if n % 5 == 0:
+            self.changed.emit()
+
+    def _teardown(self) -> None:
+        if self._thread is not None:
+            self._thread.quit()
+            self._thread.wait(5000)
+        self._thread = self._worker = None
+        self.running_id = None
+
+    def _done(self, pid: str, res) -> None:
+        self._teardown()
+        self.store.set_analysis(pid, res)
+        self.save()
+        self._next()
+
+    def _failed(self, pid: str, msg: str) -> None:
+        self._teardown()
+        if msg:
+            self.store.set_analysis(pid, {"state": pr.AN_FAILED, "error": msg})
+        else:
+            self.store.set_analysis(pid, {"state": pr.AN_WAITING})       # abgebrochen: beim nächsten Mal weiter
+        self.store.save(self.path())
+        self.changed.emit()
+        self._next()
+
+    def wait_idle(self, timeout_ms: int = 60000) -> bool:
+        """Für Tests: warten, bis keine Rechnung mehr läuft."""
+        end = time.monotonic() + timeout_ms / 1000
+        while (self._thread is not None or self._queue) and time.monotonic() < end:
+            QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.AllEvents, 50)
+            time.sleep(0.01)
+        return self._thread is None
+
+    def shutdown(self) -> None:
+        self._queue.clear()
+        if self._worker is not None:
+            self._worker.stop()
+        if self._thread is not None:
+            self._thread.quit()
+            if not self._thread.wait(15000):
+                self._thread.terminate()
+                self._thread.wait()
+            self._thread = None
+
+    # ---------- Entscheidungen ----------
+    def _source_path(self, file: str) -> Path:
+        path = self.win._source_file_for(file)
+        if path is None:
+            raise padopt.AdoptError(t(f"Die Datei »{file}« ist nicht (eindeutig) geladen.",
+                                      f"The file »{file}« is not (uniquely) loaded."))
+        return path
+
+    def _chapter_tree(self, item: dict, chapter: str):
+        tr = next((x for x in self.trees_of(item["file"]) if x.name == chapter), None)
+        if tr is None:
+            raise padopt.AdoptError(t(f"Kapitel »{chapter}« nicht gefunden.", f"Chapter »{chapter}« not found."))
+        return tr
+
+    def _after_write(self) -> None:
+        try:
+            self.win._sync_auto_trees()
+            cache = self.win.__dict__.get("_reptree_cache")
+            if isinstance(cache, dict):
+                cache.clear()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def plan(self, item: dict, chapter: str, mode: str) -> dict:
+        return padopt.plan(item, self._chapter_tree(item, chapter), mode)
+
+    def adopt(self, item: dict, chapter: str, mode: str) -> dict:
+        rec = padopt.adopt(item, self._chapter_tree(item, chapter), self._source_path(item["file"]),
+                           self.backup_dir(), mode)
+        item["adopted"] = rec
+        self.store.set_status(item["id"], pr.ADOPTED, chapter)
+        self.save()
+        self._after_write()
+        return rec
+
+    def undo(self, item: dict) -> dict:
+        rec = item.get("adopted") or {}
+        res = padopt.undo(item, self._chapter_tree(item, rec.get("chapter", "")), self._source_path(item["file"]),
+                          self.backup_dir())
+        item["adopted"] = None
+        item.setdefault("history", []).append({"at": pr.now_iso(), "event": "zurückgenommen", "note": ""})
+        self.store.set_status(item["id"], pr.OPEN, t("zurückgenommen", "undone"))
+        self.save()
+        self._after_write()
+        return res
+
+    def note(self, item: dict, chapter: str) -> dict:
+        rec = padopt.note(item, self._chapter_tree(item, chapter), self._source_path(item["file"]),
+                          self.backup_dir())
+        item["noted"] = rec
+        self.store.set_status(item["id"], pr.NOTED, chapter)
+        self.save()
+        self._after_write()
+        return rec
+
+    def reject(self, item: dict) -> None:
+        self.store.set_status(item["id"], pr.REJECTED)
+        self.save()
+
+    def reopen(self, item: dict) -> None:
+        self.store.set_status(item["id"], pr.OPEN)
+        self.save()
+        if (item.get("analysis") or {}).get("state") != pr.AN_DONE:
+            self.enqueue(item["id"])
+
+    # ---------- Repertoire-Baum (Entwurf E3) ----------
+    def markers(self, color: chess.Color) -> dict:
+        """{(epd, alter Zug): Vorschlag} — nur offene Vorschläge, deren Stellung samt Zug in ihrer
+        eigenen Datei noch steht."""
+        side = "white" if color == chess.WHITE else "black"
+        out = {}
+        for x in self.store.open_items():
+            if x["color"] != side or self.locate(x)["orphan"]:
+                continue
+            out[(x["epd"], x["old_uci"])] = x
+        return out
+
+    def decorate(self, groups: list, color: chess.Color) -> list:
+        """Kopie der Gruppen mit ◆ am bisherigen Zug und einem Hinweis darunter."""
+        marks = self.markers(color)
+        if not marks:
+            return groups
+
+        def walk(nodes):
+            res, hit = [], False
+            for n in nodes:
+                kids, kh = walk(n.get("children") or [])
+                epd = " ".join(n["fen_before"].split()[:4])
+                x = marks.get((epd, n["move_uci"]))
+                if x is None and not kh:
+                    res.append(n)
+                    continue
+                m = dict(n, children=kids)
+                if x is not None:
+                    root = (x.get("analysis") or {}).get("root") or {}
+                    mm = (x.get("analysis") or {}).get("masters") or {}
+                    bits = []
+                    if root.get("new_cp") is not None:
+                        bits.append(f"Stockfish {fmt_cp(root['new_cp'])} {t('statt', 'instead of')} "
+                                    f"{fmt_cp(root['old_cp'])}")
+                    if mm.get("new_games"):
+                        bits.append(f"{mm['new_games']} {t('Meisterpartien', 'master games')}")
+                    extra = f" ({' · '.join(bits)})" if bits else ""
+                    m["mark"] = "◆"
+                    m["note"] = (t(f"Vorschlag wartet: {x['new_label']}{extra} – ansehen unter »Offene Vorschläge«",
+                                   f"Proposal waiting: {x['new_label']}{extra} – see »Open proposals«"), x["id"])
+                res.append(m)
+                hit = True
+            return res, hit
+
+        out = []
+        for g in groups:
+            nodes, hit = walk(g.get("nodes") or [])
+            out.append(dict(g, nodes=nodes) if hit else g)
+        return out
+
+
+# ======================================================================================
+def _analysis_group(item: dict, key: str) -> dict:
+    """Ein Strang der Vergleichsrechnung als Gruppe für ``MoveTextView``."""
+    an = item.get("analysis") or {}
+    tree = ((an.get("strands") or {}).get(key) or {}).get("tree")
+    first = item["new_uci"] if key == "new" else item["old_uci"]
+    tree = tree or [{"uci": first, "children": []}]
+    board = pr.board_after(item["path_uci"])
+    user = board.turn
+    h = an.get("horizon_moves", 10)
+    counter = [0]
+
+    def build(nodes, b):
+        out = []
+        for n in nodes:
+            mv = chess.Move.from_uci(n["uci"])
+            if mv not in b.legal_moves:
+                continue
+            fen = b.fen()
+            white = b.turn == chess.WHITE
+            san = b.san(mv)
+            label = f"{b.fullmove_number}.{san}" if white else f"{b.fullmove_number}…{san}"
+            nb = b.copy()
+            nb.push(mv)
+            counter[0] += 1
+            kids = build(n.get("children") or [], nb)
+            cmt = ""
+            if not kids and n.get("end_cp") is not None:
+                cmt = t(f"→ nach {h} Zügen {fmt_cp(n['end_cp'])}", f"→ after {h} moves {fmt_cp(n['end_cp'])}")
+            out.append({"label": label, "move_uci": n["uci"], "fen_before": fen, "is_user_move": b.turn == user,
+                        "is_gap": False, "node_id": f"n{counter[0]}", "san": san, "white": white,
+                        "comment": cmt, "children": kids, "fen_after": nb.fen()})
+        return out
+
+    return {"name": "", "lines": 0, "nodes": build(tree, board)}
+
+
+class ProposalsPage(QtWidgets.QWidget):
+    """Seite »Offene Vorschläge« (Entwurf E2)."""
+
+    def __init__(self, win) -> None:
+        super().__init__()
+        self.win = win
+        self.center: ProposalCenter = win.proposal_center
+        self._rows: list = []
+        self.cur: dict | None = None
+        self._build()
+        self.center.changed.connect(self._on_changed)
+
+    # ---------- Aufbau ----------
+    def _build(self) -> None:
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(32, 30, 32, 24)
+        root.setSpacing(14)
+        top = QtWidgets.QHBoxLayout()
+        col = QtWidgets.QVBoxLayout()
+        col.setSpacing(2)
+        back = QtWidgets.QPushButton(t("Zurück zu den Befunden", "Back to findings"))
+        back.setObjectName("linkbtn")
+        back.setCursor(QtCore.Qt.PointingHandCursor)
+        back.setStyleSheet("padding-left: 0px;")
+        back.clicked.connect(self._back)
+        col.addWidget(back, 0, QtCore.Qt.AlignLeft)
+        title = QtWidgets.QLabel(t("Offene Vorschläge", "Open proposals"))
+        title.setObjectName("name")
+        col.addWidget(title)
+        top.addLayout(col, 1)
+        safe = QtWidgets.QLabel(t("Deine PGN-Dateien ändern sich erst,\nwenn du »Aufnehmen« oder »Vermerken« wählst.",
+                                  "Your PGN files change only\nwhen you choose »Adopt« or »Note«."))
+        safe.setObjectName("hint")
+        safe.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        top.addWidget(safe)
+        root.addLayout(top)
+
+        body = QtWidgets.QHBoxLayout()
+        body.setSpacing(20)
+        root.addLayout(body, 1)
+        # links
+        left = QtWidgets.QVBoxLayout()
+        left.setSpacing(10)
+        self.seg = SegSwitch([t("Offen", "Open"), t("Erledigt", "Done")])
+        self.seg.currentChanged.connect(lambda _i: self.refill())
+        left.addWidget(self.seg)
+        self.list = QtWidgets.QListWidget()
+        self.list.setObjectName("findlist")
+        self.list.setWordWrap(True)
+        self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
+        self.list.currentRowChanged.connect(self._on_row)
+        left.addWidget(self.list, 1)
+        self.attach_lbl = QtWidgets.QLabel("")
+        self.attach_lbl.setObjectName("hint")
+        self.attach_lbl.setWordWrap(True)
+        left.addWidget(self.attach_lbl)
+        lw = QtWidgets.QWidget()
+        lw.setLayout(left)
+        lw.setMinimumWidth(230)
+        lw.setMaximumWidth(340)
+        body.addWidget(lw, 3)
+        # Mitte
+        mid = QtWidgets.QVBoxLayout()
+        self.which = SegSwitch(["", ""])
+        self.which.currentChanged.connect(lambda _i: self._show_tree())
+        mid.addWidget(self.which, 0, QtCore.Qt.AlignHCenter)
+        self.board = BoardView(square_size=40, margin=20)
+        self.board.set_rounded(True)
+        self.board.set_preferred_square(60)
+        mid.addWidget(self.board, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
+        legend = QtWidgets.QLabel(t("Blau: Vorschlag, Orange: dein bisheriger Zug",
+                                    "Blue: proposal, orange: your current move"))
+        legend.setObjectName("hint")
+        legend.setWordWrap(True)
+        legend.setAlignment(QtCore.Qt.AlignHCenter)
+        mid.addWidget(legend)
+        self.path_lbl = QtWidgets.QLabel("")
+        self.path_lbl.setObjectName("hint")
+        self.path_lbl.setWordWrap(True)
+        mid.addWidget(self.path_lbl)
+        mid.addStretch(1)
+        mw = QtWidgets.QWidget()
+        mw.setLayout(mid)
+        mw.setMinimumWidth(300)
+        body.addWidget(mw, 4)
+        # rechts
+        right = QtWidgets.QVBoxLayout()
+        right.setSpacing(8)
+        self.eyebrow = QtWidgets.QLabel("")
+        self.eyebrow.setObjectName("hint")
+        self.eyebrow.setWordWrap(True)
+        right.addWidget(self.eyebrow)
+        self.headline = QtWidgets.QLabel("")
+        self.headline.setObjectName("drilltitle")
+        self.headline.setWordWrap(True)
+        right.addWidget(self.headline)
+        self.table = QtWidgets.QGridLayout()
+        self.table.setHorizontalSpacing(14)
+        self.table.setVerticalSpacing(4)
+        tw = QtWidgets.QWidget()
+        tw.setLayout(self.table)
+        right.addWidget(tw)
+        self.table_note = QtWidgets.QLabel("")
+        self.table_note.setObjectName("hint")
+        self.table_note.setWordWrap(True)
+        right.addWidget(self.table_note)
+        self.tree_title = QtWidgets.QLabel("")
+        self.tree_title.setObjectName("zugtitle")
+        right.addWidget(self.tree_title)
+        self.moves = MoveTextView(show_heads=False)
+        self.moves.setMinimumHeight(120)
+        self.moves.moveActivated.connect(self._on_move)
+        right.addWidget(self.moves, 1)
+        self.status_lbl = QtWidgets.QLabel("")
+        self.status_lbl.setObjectName("hint")
+        self.status_lbl.setWordWrap(True)
+        right.addWidget(self.status_lbl)
+        self.adopt_btn = QtWidgets.QPushButton(t("Als Variante aufnehmen …", "Adopt as variation …"))
+        self.adopt_btn.setObjectName("primary")
+        self.adopt_btn.clicked.connect(self.adopt_dialog)
+        self.note_btn = QtWidgets.QPushButton(t("Nur vermerken", "Note only"))
+        self.note_btn.clicked.connect(self.note_only)
+        self.reject_btn = QtWidgets.QPushButton(t("Verwerfen", "Reject"))
+        self.reject_btn.clicked.connect(self.reject)
+        self.undo_btn = QtWidgets.QPushButton(t("Aufnahme zurücknehmen", "Undo adoption"))
+        self.undo_btn.clicked.connect(self.undo)
+        self.reopen_btn = QtWidgets.QPushButton(t("Wieder öffnen", "Reopen"))
+        self.reopen_btn.clicked.connect(self.reopen)
+        self.later_btn = QtWidgets.QPushButton(t("Später entscheiden", "Decide later"))
+        self.later_btn.setObjectName("linkbtn")
+        self.later_btn.setCursor(QtCore.Qt.PointingHandCursor)
+        self.later_btn.clicked.connect(lambda: self._step(1))
+        for b in (self.adopt_btn, self.note_btn, self.reject_btn, self.undo_btn, self.reopen_btn):
+            right.addWidget(b)
+        right.addWidget(self.later_btn, 0, QtCore.Qt.AlignHCenter)
+        self.empty = QtWidgets.QLabel("")
+        self.empty.setObjectName("hint")
+        self.empty.setWordWrap(True)
+        right.insertWidget(0, self.empty)
+        rw = QtWidgets.QWidget()
+        rw.setLayout(right)
+        rw.setMinimumWidth(250)
+        body.addWidget(rw, 5)
+
+    def _back(self) -> None:
+        tp = getattr(self.win, "theory_page", None)
+        self.win.stack.setCurrentIndex(14)
+        if tp is not None:
+            tp.tabs.setCurrentWidget(tp.flow)
+
+    # ---------- Liste ----------
+    def refresh(self, select_id: str | None = None) -> None:
+        self.refill(select_id)
+
+    def _on_changed(self) -> None:
+        if self.isVisible():
+            keep = self.cur["id"] if self.cur else None
+            self.refill(keep)
+
+    def _status_line(self, x: dict) -> str:
+        an = x.get("analysis") or {}
+        st = an.get("state")
+        if x["status"] != pr.OPEN:
+            de, en = pr.STATUS_TEXT[x["status"]]
+            return t(de, en) + (f" · {x['decided_at'][:10]}" if x.get("decided_at") else "")
+        if x.get("instructional"):
+            return t("nur Lehrmaterial", "study material only")
+        if st == pr.AN_DONE:
+            r = an.get("root") or {}
+            return f"Stockfish {fmt_cp(r.get('new_cp'))} {t('statt', 'vs')} {fmt_cp(r.get('old_cp'))}"
+        if st == pr.AN_FAILED:
+            return t("Vergleich fehlgeschlagen", "Comparison failed")
+        if self.center.running_id == x["id"]:
+            return t("Vergleich wird gerechnet …", "Comparison running …")
+        return t("Vergleich wartet", "Comparison waiting")
+
+    def refill(self, select_id: str | None = None) -> None:
+        from opening_trainer.opening_id import eco_title
+        want_open = self.seg.currentIndex() == 0
+        rows = [x for x in self.center.store.items if (x["status"] == pr.OPEN) == want_open]
+        rows.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+        self._rows = rows
+        self.list.blockSignals(True)
+        self.list.clear()
+        for x in rows:
+            name = eco_title(x["path_uci"]) or Path(x["file"]).stem
+            loc = self.center.locate(x)
+            chap = (loc["chapters"][0] if loc["chapters"] else t("nicht mehr in der Datei", "no longer in the file"))
+            more = f" +{len(loc['chapters']) - 1}" if len(loc["chapters"]) > 1 else ""
+            text = (f"{name}\n{x['new_label']} {t('statt', 'instead of')} {x['old_label']} · {chap}{more}\n"
+                    f"{self._status_line(x)}")
+            it = QtWidgets.QListWidgetItem(text)
+            it.setData(QtCore.Qt.UserRole, x["id"])
+            self.list.addItem(it)
+        self.list.blockSignals(False)
+        n_open = self.center.counts()
+        self.attach_lbl.setText(t(f"{n_open} offen. Gespeichert als Anhang im Datenordner, Ordner »{pr.FOLDER_NAME}« "
+                                  "(wird nie geübt).",
+                                  f"{n_open} open. Stored as an attachment in the data folder, folder "
+                                  f"»{pr.FOLDER_NAME}« (never trained)."))
+        idx = next((i for i, x in enumerate(rows) if x["id"] == select_id), 0) if rows else -1
+        if idx >= 0:
+            self.list.setCurrentRow(idx)
+            self._show(rows[idx])
+        else:
+            self._show(None)
+
+    def _on_row(self, row: int) -> None:
+        if 0 <= row < len(self._rows):
+            self._show(self._rows[row])
+
+    def _step(self, d: int) -> None:
+        n = self.list.count()
+        if n:
+            self.list.setCurrentRow((self.list.currentRow() + d) % n)
+
+    # ---------- Anzeige ----------
+    def _show(self, x: dict | None) -> None:
+        self.cur = x
+        has = x is not None
+        for w in (self.eyebrow, self.headline, self.table_note, self.tree_title, self.moves, self.status_lbl,
+                  self.which, self.later_btn):
+            w.setVisible(has)
+        self.empty.setVisible(not has)
+        self._fill_table(x)
+        if not has:
+            self.empty.setText(t("Keine Vorschläge in dieser Liste.\nVorschläge entstehen unter »Befunde durchgehen« "
+                                 "mit »Als Vorschlag speichern«.",
+                                 "No proposals in this list.\nProposals are created in »Review findings« "
+                                 "with »Save as proposal«."))
+            for b in (self.adopt_btn, self.note_btn, self.reject_btn, self.undo_btn, self.reopen_btn):
+                b.setVisible(False)
+            self.board.set_arrows([])
+            self.path_lbl.setText("")
+            return
+        board = pr.board_after(x["path_uci"])
+        self.board.set_flipped(x["color"] == "black")
+        self.board.set_board(board)
+        self._arrows(board)
+        self.path_lbl.setText(pr.book_line(x["path_uci"]))
+        self.which.setLabel(0, t(f"Vorschlag {x['new_label']}", f"Proposal {x['new_label']}"))
+        self.which.setLabel(1, t(f"Bisher {x['old_label']}", f"Current {x['old_label']}"))
+        chapters = self.center.locate(x)["chapters"]
+        self.eyebrow.setText(f"{x['file']} · {t('gespeichert', 'saved')} {x['created_at'][:10]}"
+                             + (f"\n{t('Kapitel', 'Chapter')}: {', '.join(chapters)}" if chapters else
+                                "\n" + t("⚠ Stellung steht nicht mehr in der Datei — Vorschlag bleibt erhalten.",
+                                         "⚠ Position no longer in the file — the proposal is kept.")))
+        self.headline.setText(t(f"{x['new_label']} statt deinem {x['old_label']}?",
+                                f"{x['new_label']} instead of your {x['old_label']}?"))
+        self._show_tree()
+        st = x["status"]
+        orphan = not chapters
+        if x.get("instructional"):
+            self.eyebrow.setText(f"{x['file']} · {', '.join(x.get('chapters') or [])}")
+        self.adopt_btn.setVisible(st == pr.OPEN)
+        self.note_btn.setVisible(st == pr.OPEN)
+        self.reject_btn.setVisible(st == pr.OPEN)
+        self.later_btn.setVisible(st == pr.OPEN)
+        self.undo_btn.setVisible(st == pr.ADOPTED)
+        self.reopen_btn.setVisible(st in (pr.NOTED, pr.REJECTED))
+        self.adopt_btn.setEnabled(not orphan)
+        self.note_btn.setEnabled(not orphan)
+        self.status_lbl.setText(self._decision_text(x))
+
+    def _decision_text(self, x: dict) -> str:
+        if x["status"] == pr.ADOPTED and x.get("adopted"):
+            a = x["adopted"]
+            return t(f"Aufgenommen in »{a['chapter']}« ({len(a['added_uci'])} Halbzüge). "
+                     f"Sicherung: {Path(a['backup']).name if a.get('backup') else '—'}",
+                     f"Adopted into »{a['chapter']}« ({len(a['added_uci'])} plies). "
+                     f"Backup: {Path(a['backup']).name if a.get('backup') else '—'}")
+        if x["status"] == pr.NOTED and x.get("noted"):
+            return t(f"Als Kommentar vermerkt in »{x['noted']['chapter']}«.",
+                     f"Noted as a comment in »{x['noted']['chapter']}«.")
+        if x.get("instructional") and x["status"] == pr.OPEN:
+            return t("Steht nur im Lehrmaterial (Musterpartie/Plan) — dort wird nichts aufgenommen und nichts "
+                     "gerechnet. Zur Kenntnis; »Verwerfen« schließt ihn.",
+                     "Only in study material (model game/plan) — nothing is adopted or computed there. "
+                     "For information; »Reject« closes it.")
+        an = x.get("analysis") or {}
+        if an.get("state") == pr.AN_FAILED:
+            return t(f"Vergleich fehlgeschlagen: {an.get('error', '')}", f"Comparison failed: {an.get('error', '')}")
+        if an.get("state") != pr.AN_DONE:
+            if self.center.running_id == x["id"]:
+                return t(f"Vergleich über {self.center.settings.horizon // 2} Züge wird im Hintergrund gerechnet "
+                         f"(Schritt {self.center.running_step}) — du kannst weiterarbeiten.",
+                         f"Comparison over {self.center.settings.horizon // 2} moves is running in the background "
+                         f"(step {self.center.running_step}) — you can keep working.")
+            return t("Vergleich wartet auf seine Reihe.", "Comparison is waiting its turn.")
+        return ""
+
+    def _arrows(self, board) -> None:
+        x = self.cur
+        new = chess.Move.from_uci(x["new_uci"])
+        old = chess.Move.from_uci(x["old_uci"])
+        self.board.set_arrows([(new.from_square, new.to_square, ARROW_BEST),
+                               (old.from_square, old.to_square, ARROW_MINE)])
+
+    def _show_tree(self) -> None:
+        x = self.cur
+        if x is None:
+            return
+        key = "new" if self.which.currentIndex() == 0 else "old"
+        grp = _analysis_group(x, key)
+        h = (x.get("analysis") or {}).get("horizon_moves", 10)
+        lab = x["new_label"] if key == "new" else x["old_label"]
+        self.tree_title.setText(t(f"So geht es nach {lab} weiter (bis {h} Züge)",
+                                  f"How it continues after {lab} (up to {h} moves)"))
+        self.moves.set_groups([grp])
+        self.board.set_board(pr.board_after(x["path_uci"]))
+        self._arrows(None)
+
+    def _on_move(self, _group, node) -> None:
+        try:
+            self.board.set_board(chess.Board(node["fen_after"]))
+            mv = chess.Move.from_uci(node["move_uci"])
+            self.board.set_arrows([(mv.from_square, mv.to_square, ARROW_BEST if self.which.currentIndex() == 0
+                                    else ARROW_MINE)])
+        except (KeyError, ValueError):
+            pass
+
+    def _fill_table(self, x: dict | None) -> None:
+        while self.table.count():
+            w = self.table.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        if x is None:
+            self.table_note.setText("")
+            return
+        an = x.get("analysis") or {}
+        done = an.get("state") == pr.AN_DONE
+        root = an.get("root") or {}
+        mm = an.get("masters") or {}
+        st = an.get("strands") or {}
+        h = an.get("horizon_moves", self.center.settings.horizon // 2)
+        dash = "…" if not done else "–"
+
+        def cell(text, bold=False, hint=False, align=QtCore.Qt.AlignRight):
+            lab = QtWidgets.QLabel(text)
+            if hint:
+                lab.setObjectName("hint")
+            if bold:
+                lab.setStyleSheet("font-weight: bold;")
+            lab.setAlignment(align | QtCore.Qt.AlignVCenter)
+            return lab
+
+        rows = [("", x["new_label"], x["old_label"]),
+                (t(f"Stockfish an der Stellung (Tiefe {root.get('depth', self.center.settings.root_depth)})",
+                   f"Stockfish at the position (depth {root.get('depth', self.center.settings.root_depth)})"),
+                 fmt_cp(root.get("new_cp")) if done else dash, fmt_cp(root.get("old_cp")) if done else dash),
+                (t("Meisterpartien", "Master games"),
+                 str(mm.get("new_games", 0)) if done else dash, str(mm.get("old_games", 0)) if done else dash),
+                (t(f"nach {h} Zügen (Hauptlinie)", f"after {h} moves (main line)"),
+                 fmt_cp((st.get("new") or {}).get("main_cp")) if done else dash,
+                 fmt_cp((st.get("old") or {}).get("main_cp")) if done else dash),
+                (t("ungünstigster Fall", "worst case"),
+                 fmt_cp((st.get("new") or {}).get("worst_cp")) if done else dash,
+                 fmt_cp((st.get("old") or {}).get("worst_cp")) if done else dash)]
+        for r, (a, b, c) in enumerate(rows):
+            self.table.addWidget(cell(a, hint=r > 0, align=QtCore.Qt.AlignLeft), r, 0)
+            self.table.addWidget(cell(b, bold=True), r, 1)
+            self.table.addWidget(cell(c, bold=r == 0), r, 2)
+        self.table.setColumnStretch(0, 1)
+        side = t("Schwarz", "Black") if x["color"] == "black" else t("Weiß", "White")
+        note = t(f"Sicht {side}: + ist gut für dich.", f"{side}'s view: + is good for you.")
+        if done and not mm.get("enough"):
+            note += t(" Meisterzahlen unter 20 Partien sagen wenig.", " Master counts under 20 games say little.")
+        self.table_note.setText(note)
+
+    # ---------- Entscheidungen ----------
+    def _pick_chapter(self, x: dict, title: str) -> str | None:
+        chapters = self.center.locate(x)["chapters"]
+        if not chapters:
+            return None
+        if len(chapters) == 1:
+            return chapters[0]
+        ch, ok = QtWidgets.QInputDialog.getItem(self, title, t("In welches Kapitel?", "Into which chapter?"),
+                                                chapters, 0, False)
+        return ch if ok else None
+
+    def _fail(self, exc) -> None:
+        QtWidgets.QMessageBox.warning(self, t("Nicht geändert", "Not changed"),
+                                      t(f"{exc}\n\nDeine Datei ist unverändert.", f"{exc}\n\nYour file is unchanged."))
+
+    def adopt_dialog(self, chapter: str | None = None, mode: str | None = None, ask: bool = True) -> dict | None:
+        x = self.cur
+        if x is None:
+            return None
+        chapter = chapter or self._pick_chapter(x, t("Als Variante aufnehmen", "Adopt as variation"))
+        if not chapter:
+            return None
+        if ask:
+            dlg = AdoptDialog(self, self.center, x, chapter)
+            if dlg.exec() != QtWidgets.QDialog.Accepted:
+                return None
+            mode = dlg.mode()
+        try:
+            rec = self.center.adopt(x, chapter, mode or padopt.MODE_SIDE)
+        except Exception as exc:  # noqa: BLE001 — Datei bleibt unverändert, Grund zeigen
+            self._fail(exc)
+            return None
+        self.refill()
+        return rec
+
+    def note_only(self, chapter: str | None = None) -> dict | None:
+        x = self.cur
+        if x is None:
+            return None
+        chapter = chapter or self._pick_chapter(x, t("Nur vermerken", "Note only"))
+        if not chapter:
+            return None
+        try:
+            rec = self.center.note(x, chapter)
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+            return None
+        self.refill()
+        return rec
+
+    def reject(self) -> None:
+        if self.cur is not None:
+            self.center.reject(self.cur)
+            self.refill()
+
+    def reopen(self) -> None:
+        if self.cur is not None:
+            pid = self.cur["id"]
+            self.center.reopen(self.cur)
+            self.seg.setCurrentIndex(0)
+            self.refill(pid)
+
+    def undo(self) -> dict | None:
+        if self.cur is None:
+            return None
+        try:
+            res = self.center.undo(self.cur)
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+            return None
+        self.refill()
+        return res
+
+
+class AdoptDialog(QtWidgets.QDialog):
+    """Vorschau vor dem Aufnehmen (Entwurf E4): was dazukommt, was bleibt, wie geübt wird."""
+
+    def __init__(self, parent, center: ProposalCenter, item: dict, chapter: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(t("Als Variante aufnehmen", "Adopt as variation"))
+        self.setMinimumWidth(560)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setSpacing(10)
+        p = center.plan(item, chapter, padopt.MODE_SIDE)
+        head = QtWidgets.QLabel(t(f"{item['new_label']} in »{chapter}« aufnehmen",
+                                  f"Adopt {item['new_label']} into »{chapter}«"))
+        head.setObjectName("drilltitle")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+
+        def block(title, text):
+            tl = QtWidgets.QLabel(title)
+            tl.setObjectName("zugtitle")
+            lay.addWidget(tl)
+            bl = QtWidgets.QLabel(text)
+            bl.setWordWrap(True)
+            bl.setObjectName("drillhint")
+            lay.addWidget(bl)
+
+        block(t("Kommt dazu", "Added"),
+              t(f"{p['line_text']}\n{len(p['line'])} Halbzüge, eine Runde, endet auf deinem eigenen Zug.",
+                f"{p['line_text']}\n{len(p['line'])} plies, one round, ends on your own move."))
+        block(t("Bleibt unverändert", "Unchanged"),
+              t(f"Dein {item['old_label']} mit allen Fortsetzungen ({p['old_paths']} Zugfolgen in diesem Kapitel), "
+                "alle anderen Kapitel und Dateien, alle Kommentare.",
+                f"Your {item['old_label']} with all continuations ({p['old_paths']} move sequences in this chapter), "
+                "all other chapters and files, all comments."))
+        block(t("Beim Üben", "When practising"),
+              t(f"Beide Züge gelten als richtig. {p['own_new_positions']} neue Stellungen zählen zum Tageslimit "
+                "für Neues.",
+                f"Both moves count as correct. {p['own_new_positions']} new positions count toward the daily "
+                "limit for new ones."))
+        block(t("Zur Sicherheit", "For safety"),
+              t("Vorher wird eine Sicherung der Datei angelegt (Ordner »PGN-Sicherungen«). Nach dem Schreiben wird "
+                "gezählt, ob jede alte Zugfolge noch da ist — sonst wird nichts geschrieben. "
+                "»Aufnahme zurücknehmen« entfernt genau diese Züge wieder.",
+                "A backup of the file is made first (folder »PGN-Sicherungen«). After writing, every old move "
+                "sequence is counted — otherwise nothing is written. »Undo adoption« removes exactly these moves."))
+        self.side_rb = QtWidgets.QRadioButton(t(f"als Nebenvariante (dein {item['old_label']} bleibt Hauptzug)",
+                                                f"as a sideline (your {item['old_label']} stays the main move)"))
+        self.main_rb = QtWidgets.QRadioButton(t("als neuer Hauptzug (wird beim Üben gezeigt)",
+                                                "as the new main move (shown when practising)"))
+        self.side_rb.setChecked(True)
+        lay.addWidget(self.side_rb)
+        lay.addWidget(self.main_rb)
+        bb = QtWidgets.QDialogButtonBox()
+        bb.addButton(t("Abbrechen", "Cancel"), QtWidgets.QDialogButtonBox.RejectRole)
+        ok = bb.addButton(t("Aufnehmen", "Adopt"), QtWidgets.QDialogButtonBox.AcceptRole)
+        ok.setObjectName("primary")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def mode(self) -> str:
+        return padopt.MODE_MAIN if self.main_rb.isChecked() else padopt.MODE_SIDE
