@@ -84,3 +84,16 @@ def test_nags_and_castling_are_no_unknown_tokens():
     txt = '[Event "x"]\n\n1. e4 $1 e5 2. Nf3!? Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 d6 (5... O-O) *\n'
     tr = import_pgn_text(txt, "white")[0]
     assert unknown_tokens(txt, tr) == []
+
+
+def test_refuses_when_a_comment_stands_before_a_variation(tmp_path):
+    # ChessBase schreibt so etwas: ( {Idee} 3...dxe4 ) — der Baum kennt diesen Kommentar nicht,
+    # beim Zurückschreiben ginge er still verloren (Redteam 2026-12-17, B2)
+    text = PGN.replace("3. Nc3 dxe4 *", "3. Nc3 dxe4 ( { Idee: } 3... g6 ) *")
+    f, trees = _setup(tmp_path, text)
+    tr = [t for t in trees if t.name == "Caro Classical"][0]
+    before = tree_move_paths(tr)
+    tr.add_child(tr.root_id, "d2d4")
+    with pytest.raises(WritebackError, match="vor einer Nebenvariante"):
+        write_chapter_back(f, before, tr, tmp_path / "bak")
+    assert f.read_text() == text

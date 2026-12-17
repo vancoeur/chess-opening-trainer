@@ -92,7 +92,7 @@ def test_proposal_confirmation_and_new_version_never_touch_the_source(tmp_path, 
     raw = src.read_bytes()
     trees = win.tree_store.to_dict()
     obj = _select(page, _alapin)
-    p = page.propose_change("replace_move", {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": False},
+    p = page.propose_change("replace_move", {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": True},
                             "gewinnt eine Figur")
     assert p["file"] == "Weiss.pgn" and p["chapter_index"] == 0 and page.rev_state.status(obj.position_key) == \
         "aenderung_vorgeschlagen"

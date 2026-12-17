@@ -9,6 +9,11 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+**Safer: a move of your repertoire is never deleted with its continuation any more.** Replacing a move
+without keeping the old one is switched off everywhere; a new repertoire version can no longer be saved into a
+folder that is loaded as repertoire (it would be trained twice); writing a chapter back refuses when a comment
+stands before a variation (it would have been lost silently).
+
 **Fixed: castling in the master database:** the database writes castling as »king takes rook«; the theory
 analysis compared it letter by letter, so your O-O counted as »never played by masters« and an opponent's castling
 could show up as a missing reply. Castling now matches everywhere, also for data already stored.

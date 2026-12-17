@@ -114,6 +114,21 @@ def unknown_tokens(chunk: str, tree) -> list:
     return bad
 
 
+def has_starting_comments(chunk: str) -> bool:
+    """Kommentar VOR einem Variantenzug, z. B. ``( {Idee} 5...Nc6 )``: der Repertoire-Baum
+    kennt ihn nicht, beim Zurückschreiben ginge er still verloren (Redteam 2026-12-17, B2)."""
+    game = chess.pgn.read_game(io.StringIO(chunk))
+    if game is None:
+        return False
+    stack = list(game.variations)
+    while stack:
+        n = stack.pop()
+        if (n.starting_comment or "").strip():
+            return True
+        stack.extend(n.variations)
+    return False
+
+
 def locate_chapter(text: str, name: str, before_paths: set, side,
                    source_name: str = "") -> tuple[int, int]:
     """Den Ausschnitt des Kapitels finden. Zuordnung über die Reihenfolge in der
@@ -133,6 +148,9 @@ def locate_chapter(text: str, name: str, before_paths: set, side,
     found_tree, issues = _import_one(text[start:end], side)
     if found_tree is None or _paths(found_tree) != before_paths:
         raise WritebackError("Kapitel-Ausschnitt passt nicht zum Kapitel — Zuordnung unsicher")
+    if has_starting_comments(text[start:end]):
+        raise WritebackError("Kapitel enthält Kommentare vor einer Nebenvariante — die App kann sie nicht "
+                             "erhalten, Zurückschreiben würde sie löschen")
     if issues or unknown_tokens(text[start:end], found_tree):
         raise WritebackError("Kapitel enthält Stellen, die die App nicht lesen kann — "
                              "Zurückschreiben würde sie löschen")

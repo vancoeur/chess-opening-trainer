@@ -175,7 +175,7 @@ def test_revision_state_with_validation_survives_program_restart(tmp_path, monke
                if o["kind"] == "own")
     fp = rc.chapter_fingerprint(src.read_bytes(), games, idx)
     prop = rc.new_proposal("replace_move", src.name, idx, al.chapter, occ["history_uci"],
-                           {"old_uci": "g1f3", "new_uci": "d1g4"}, "Referenzvergleich", fid, fp)
+                           {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": True}, "Referenzvergleich", fid, fp)
     rc.decide(prop, rc.CONFIRMED, "bestätigt")
     page.rev_state.proposals.append(prop)
     page.rev_state.set_status(fid, "aenderung_bestaetigt", "5.Dxg4")
