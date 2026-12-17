@@ -5,75 +5,91 @@ import re
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-_MOVE = re.compile(r"(\d+)\.\s*(\S+)(?:\s+(?!\d+\.)(\S+))?")
 
 
-class MoveGrid(QtWidgets.QWidget):
-    """Zugfolge als Tabelle (Nr. | Weiß | Schwarz) statt als Fließtext.
+class MoveGrid(QtWidgets.QLabel):
+    """Zugfolge »wie im Buch«: ``1.e4 c5 2.c3 Nf6 3.e5 …?`` — nebeneinander, bricht am Rand um.
 
-    Nimmt denselben Text wie vorher ein Label (``1.e4 c5 2.Nf3 Nc6  …?``): ``setText`` zerlegt ihn.
-    Der letzte Zug steht fett, das ``…?`` blau (der gesuchte Zug)."""
+    Achim 2026-12-17: die Tabelle (ein Zugpaar je Zeile) war zu lang; Zuglisten stehen wie im Buch.
+    Nimmt denselben Text wie ein Label (``1.e4 c5 2.Nf3 Nc6  …?``). Zugnummern grau, der letzte
+    gespielte Zug fett, das ``…?`` (der gesuchte Zug) in Akzentfarbe. Die Farben setzt das
+    Stylesheet über ``qproperty-mutedColor`` / ``qproperty-askColor``."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._text = ""
-        self._grid = QtWidgets.QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(10)
-        self._grid.setVerticalSpacing(6)
-        self._grid.setColumnMinimumWidth(0, 28)
-        self._grid.setColumnMinimumWidth(1, 72)
-        self._grid.setColumnStretch(2, 1)
+        self._raw = ""
+        # Echte Farben kommen aus dem Stylesheet (qproperty-…); bis dahin die des Fensters.
+        self._muted = self.palette().color(QtGui.QPalette.PlaceholderText)
+        self._ask = self.palette().color(QtGui.QPalette.Link)
         self.setObjectName("movegrid")
+        self.setWordWrap(True)
+        self.setTextFormat(QtCore.Qt.RichText)
+        self.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
+
+    def _get_muted(self) -> QtGui.QColor:
+        return self._muted
+
+    def _set_muted(self, c: QtGui.QColor) -> None:
+        self._muted = QtGui.QColor(c)
+        self._render()
+
+    def _get_ask(self) -> QtGui.QColor:
+        return self._ask
+
+    def _set_ask(self, c: QtGui.QColor) -> None:
+        self._ask = QtGui.QColor(c)
+        self._render()
+
+    mutedColor = QtCore.Property(QtGui.QColor, _get_muted, _set_muted)  # noqa: N815 (Qt-Name)
+    askColor = QtCore.Property(QtGui.QColor, _get_ask, _set_ask)        # noqa: N815 (Qt-Name)
+
+    def sizeHint(self) -> QtCore.QSize:  # noqa: N802
+        """Umbrechender Text: so hoch, wie er bei der jetzigen Breite wirklich ist (sonst bliebe
+        unter der Zugfolge eine Lücke von der Höhe, die er ohne Breitenvorgabe hätte)."""
+        hint = super().sizeHint()
+        if self.width() > 0:
+            return QtCore.QSize(hint.width(), self.heightForWidth(self.width()))
+        return hint
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.updateGeometry()
 
     def text(self) -> str:
-        return self._text
+        return self._raw
 
     def setText(self, text: str) -> None:  # noqa: N802 — Name wie beim Label, damit alter Code passt
-        self._text = text or ""
-        while self._grid.count():
-            it = self._grid.takeAt(0)
-            w = it.widget()
-            if w is not None:
-                w.setParent(None)      # sofort aus dem Bild (deleteLater allein wartet auf die Ereignisschleife)
-                w.deleteLater()
-        ask = "…?" in self._text
-        body = self._text.replace("…?", "").strip()
-        rows = [m.groups() for m in _MOVE.finditer(body)]
-        if not rows and not ask:
-            return
-        last = len(rows) - 1
-        r = -1
-        for r, (num, w, b) in enumerate(rows):
-            n = QtWidgets.QLabel(num)
-            n.setObjectName("mgnum")
-            wl = QtWidgets.QLabel(w)
-            wl.setObjectName("mgmove")
-            bl = QtWidgets.QLabel(b or "")
-            bl.setObjectName("mgmove")
-            if r == last:
-                if not ask or b is None:
-                    pass
-                wl.setProperty("last", True)
-                if b:
-                    bl.setProperty("last", True)
-            self._grid.addWidget(n, r, 0)
-            self._grid.addWidget(wl, r, 1)
-            self._grid.addWidget(bl, r, 2)
+        self._raw = text or ""
+        self._render()
+
+    def _render(self) -> None:
+        import html
+        ask = "…?" in self._raw
+        tokens = self._raw.replace("…?", " ").split()
+        moves = [i for i, tok in enumerate(tokens) if re.sub(r"^\d+\.+", "", tok)]
+        last = moves[-1] if moves else -1
+        parts = []
+        for i, tok in enumerate(tokens):
+            m = re.match(r"^(\d+\.+)(.*)$", tok)
+            num, mv = (m.group(1), m.group(2)) if m else ("", tok)
+            cell = ""
+            if num:
+                cell += f'<span style="color:{self._muted.name()}">{html.escape(num)}</span>'
+            if mv:
+                mv_html = html.escape(mv)
+                cell += f"<b>{mv_html}</b>" if i == last else mv_html
+            parts.append((bool(num), cell))
         if ask:
-            if rows and rows[-1][2] is None:
-                row = r                                   # Schwarz ist gesucht: Zeile des letzten Weißzugs
-                col = 2
-            else:
-                row = r + 1
-                col = 1 if not rows else 1
-                nxt = QtWidgets.QLabel(str(int(rows[-1][0]) + 1) if rows else "1")
-                nxt.setObjectName("mgnum")
-                self._grid.addWidget(nxt, row, 0)
-            q = QtWidgets.QLabel("…?")
-            q.setObjectName("mgask")
-            self._grid.addWidget(q, row, col)
-        self._grid.setRowStretch(max(r + 2, 1), 1)
+            parts.append((False, f'<b style="color:{self._ask.name()}">…?</b>'))
+        # Ein Zugpaar (»6.cxd4 d6«) bricht nicht auseinander: geschütztes Leerzeichen nach dem Weißzug.
+        out = ""
+        for k, (numbered, cell) in enumerate(parts):
+            if k:
+                out += "&nbsp;" if parts[k - 1][0] and not numbered else " "
+            out += cell
+        super().setText(out)
 
 
 class CappedScroll(QtWidgets.QScrollArea):

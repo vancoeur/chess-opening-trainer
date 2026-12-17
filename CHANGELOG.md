@@ -15,6 +15,9 @@ openings with most due below and your repertoire beside them; the full list is o
 **Fixed: the board no longer jumps to a bigger size while practising.** A long move list or note now scrolls
 instead of stretching the window.
 
+**Changed: the move list while practising reads like a book again:** `1.e4 c5 2.c3 Nf6 …` side by side, wrapping
+at the edge, instead of one move pair per row. The last move is bold, the move you are looking for is marked blue.
+
 ## [1.7.0] — 2026-12-16
 
 A large release: a new look, a much faster start, a restructured start page, the theory analysis

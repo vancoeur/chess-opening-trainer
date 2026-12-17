@@ -180,10 +180,7 @@ QLabel#drilltitle[tone="bad"] {{ color: {t['bad']}; }}
 QLabel#progresstext {{ {qss("text")} color: {t['text']}; }}
 QLabel#zugtitle {{ {qss("knopf")} color: {t['text']}; }}
 QFrame#zugbox {{ border: none; border-top: 1px solid {t['border']}; background: transparent; }}
-QLabel#mgnum {{ {qss("text_gross")} color: {t['muted']}; }}
-QLabel#mgmove {{ {qss("text_gross")} color: {t['text']}; }}
-QLabel#mgmove[last="true"] {{ {qss("zugfolge_aktuell")} }}
-QLabel#mgask {{ {qss("zugfolge_aktuell")} color: {t['accent']}; }}
+QLabel#movegrid {{ {qss("text_gross")} color: {t['text']}; qproperty-mutedColor: {t['muted']}; qproperty-askColor: {t['accent']}; }}
 QLabel#eyebrow {{ color: {t['accent']}; {qss("schild")} }}
 QLabel#pagehead {{ background: {t['header']}; color: {t['text']}; {qss("knopf")} padding: 11px 20px; border-bottom: 1px solid {t['border']}; }}
 QWidget#tabbar {{ background: {t['bg']}; border-bottom: 1px solid {t['border']}; }}
