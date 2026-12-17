@@ -125,7 +125,7 @@ class FindingsFlow(QtWidgets.QWidget):
         body.addWidget(mw, 4)
         # rechts: Entscheidung
         right = QtWidgets.QVBoxLayout()
-        right.setSpacing(10)
+        right.setSpacing(7)
         self.eyebrow = QtWidgets.QLabel("")
         self.eyebrow.setObjectName("hint")
         right.addWidget(self.eyebrow)
@@ -136,10 +136,12 @@ class FindingsFlow(QtWidgets.QWidget):
         self.headline = QtWidgets.QLabel("")
         self.headline.setObjectName("drilltitle")
         self.headline.setWordWrap(True)
+        self.headline.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.headline)
         self.explain = QtWidgets.QLabel("")
         self.explain.setObjectName("drillhint")
         self.explain.setWordWrap(True)
+        self.explain.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.explain)
         self.card_best = self._card(BLUE)
         self.card_mine = self._card(ORANGE)
@@ -151,6 +153,7 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cont = QtWidgets.QLabel("")
         self.cont.setObjectName("drillhint")
         self.cont.setWordWrap(True)
+        self.cont.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.cont)
         self.cmp_title = QtWidgets.QLabel(t("Vergleich über 10 Züge", "Comparison over 10 moves"))
         self.cmp_title.setObjectName("zugtitle")
@@ -159,6 +162,7 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cmp = QtWidgets.QLabel("")
         self.cmp.setObjectName("drillhint")
         self.cmp.setWordWrap(True)
+        self.cmp.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.cmp)
         right.addStretch(1)
         self.take_btn = QtWidgets.QPushButton("")
@@ -176,6 +180,7 @@ class FindingsFlow(QtWidgets.QWidget):
         self.saved_lbl = QtWidgets.QLabel("")
         self.saved_lbl.setObjectName("hint")
         self.saved_lbl.setWordWrap(True)
+        self.saved_lbl.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.saved_lbl)
         rw = QtWidgets.QWidget()
         rw.setLayout(right)
@@ -336,13 +341,10 @@ class FindingsFlow(QtWidgets.QWidget):
         self.headline.setText(t(f"{best} könnte besser sein als dein {mine}",
                                 f"{best} might be better than your {mine}"))
         depth = f" {t('Suchtiefe', 'Search depth')} {r.reached_depth}." if r.reached_depth else ""
-        self.explain.setText(t(f"Stockfish bewertet {best} mit {self._ev(r.best_eval, pc)}, {mine} mit "
-                               f"{self._ev(r.move_eval, pc)} (aus deiner Sicht: + ist gut für dich).{depth} "
-                               "Das ist EIN Zug ohne die Folgezüge — deshalb erst als Vorschlag speichern "
-                               "und vergleichen.",
-                               f"Stockfish rates {best} at {self._ev(r.best_eval, pc)}, {mine} at "
-                               f"{self._ev(r.move_eval, pc)} (your view: + is good for you).{depth} "
-                               "That is ONE move without what follows — so save it as a proposal first and compare."))
+        self.explain.setText(t(f"Bewertung aus deiner Sicht (+ ist gut für dich).{depth} Nur EIN Zug ohne "
+                               "Folgezüge — darum erst speichern und vergleichen.",
+                               f"Rated from your side (+ is good for you).{depth} Just ONE move without what "
+                               "follows — so save it first and compare."))
         games = self._master_games(r)
         for card, cap, mv, ev, uci in ((self.card_best, t("Vorschlag", "Proposal"), best, r.best_eval, r.best_uci),
                                        (self.card_mine, t("Dein Zug", "Your move"), mine, r.move_eval, r.move_uci)):
@@ -423,10 +425,8 @@ class FindingsFlow(QtWidgets.QWidget):
             self.cmp.setText(t("Gespeichert — der Vergleich wird im Hintergrund gerechnet.",
                                "Saved — the comparison is running in the background."))
         else:
-            self.cmp.setText(t("Beide Wege werden 10 Züge weitergespielt, sobald du den Vorschlag speicherst "
-                               "(im Hintergrund, etwa 2 Minuten).",
-                               "Both ways are played on for 10 moves once you save the proposal "
-                               "(in the background, about 2 minutes)."))
+            self.cmp.setText(t("Nach dem Speichern: beide Wege 10 Züge weit (ca. 2 Min., im Hintergrund).",
+                               "After saving: both ways 10 moves deep (about 2 min, in the background)."))
 
     # ---------- Entscheidungen ----------
     def take(self) -> None:
