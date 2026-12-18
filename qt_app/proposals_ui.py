@@ -29,9 +29,68 @@ class WrittenError(Exception):
     """Die PGN-Datei IST geändert (mit Sicherung), aber danach ging etwas schief."""
 
 
-def fmt_cp(cp) -> str:
-    s = pr._fmt(cp)
+def fmt_cp(item: dict, cp) -> str:
+    """Bewertung wie im übrigen Programm und in der Schachliteratur: + = Weiß steht besser."""
+    s = pr.cp_text(item, cp)
     return s if t("d", "e") == "d" else s.replace(",", ".").replace("−", "-").replace("Matt", "mate")
+
+
+def sign_note(white: bool) -> str:
+    """Erklärt das Vorzeichen — und was es für die eigene Seite heißt."""
+    if white:
+        return t("+ = Weiß steht besser. Für dich (Weiß) ist die größere Zahl besser.",
+                 "+ = White is better. For you (White) the higher number is better.")
+    return t("+ = Weiß steht besser. Für dich (Schwarz) ist die kleinere Zahl besser.",
+             "+ = White is better. For you (Black) the lower number is better.")
+
+
+def side_word(item: dict, cp) -> str:
+    """»Weiß« / »Schwarz« / »gleich« — wer besser steht, in einem Wort hinter der Zahl."""
+    if cp is None:
+        return ""
+    return {"white": t("Weiß", "White"), "black": t("Schwarz", "Black"),
+            "even": t("gleich", "even")}[pr.better_side(pr.white_cp(item, cp))]
+
+
+def master_warning(item: dict) -> str:
+    """Warnung direkt am Vorschlag, sobald der NEUE Zug in Meisterpartien kaum vorkommt."""
+    g = pr.master_games(item)
+    if g is None or g[0] >= g[2]:
+        return ""
+    new, old, _need = g
+    root = item["analysis"].get("root") or {}
+    only = (root.get("new_cp") or 0) > (root.get("old_cp") or 0)
+    if not new and not old and not item["analysis"]["masters"].get("total"):
+        return t("⚠ Keine Meisterdaten zu dieser Stellung." + (" Für den Vorschlag spricht nur Stockfish." if only else ""),
+                 "⚠ No master data for this position." + (" Only Stockfish speaks for the proposal." if only else ""))
+    de = "keine Meisterpartie" if not new else "nur 1 Meisterpartie" if new == 1 else f"nur {new} Meisterpartien"
+    en = "no master games" if not new else "only 1 master game" if new == 1 else f"only {new} master games"
+    return t(f"⚠ Kaum erprobt: {de} mit {item['new_label']}, {old} mit {item['old_label']}."
+             + (" Für den Vorschlag spricht nur Stockfish." if only else ""),
+             f"⚠ Hardly tested: {en} with {item['new_label']}, {old} with {item['old_label']}."
+             + (" Only Stockfish speaks for the proposal." if only else ""))
+
+
+def material_text(n: int | None) -> str:
+    if n is None:
+        return "–"
+    if n == 0:
+        return t("unverändert", "unchanged")
+    k = abs(n)
+    if k == 1:
+        return t("1 Bauer weniger", "1 pawn down") if n < 0 else t("1 Bauer mehr", "1 pawn up")
+    return t(f"{k} Punkte weniger", f"{k} points down") if n < 0 else t(f"{k} Punkte mehr", f"{k} points up")
+
+
+def material_warning(item: dict) -> str:
+    n = pr.material_change(item, "new")
+    if n is None or n >= 0:
+        return ""
+    lab = item["new_label"]
+    if n == -1:
+        return t(f"⚠ {lab} kostet dich einen Bauern (Hauptlinie).", f"⚠ {lab} costs you a pawn (main line).")
+    return t(f"⚠ {lab} kostet dich Material im Wert von {-n} Bauern (Hauptlinie).",
+             f"⚠ {lab} costs you material worth {-n} pawns (main line).")
 
 
 class _Worker(QtCore.QObject):
@@ -439,8 +498,8 @@ class ProposalCenter(QtCore.QObject):
                     mm = (x.get("analysis") or {}).get("masters") or {}
                     bits = []
                     if root.get("new_cp") is not None:
-                        bits.append(f"Stockfish {fmt_cp(root['new_cp'])} {t('statt', 'instead of')} "
-                                    f"{fmt_cp(root['old_cp'])}")
+                        bits.append(f"Stockfish {fmt_cp(x, root['new_cp'])} {t('statt', 'instead of')} "
+                                    f"{fmt_cp(x, root['old_cp'])}")
                     if mm.get("new_games"):
                         bits.append(f"{mm['new_games']} {t('Meisterpartien', 'master games')}")
                     extra = f" ({' · '.join(bits)})" if bits else ""
@@ -486,7 +545,8 @@ def _analysis_group(item: dict, key: str) -> dict:
             kids = build(n.get("children") or [], nb)
             cmt = ""
             if not kids and n.get("end_cp") is not None:
-                cmt = t(f"→ nach {h} Zügen {fmt_cp(n['end_cp'])}", f"→ after {h} moves {fmt_cp(n['end_cp'])}")
+                cmt = t(f"→ nach {h} Zügen {fmt_cp(item, n['end_cp'])} {side_word(item, n['end_cp'])}",
+                        f"→ after {h} moves {fmt_cp(item, n['end_cp'])} {side_word(item, n['end_cp'])}")
             out.append({"label": label, "move_uci": n["uci"], "fen_before": fen, "is_user_move": b.turn == user,
                         "is_gap": False, "node_id": f"n{counter[0]}", "san": san, "white": white,
                         "comment": cmt, "children": kids, "fen_after": nb.fen()})
@@ -604,6 +664,10 @@ class ProposalsPage(QtWidgets.QWidget):
         self.headline.setObjectName("drilltitle")
         self.headline.setWordWrap(True)
         right.addWidget(self.headline)
+        self.warn_lbl = QtWidgets.QLabel("")
+        self.warn_lbl.setObjectName("propwarn")
+        self.warn_lbl.setWordWrap(True)
+        right.addWidget(self.warn_lbl)
         self.table = QtWidgets.QGridLayout()
         self.table.setHorizontalSpacing(14)
         self.table.setVerticalSpacing(4)
@@ -690,7 +754,7 @@ class ProposalsPage(QtWidgets.QWidget):
             return t("nur Lehrmaterial", "study material only")
         if st == pr.AN_DONE:
             r = an.get("root") or {}
-            return f"Stockfish {fmt_cp(r.get('new_cp'))} {t('statt', 'vs')} {fmt_cp(r.get('old_cp'))}"
+            return f"Stockfish {fmt_cp(x, r.get('new_cp'))} {t('statt', 'vs')} {fmt_cp(x, r.get('old_cp'))}"
         if st == pr.AN_FAILED:
             return t("Vergleich fehlgeschlagen", "Comparison failed")
         if self.center.running_id == x["id"]:
@@ -755,6 +819,9 @@ class ProposalsPage(QtWidgets.QWidget):
         self.empty.setVisible(not has)
         self._fill_table(x)
         self._fill_replies(x)
+        warn = "\n".join(w for w in (material_warning(x), master_warning(x)) if w) if has else ""
+        self.warn_lbl.setText(warn)
+        self.warn_lbl.setVisible(bool(warn))
         if not has:
             self.empty.setText(t("Keine Vorschläge in dieser Liste.\nVorschläge entstehen unter »Befunde durchgehen« "
                                  "mit »Als Vorschlag speichern«.",
@@ -885,24 +952,34 @@ class ProposalsPage(QtWidgets.QWidget):
         rows = rep["rows"]
         self.rep_title.setText(t("Deine Abspiele nach beiden Zügen", "Your lines after both moves") if rows else
                                t("Stärkste Antwort", "Strongest reply"))
-        cells = [("", x["new_label"], x["old_label"])]
-        for r in rows[:self.MAX_REPLIES]:
-            cells.append((pr.move_label(after["old"], r["uci"]),
-                          fmt_cp(r["new_cp"]) if r["new_cp"] is not None else t("geht nicht", "not possible"),
-                          fmt_cp(r["old_cp"])))
+        def val(cp):
+            return f"{fmt_cp(x, cp)} {side_word(x, cp)}"
 
         def best(k):
             b = rep.get(f"best_{k}")
-            return f"{fmt_cp(b['cp'])} ({pr.move_label(after[k], b['uci'])})" if b else "–"
-        cells.append((t("stärkste Antwort", "strongest reply"), best("new"), best("old")))
+            return f"{pr.move_label(after[k], b['uci'])}\n{val(b['cp'])}" if b else "–"
+        cells = [("", x["new_label"], x["old_label"]),
+                 (t("stärkste\nAntwort", "strongest\nreply"), best("new"), best("old"))]
+        for r in rows[:self.MAX_REPLIES]:
+            cells.append((pr.move_label(after["old"], r["uci"]),
+                          val(r["new_cp"]) if r["new_cp"] is not None else t("geht nicht", "not possible"),
+                          val(r["old_cp"])))
         for i, (a, b, c) in enumerate(cells):
-            self.rep_table.addWidget(self._cell(a, align=QtCore.Qt.AlignLeft, hint=i == len(cells) - 1), i, 0)
+            self.rep_table.addWidget(self._cell(a, align=QtCore.Qt.AlignLeft, hint=i == 1), i, 0)
             self.rep_table.addWidget(self._cell(b, bold=True), i, 1)
             self.rep_table.addWidget(self._cell(c, bold=i == 0), i, 2)
         self.rep_table.setColumnStretch(0, 1)
         rest = rows[self.MAX_REPLIES:]
         more = sum(r["new_cp"] is not None for r in rest)
         bits = []
+        wrong = pr.opponent_mistakes(x)
+        if wrong:
+            opp = t("Schwarz", "Black") if x["color"] == "white" else t("Weiß", "White")
+            names = ", ".join(pr.move_label(after["new"], u) for u in wrong[:self.MAX_REPLIES])
+            names += " …" if len(wrong) > self.MAX_REPLIES else ""
+            right = pr.move_label(after["new"], rep["best_new"]["uci"])
+            bits.append(t(f"Nach {x['new_label']} ein Fehler von {opp}: {names}. Richtig ist {right}.",
+                          f"A mistake by {opp} after {x['new_label']}: {names}. Correct is {right}."))
         if more:
             bits.append(t(f"Nicht gezeigt: {more} weitere, für dich nicht ungünstiger.",
                           f"Not shown: {more} more, no worse for you."))
@@ -932,28 +1009,30 @@ class ProposalsPage(QtWidgets.QWidget):
         dash = "–" if done or an.get("skipped") else "…"
 
         cell = self._cell
+
+        def val(cp):
+            return f"{fmt_cp(x, cp)} {side_word(x, cp)}".strip()
         rows = [("", x["new_label"], x["old_label"]),
-                (t(f"Stockfish an der Stellung (Tiefe {root.get('depth', self.center.settings.root_depth)})",
-                   f"Stockfish at the position (depth {root.get('depth', self.center.settings.root_depth)})"),
-                 fmt_cp(root.get("new_cp")) if done else dash, fmt_cp(root.get("old_cp")) if done else dash),
+                (t(f"Stockfish (Tiefe {root.get('depth', self.center.settings.root_depth)})",
+                   f"Stockfish (depth {root.get('depth', self.center.settings.root_depth)})"),
+                 val(root.get("new_cp")) if done else dash, val(root.get("old_cp")) if done else dash),
                 (t("Meisterpartien", "Master games"),
                  str(mm.get("new_games", 0)) if done else dash, str(mm.get("old_games", 0)) if done else dash),
                 (t(f"nach {h} Zügen (Hauptlinie)", f"after {h} moves (main line)"),
-                 fmt_cp((st.get("new") or {}).get("main_cp")) if done else dash,
-                 fmt_cp((st.get("old") or {}).get("main_cp")) if done else dash),
-                (t("ungünstigster Fall", "worst case"),
-                 fmt_cp((st.get("new") or {}).get("worst_cp")) if done else dash,
-                 fmt_cp((st.get("old") or {}).get("worst_cp")) if done else dash)]
+                 val((st.get("new") or {}).get("main_cp")) if done else dash,
+                 val((st.get("old") or {}).get("main_cp")) if done else dash),
+                (t("ungünstigster Fall für dich", "worst case for you"),
+                 val((st.get("new") or {}).get("worst_cp")) if done else dash,
+                 val((st.get("old") or {}).get("worst_cp")) if done else dash)]
+        if done:
+            rows.append((t("dein Material danach", "your material then"), material_text(pr.material_change(x, "new")),
+                         material_text(pr.material_change(x, "old"))))
         for r, (a, b, c) in enumerate(rows):
             self.table.addWidget(cell(a, hint=r > 0, align=QtCore.Qt.AlignLeft), r, 0)
             self.table.addWidget(cell(b, bold=True), r, 1)
             self.table.addWidget(cell(c, bold=r == 0), r, 2)
         self.table.setColumnStretch(0, 1)
-        side = t("Schwarz", "Black") if x["color"] == "black" else t("Weiß", "White")
-        note = t(f"Sicht {side}: + ist gut für dich.", f"{side}'s view: + is good for you.")
-        if done and not mm.get("enough"):
-            note += t(" Meisterzahlen unter 20 Partien sagen wenig.", " Master counts under 20 games say little.")
-        self.table_note.setText(note)
+        self.table_note.setText(sign_note(x["color"] == "white"))
 
     # ---------- Entscheidungen ----------
     def _pick_chapter(self, x: dict, title: str) -> str | None:
@@ -1062,11 +1141,13 @@ class AdoptDialog(QtWidgets.QDialog):
             bl.setObjectName("drillhint")
             lay.addWidget(bl)
 
-        if p.get("where_text"):
-            block(t("Wo", "Where"), t(f"nach {p['where_text']}", f"after {p['where_text']}"))
+        where = t(f"Nach {p['where_text']}:\n", f"After {p['where_text']}:\n") if p.get("where_text") else ""
         block(t("Kommt dazu", "Added"),
-              t(f"{p['line_text']}\n{len(p['line'])} Halbzüge, eine Runde, endet auf deinem eigenen Zug.",
+              where + t(f"{p['line_text']}\n{len(p['line'])} Halbzüge, eine Runde, endet auf deinem eigenen Zug.",
                 f"{p['line_text']}\n{len(p['line'])} plies, one round, ends on your own move."))
+        warn = " ".join(w.lstrip("⚠ ") for w in (material_warning(item), master_warning(item)) if w)
+        if warn:
+            block(t("⚠ Achtung", "⚠ Please note"), warn)
         block(t("Bleibt unverändert", "Unchanged"),
               t(f"Dein {item['old_label']} mit allen Fortsetzungen ({p['old_paths']} Zugfolgen in diesem Kapitel), "
                 "alle anderen Kapitel und Dateien, alle Kommentare.",
@@ -1094,11 +1175,10 @@ class AdoptDialog(QtWidgets.QDialog):
                 f"Both moves count as correct. {p['own_new_positions']} new positions count toward the daily "
                 "limit for new ones."))
         block(t("Zur Sicherheit", "For safety"),
-              t("Vorher wird eine Sicherung der Datei angelegt (Ordner »PGN-Sicherungen«). Vor dem Schreiben wird "
-                "gezählt, ob jede alte Zugfolge noch da ist — sonst wird nichts geschrieben. "
+              t("Vorher wird die Datei gesichert; fehlte danach eine alte Zugfolge, würde nichts geschrieben. "
                 "»Aufnahme zurücknehmen« entfernt genau diese Züge wieder.",
-                "A backup of the file is made first (folder »PGN-Sicherungen«). Before writing, every old move "
-                "sequence is counted — if one is missing, nothing is written. »Undo adoption« removes exactly these moves."))
+                "The file is backed up first; if an old move sequence went missing, nothing would be written. "
+                "»Undo adoption« removes exactly these moves."))
         self.side_rb = QtWidgets.QRadioButton(t(f"als Nebenvariante (dein {item['old_label']} bleibt Hauptzug)",
                                                 f"as a sideline (your {item['old_label']} stays the main move)"))
         self.main_rb = QtWidgets.QRadioButton(t("als neuer Hauptzug (wird beim Üben gezeigt)",

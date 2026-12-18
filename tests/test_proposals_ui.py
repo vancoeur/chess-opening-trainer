@@ -318,3 +318,22 @@ def test_lines_follow_the_file_and_the_board_stays_where_you_are(tmp_path, monke
     assert "c1g5" in {x["uci"] for x in item["analysis"]["replies"]["rows"]}
     assert page.board.board.fen() == here
     win.hide()
+
+
+def test_page_shows_white_view_and_warns(tmp_path, monkeypatch):
+    """Achim 2026-12-18: »… dass nach 7.h4 oder 7.Bh6 Weiß enorm besser steht« — Anzeige darf nicht täuschen."""
+    from test_proposals import _lion
+    win, _pgn, _data = _win(tmp_path, monkeypatch)
+    c = win.proposal_center
+    x = _lion()
+    c.store.items.append(x)
+    monkeypatch.setattr(c, "resume", lambda: None)
+    win._open_proposals_page(x["id"])
+    page = win.proposals_page
+    cells = [page.rep_table.itemAt(i).widget().text() for i in range(page.rep_table.count())]
+    assert "−2,14 Schwarz" in cells and "+0,98 Weiß" in cells and "+0,15" not in " ".join(cells)
+    assert cells.index("7.dxc5\n+0,49 Weiß") < cells.index("7.Bh6")           # stärkste Antwort oben
+    assert "ein Fehler von Weiß: 7.h4, 7.Bh6. Richtig ist 7.dxc5" in page.rep_note.text()
+    warn = page.warn_lbl.text()
+    assert "kostet dich einen Bauern" in warn and "nur 3 Meisterpartien" in warn and "nur Stockfish" in warn
+    assert "Weiß steht besser" in page.table_note.text()

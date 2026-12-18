@@ -9,6 +9,12 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+### Offene Vorschläge: Abspiele, Vorzeichen, Warnungen (2026-12-18)
+- Tabelle »Deine Abspiele«: jede vorbereitete Gegnerantwort nach beiden Zügen, die stärkste Antwort oben; Fehler des Gegners werden genannt.
+- Bewertungen wie in der Schachliteratur: + = Weiß steht besser, dazu in Worten, wer besser steht.
+- Warnung bei weniger als 20 Meisterpartien und wenn der neue Zug Material kostet.
+- Vor dem Aufnehmen steht, welche Abspiele noch keine eigene Antwort haben; unnötige Kapitelfrage beim Speichern entfällt.
+
 **New: proposals as attachments.** »Review findings« no longer changes an opening: »Save as proposal« stores
 the engine move as an attachment (your PGN file stays unchanged) and compares both moves ten moves deep in the
 background (Stockfish at the position, master games, main line and worst case). The new page »Open proposals«

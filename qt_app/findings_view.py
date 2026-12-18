@@ -352,15 +352,19 @@ class FindingsFlow(QtWidgets.QWidget):
         side = t("Weiß", "White") if b.turn == chess.WHITE else t("Schwarz", "Black")
         self.eyebrow.setText(t(f"{side} am Zug", f"{side} to move"))
         self.eyebrow_name.setText(self.page._ch(r.chapter, r))
-        pc = b.turn                                   # Sicht des Spielers, der hier zieht
         self.headline.setText(t(f"{best} könnte besser sein als dein {mine}",
                                 f"{best} might be better than your {mine}"))
+        from qt_app.proposals_ui import sign_note
         depth = f" {t('Suchtiefe', 'Search depth')} {r.reached_depth}." if r.reached_depth else ""
-        self.explain.setText(t(f"Bewertung aus deiner Sicht (+ ist gut für dich).{depth} Nur EIN Zug ohne "
+        self.explain.setText(t(f"{sign_note(b.turn == chess.WHITE)}{depth} Nur EIN Zug ohne "
                                "Folgezüge — darum erst speichern und vergleichen.",
-                               f"Rated from your side (+ is good for you).{depth} Just ONE move without what "
+                               f"{sign_note(b.turn == chess.WHITE)}{depth} Just ONE move without what "
                                "follows — so save it first and compare."))
         games = self._master_games(r)
+        few = games.get(r.best_uci, 0) if games is not None else None
+        if few is not None and few < 20:
+            self.explain.setText(self.explain.text() + " " + t(
+                f"⚠ {best} ist kaum erprobt (Meisterpartien: {few}).", f"⚠ {best} is hardly tested (master games: {few})."))
         for card, cap, mv, ev, uci in ((self.card_best, t("Vorschlag", "Proposal"), best, r.best_eval, r.best_uci),
                                        (self.card_mine, t("Dein Zug", "Your move"), mine, r.move_eval, r.move_uci)):
             n = games.get(uci) if games is not None else None
@@ -368,7 +372,7 @@ class FindingsFlow(QtWidgets.QWidget):
                 cap += t(f" · {n} Meisterpartien", f" · {n} master games")
             card[1].setText(cap)
             card[2].setText(mv)
-            card[3].setText(self._ev(ev, pc))
+            card[3].setText(self._ev(ev))
         pv = ()
         for c in (r.candidates or ()):
             if c.san == r.best_san:
@@ -430,12 +434,12 @@ class FindingsFlow(QtWidgets.QWidget):
         if x is not None and an.get("state") == pr.AN_DONE:
             st = an.get("strands") or {}
             n, o = st.get("new") or {}, st.get("old") or {}
-            self.cmp.setText(t(f"{best}: Ende {fmt_cp(n.get('main_cp'))}, ungünstigster Fall {fmt_cp(n.get('worst_cp'))}\n"
-                               f"{mine} (bisher): Ende {fmt_cp(o.get('main_cp'))}, ungünstigster Fall "
-                               f"{fmt_cp(o.get('worst_cp'))}",
-                               f"{best}: end {fmt_cp(n.get('main_cp'))}, worst case {fmt_cp(n.get('worst_cp'))}\n"
-                               f"{mine} (current): end {fmt_cp(o.get('main_cp'))}, worst case "
-                               f"{fmt_cp(o.get('worst_cp'))}"))
+            self.cmp.setText(t(f"{best}: Ende {fmt_cp(x, n.get('main_cp'))}, ungünstigster Fall {fmt_cp(x, n.get('worst_cp'))}\n"
+                               f"{mine} (bisher): Ende {fmt_cp(x, o.get('main_cp'))}, ungünstigster Fall "
+                               f"{fmt_cp(x, o.get('worst_cp'))}",
+                               f"{best}: end {fmt_cp(x, n.get('main_cp'))}, worst case {fmt_cp(x, n.get('worst_cp'))}\n"
+                               f"{mine} (current): end {fmt_cp(x, o.get('main_cp'))}, worst case "
+                               f"{fmt_cp(x, o.get('worst_cp'))}"))
         elif x is not None:
             self.cmp.setText(t("Gespeichert — der Vergleich wird im Hintergrund gerechnet.",
                                "Saved — the comparison is running in the background."))

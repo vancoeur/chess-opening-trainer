@@ -287,19 +287,89 @@ def attachment_name(file: str) -> str:
     return f"{stem} - Vorschlaege.pgn"
 
 
+def white_cp(item: dict, cp):
+    """Gespeichert wird aus Sicht des Repertoire-Spielers, GEZEIGT immer wie in der Schachliteratur:
+    + = Weiß steht besser (Achim 2026-12-18 — zwei Vorzeichen-Regeln im selben Programm täuschen)."""
+    return None if cp is None else (cp if item["color"] == "white" else -cp)
+
+
+def cp_text(item: dict, cp) -> str:
+    return _fmt(white_cp(item, cp))
+
+
+EVEN_CP = 25            # bis hierher »ausgeglichen«
+MISTAKE_CP = 75         # so viel schlechter als die stärkste Antwort = Fehler des Gegners
+
+
+def better_side(white: int | None) -> str:
+    """"white" / "black" / "even" zu einer Bewertung aus Weiß-Sicht."""
+    if white is None or abs(white) <= EVEN_CP:
+        return "even"
+    return "white" if white > 0 else "black"
+
+
+def opponent_mistakes(item: dict) -> list[str]:
+    """Vorbereitete Gegnerantworten, die NACH DEM NEUEN ZUG deutlich schwächer sind als die stärkste."""
+    rep = (item.get("analysis") or {}).get("replies") or {}
+    best = (rep.get("best_new") or {}).get("cp")
+    if best is None:
+        return []
+    return [r["uci"] for r in rep.get("rows", ()) if r["new_cp"] is not None and r["new_cp"] - best >= MISTAKE_CP]
+
+
+_PIECE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def material_change(item: dict, key: str) -> int | None:
+    """Materialunterschied (in Bauern, + = du hast gewonnen) zwischen jetzt und dem Ende der Hauptlinie.
+    Maßgeblich ist der letzte ruhige Halbzug (ohne Schlagen) — ein laufender Abtausch zählt nicht."""
+    tree = (((item.get("analysis") or {}).get("strands") or {}).get(key) or {}).get("tree")
+    if not tree:
+        return None
+    b = board_after(item["path_uci"])
+    me = chess.WHITE if item["color"] == "white" else chess.BLACK
+
+    def balance():
+        return sum(_PIECE[p.piece_type] * (1 if p.color == me else -1) for p in b.piece_map().values())
+    vals = [balance()]
+    while tree:
+        mv = chess.Move.from_uci(tree[0]["uci"])
+        if mv not in b.legal_moves:
+            break
+        b.push(mv)
+        vals.append(balance())
+        tree = tree[0].get("children")
+    i = len(vals) - 1
+    while i > 0 and vals[i] != vals[i - 1]:
+        i -= 1
+    return vals[i] - vals[0]
+
+
+def master_games(item: dict) -> tuple[int, int, int] | None:
+    """(Partien neuer Zug, Partien bisheriger Zug, nötige Zahl) — ``None``, wenn nicht verglichen."""
+    an = item.get("analysis") or {}
+    m = an.get("masters")
+    if an.get("state") != AN_DONE or an.get("skipped") or m is None:
+        return None
+    return m.get("new_games", 0), m.get("old_games", 0), (an.get("settings") or {}).get("min_games", 20)
+
+
 def _fmt(cp) -> str:
     if cp is None:
         return "–"
     if abs(cp) >= 9000:
-        return "+Matt" if cp > 0 else "−Matt"            # Sicht des Spielers: + = er setzt matt
+        return "+Matt" if cp > 0 else "−Matt"            # Vorzeichen = wer mattsetzt
     v = cp / 100
     return ("±0,00" if abs(v) < 0.005 else f"{v:+.2f}").replace(".", ",").replace("-", "−")
 
 
-def _graft(dst, tree_nodes):
+def _graft(dst, tree_nodes, item):
     for n in tree_nodes or ():
-        child = dst.add_variation(chess.Move.from_uci(n["uci"]), comment=n.get("comment", ""))
-        _graft(child, n.get("children"))
+        comment = n.get("comment", "")
+        if n.get("end_cp") is not None:
+            comment = f"{comment.split(' · Ende ')[0]} · Ende {cp_text(item, n['end_cp'])}"
+        child = dst.add_variation(chess.Move.from_uci(n["uci"]), comment=comment)
+        _graft(child, n.get("children"), item)
 
 
 def item_game(item: dict) -> chess.pgn.Game:
@@ -323,25 +393,25 @@ def item_game(item: dict) -> chess.pgn.Game:
     parts = []
     root = an.get("root") or {}
     if root:
-        parts.append(f"Stockfish an der Stellung (Tiefe {root.get('depth', '?')}, Sicht "
-                     f"{'Schwarz' if item['color'] == 'black' else 'Weiß'}): {item['new_label']} {_fmt(root.get('new_cp'))}, "
-                     f"{item['old_label']} {_fmt(root.get('old_cp'))}.")
+        parts.append(f"Stockfish an der Stellung (Tiefe {root.get('depth', '?')}, + = Weiß besser): "
+                     f"{item['new_label']} {cp_text(item, root.get('new_cp'))}, "
+                     f"{item['old_label']} {cp_text(item, root.get('old_cp'))}.")
     m = an.get("masters") or {}
     if m:
         parts.append(f"Meisterpartien: {item['new_label']} {m.get('new_games', 0)}, {item['old_label']} {m.get('old_games', 0)}.")
     for key, lab in (("new", item["new_label"]), ("old", item["old_label"])):
         s = (an.get("strands") or {}).get(key)
         if s:
-            parts.append(f"{lab} nach {an.get('horizon_moves', 10)} Zügen: {_fmt(s.get('main_cp'))}, "
-                         f"ungünstigster Fall {_fmt(s.get('worst_cp'))}.")
+            parts.append(f"{lab} nach {an.get('horizon_moves', 10)} Zügen: {cp_text(item, s.get('main_cp'))}, "
+                         f"ungünstigster Fall {cp_text(item, s.get('worst_cp'))}.")
     if item.get("reason"):
         parts.append(item["reason"])
     node.comment = " ".join(parts)
     strands = an.get("strands") or {}
     new_tree = (strands.get("new") or {}).get("tree") or [{"uci": item["new_uci"], "children": []}]
     old_tree = (strands.get("old") or {}).get("tree") or [{"uci": item["old_uci"], "children": []}]
-    _graft(node, new_tree)
-    _graft(node, old_tree)
+    _graft(node, new_tree, item)
+    _graft(node, old_tree, item)
     if len(node.variations) > 1:
         node.variations[1].starting_comment = "bisher"
     return g

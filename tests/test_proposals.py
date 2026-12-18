@@ -86,7 +86,8 @@ def test_attachment_pgn_is_readable_and_never_a_source(tmp_path):
     for u in PATH:
         node = next(v for v in node.variations if v.move.uci() == u)
     assert [v.move.uci() for v in node.variations] == ["b8c6", "e8g8"]
-    assert "−0,11" in node.comment and "138" in node.comment
+    assert "+0,11" in node.comment and "138" in node.comment          # Vorschlag für Schwarz: + = Weiß besser
+    assert "+ = Weiß besser" in node.comment
     # selbst wenn der Datenordner als Quelle eingetragen wäre: der Unterordner wird nicht geladen
     assert pgn_files_of_source(data) == []
 
@@ -113,3 +114,49 @@ def test_adopted_proposal_stays_adopted_when_saved_again():
     st.set_status(a["id"], pr.ADOPTED)
     b, new = st.add(_item())
     assert b is a and not new and a["status"] == pr.ADOPTED and a["analysis"]["state"] == pr.AN_DONE
+
+
+# ---------- Anzeige wie in der Schachliteratur (Achim 2026-12-18) ----------
+LION = ["e2e4", "d7d6", "d2d4", "g8f6", "f2f3", "g7g6", "c1e3", "f8g7", "d1d2", "e8g8", "b1c3"]
+
+
+def _nest(ucis):
+    out = []
+    for u in reversed(ucis):
+        out = [{"uci": u, "comment": "", "children": out}]
+    return out
+
+
+def _lion():
+    x = pr.new_item("Pirc.pgn", LION, "c7c6", "c7c5", color="black")
+    x["analysis"] = {
+        "state": pr.AN_DONE, "root": {"new_cp": -47, "old_cp": -100, "depth": 24},
+        "masters": {"new_games": 3, "old_games": 93, "total": 301, "enough": True},
+        "strands": {"new": {"tree": _nest(["c7c5", "d4c5", "d6c5", "e3c5", "d8d2", "e1d2", "f8d8", "d2c1", "b8c6"])},
+                    "old": {"tree": _nest(["c7c6", "e1c1", "b7b5", "e3h6"])}},
+        "replies": {"rows": [{"uci": "e1c1", "new_cp": 15, "old_cp": -96, "new_answer": "c5d4"},
+                             {"uci": "h2h4", "new_cp": 41, "old_cp": -69, "new_answer": "c5d4"},
+                             {"uci": "e3h6", "new_cp": 214, "old_cp": -98, "new_answer": "c5d4"}],
+                    "best_new": {"uci": "d4c5", "cp": -49}, "best_old": {"uci": "e3h6", "cp": -98}}}
+    return x
+
+
+def test_plus_always_means_white_is_better():
+    black, white = _lion(), pr.new_item("x.pgn", ["e2e4", "d7d5"], "e4d5", "e4e5", color="white")
+    assert pr.cp_text(black, 214) == "−2,14" and pr.cp_text(black, -47) == "+0,47"
+    assert pr.cp_text(white, 214) == "+2,14"
+    assert pr.better_side(pr.white_cp(black, 214)) == "black" and pr.better_side(pr.white_cp(black, -49)) == "white"
+    assert pr.better_side(pr.white_cp(black, 15)) == "even" and pr.better_side(None) == "even"
+
+
+def test_mistakes_pawn_sacrifice_and_few_master_games():
+    x = _lion()
+    assert pr.opponent_mistakes(x) == ["h2h4", "e3h6"]          # 7.O-O-O ist nur ungenau
+    assert pr.material_change(x, "new") == -1 and pr.material_change(x, "old") == 0
+    assert pr.master_games(x) == (3, 93, 20)
+    x["analysis"]["strands"]["new"]["tree"] = _nest(["c7c5", "d4c5"])       # letzter Zug schlägt gerade
+    assert pr.material_change(x, "new") == 0
+    # Abtausch gegen Ende (Läufer schlägt Turm, Turm schlägt zurück) verdeckt den fehlenden Bauern nicht
+    x["analysis"]["strands"]["new"]["tree"] = _nest(["c7c5", "d4c5", "d6c5", "e3c5", "d8d2", "e1d2", "f8d8",
+                                                     "d2c1", "b8c6", "g1e2", "c6b4", "c5b4"])
+    assert pr.material_change(x, "new") == -1

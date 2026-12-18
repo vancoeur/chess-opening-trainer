@@ -190,6 +190,7 @@ QPushButton#tabbtn:checked {{ color: {t['accent']}; border-bottom: 2px solid {t[
 QLabel#name    {{ {qss("befundsatz")} color: {t['text']}; }}
 QLabel#drillname {{ {qss("unterabschnitt")} color: {t['text']}; }}
 QLabel#hint    {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#propwarn {{ color: {t['warn']}; font-weight: bold; {qss("klein")} }}
 QLabel#note    {{ color: {t['muted']}; {qss("klein")} }}
 QLabel#status  {{ {qss("text")} color: {t['text']}; }}
 QLabel#due     {{ color: {t['muted']}; {qss("beschriftung")} }}

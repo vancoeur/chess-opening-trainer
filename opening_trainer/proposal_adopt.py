@@ -106,7 +106,8 @@ def _summary(item: dict) -> str:
     m = an.get("masters") or {}
     bits = [f"Vorschlag {item['new_label']} statt {item['old_label']}"]
     if root.get("new_cp") is not None:
-        bits.append(f"Stockfish {pr._fmt(root.get('new_cp'))} statt {pr._fmt(root.get('old_cp'))}")
+        bits.append(f"Stockfish {pr.cp_text(item, root.get('new_cp'))} statt "
+                    f"{pr.cp_text(item, root.get('old_cp'))} (+ = Weiß besser)")
     if m.get("new_games") or m.get("old_games"):
         bits.append(f"Meisterpartien {m.get('new_games', 0)} gegen {m.get('old_games', 0)}")
     return " · ".join(bits)
