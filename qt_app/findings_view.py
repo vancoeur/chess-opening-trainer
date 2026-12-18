@@ -23,6 +23,7 @@ from qt_app.ui_blocks import RowList, SegSwitch, WrapLabel
 from opening_trainer.comments import is_instructional
 from opening_trainer.opening_id import eco_title
 
+STILL_GOOD = 60        # ab so viel Vorteil für dich ist dein Zug kein »Fehler«, nur nicht der stärkste
 BLUE, ORANGE = ARROW_BEST, ARROW_MINE
 MATE_CP = 10000
 
@@ -607,9 +608,13 @@ class FindingsFlow(QtWidgets.QWidget):
         self.eyebrow.setText(t(f"{side} am Zug", f"{side} to move") + (f" · {eco}" if eco and eco != name else ""))
         state, res = self._state(r), self._check(r)
         why = res["why"] if res is not None else ""
+        ev = r.move_eval
+        still_good = ev is not None and not ev.is_mate and ev.cp_for(b.turn) >= STILL_GOOD
         self.headline.setText(
             t(f"{mine} wird noch geprüft", f"{mine} is still being checked") if state == "wartet" else
             t("Prüfung abgebrochen", "Check stopped") if state == "fehler" else
+            t(f"Dein {mine} ist gut, {best} noch stärker", f"Your {mine} is good, {best} even stronger")
+            if state == fc.PASS and why == fc.K_BLUNDER and still_good else
             t(f"Dein {mine} ist ein Fehler", f"Your {mine} is a mistake") if state == fc.PASS and why == fc.K_BLUNDER else
             t(f"Vorschlag: {best} statt {mine}", f"Proposal: {best} instead of {mine}") if state == fc.PASS else
             t(f"{best} statt {mine}", f"{best} instead of {mine}") if state == "decided" else
@@ -618,11 +623,16 @@ class FindingsFlow(QtWidgets.QWidget):
         from qt_app.proposals_ui import sign_note
         reason = self._reason(r, res) if state == "info" else ""
         self.explain.setText(f"{reason}\n{sign_note(b.turn == chess.WHITE)}".strip())
-        games = (res.get("games") if res is not None else None) or self._master_games(r)
+        games = res.get("games") if res is not None else None       # {} = geprüft, keine einzige Partie
+        if games is None:
+            games = self._master_games(r)
         few = games.get(r.best_uci, 0) if games is not None else None
         warn = []
         if state == "fehler":
             warn.append(t("Noch kein Urteil: Stockfish wurde unterbrochen.", "No verdict yet: Stockfish was interrupted."))
+        elif state == fc.PASS and games is not None and not few and not games.get(r.move_uci, 0):
+            warn.append(t("Zu beiden Zügen gibt es keine Meisterpartie. Für den Vorschlag spricht nur Stockfish.",
+                          "No master games with either move. Only Stockfish speaks for the proposal."))
         elif state == fc.PASS and few is not None and few < 20:
             warn.append(t(f"{best} ist kaum erprobt (Meisterpartien: {few}).", f"{best} is hardly tested (master games: {few})."))
         if state in (fc.PASS, "info") and res is not None and why != fc.R_MATERIAL:
@@ -634,9 +644,9 @@ class FindingsFlow(QtWidgets.QWidget):
         self.warn_lbl.setVisible(bool(warn))
         for card, cap, mv, ev, uci in ((self.card_best, t("Vorschlag", "Proposal") if state == fc.PASS else t("Anderer Zug", "Other move"), best, r.best_eval, r.best_uci),
                                        (self.card_mine, t("Dein Zug", "Your move"), mine, r.move_eval, r.move_uci)):
-            n = games.get(uci) if games is not None else None
-            if n is not None:
-                cap += t(f" · {n} Meisterpartien", f" · {n} master games")
+            if games is not None:
+                n = games.get(uci, 0)
+                cap += t(f" · {n} Meisterpartie{'n' if n != 1 else ''}", f" · {n} master game{'s' if n != 1 else ''}")
             card[1].setText(cap)
             card[2].setText(mv)
             card[3].setText(self._ev(ev))

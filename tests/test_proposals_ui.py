@@ -469,3 +469,25 @@ def test_failed_check_says_so_and_can_be_repeated(tmp_path, monkeypatch):
     win.proposal_center.engine_factory = FakeEngine
     flow.take()
     assert ck.wait_idle(8000) and flow._state(flow.items[0]) == "vorschlag"
+
+
+def test_a_good_own_move_is_not_called_a_mistake_and_missing_master_games_are_named(tmp_path, monkeypatch):
+    from opening_trainer import finding_check as fc
+    a = _own("a", "Pirc A6a", 90)
+    win, flow, ck = _flow(tmp_path, monkeypatch, [a])
+    monkeypatch.setattr(ck, "want", lambda jobs: None)
+    res = {"state": fc.PASS, "why": fc.K_BLUNDER, "old": a.move_uci, "new": a.best_uci, "games": {}, "depth": 24,
+           "evals": {a.move_uci: (136, 155), a.best_uci: (261, 281)}, "material": {}, "lines": {}, "settings": {}}
+    monkeypatch.setattr(flow, "_check", lambda r: res)
+    monkeypatch.setattr(flow, "_proof", lambda *x: "")
+    flow.refresh()
+
+    def shown():
+        flow._show(flow._view(a))
+        return flow.headline.text()
+    assert ("ist gut" in shown() or "is good" in shown()) and "Fehler" not in shown() and "mistake" not in shown()
+    warn = flow.warn_lbl.text()
+    assert "keine Meisterpartie" in warn or "No master games" in warn
+    assert "0 " in flow.card_best[1].text()
+    res["evals"] = {a.move_uci: (-72, -67), a.best_uci: (84, 80)}
+    assert "ist ein Fehler" in shown() or "is a mistake" in shown()

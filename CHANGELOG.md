@@ -9,6 +9,13 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- Theory analysis: another move is only proposed after a reproducible check (each move calculated on its own and
+  measured twice, master practice, material). Everything else is listed under »For info« with the reason.
+- A move that still leaves you clearly better is no longer called a mistake, only »good, … even stronger«; a proposal
+  without any master games says so.
+- Adopting, noting or undoing a proposal and the repertoire editor never overwrite comments or marks that were added
+  to the PGN file outside the app.
+
 ### Offene Vorschläge: Abspiele, Vorzeichen, Warnungen (2026-12-18)
 - Tabelle »Deine Abspiele«: jede vorbereitete Gegnerantwort nach beiden Zügen, die stärkste Antwort oben; Fehler des Gegners werden genannt.
 - Bewertungen wie in der Schachliteratur: + = Weiß steht besser, dazu in Worten, wer besser steht.
