@@ -414,8 +414,8 @@ class FindingsFlow(QtWidgets.QWidget):
             self.cmp.setText(t("Gespeichert — der Vergleich wird im Hintergrund gerechnet.",
                                "Saved — the comparison is running in the background."))
         else:
-            self.cmp.setText(t("Nach dem Speichern: beide Wege 10 Züge weit (ca. 2 Min., im Hintergrund).",
-                               "After saving: both ways 10 moves deep (about 2 min, in the background)."))
+            self.cmp.setText(t("Nach dem Speichern: beide Wege 10 Züge weit (2–3 Min., im Hintergrund).",
+                               "After saving: both ways 10 moves deep (2–3 min, in the background)."))
 
     # ---------- Entscheidungen ----------
     def take(self) -> None:

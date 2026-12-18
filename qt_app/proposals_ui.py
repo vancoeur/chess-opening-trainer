@@ -799,12 +799,12 @@ class ProposalsPage(QtWidgets.QWidget):
             self.table_note.setText("")
             return
         an = x.get("analysis") or {}
-        done = an.get("state") == pr.AN_DONE
+        done = an.get("state") == pr.AN_DONE and not an.get("skipped")
         root = an.get("root") or {}
         mm = an.get("masters") or {}
         st = an.get("strands") or {}
         h = an.get("horizon_moves", self.center.settings.horizon // 2)
-        dash = "…" if not done else "–"
+        dash = "–" if done or an.get("skipped") else "…"
 
         def cell(text, bold=False, hint=False, align=QtCore.Qt.AlignRight):
             lab = QtWidgets.QLabel(text)
@@ -961,11 +961,11 @@ class AdoptDialog(QtWidgets.QDialog):
                 f"Both moves count as correct. {p['own_new_positions']} new positions count toward the daily "
                 "limit for new ones."))
         block(t("Zur Sicherheit", "For safety"),
-              t("Vorher wird eine Sicherung der Datei angelegt (Ordner »PGN-Sicherungen«). Nach dem Schreiben wird "
+              t("Vorher wird eine Sicherung der Datei angelegt (Ordner »PGN-Sicherungen«). Vor dem Schreiben wird "
                 "gezählt, ob jede alte Zugfolge noch da ist — sonst wird nichts geschrieben. "
                 "»Aufnahme zurücknehmen« entfernt genau diese Züge wieder.",
-                "A backup of the file is made first (folder »PGN-Sicherungen«). After writing, every old move "
-                "sequence is counted — otherwise nothing is written. »Undo adoption« removes exactly these moves."))
+                "A backup of the file is made first (folder »PGN-Sicherungen«). Before writing, every old move "
+                "sequence is counted — if one is missing, nothing is written. »Undo adoption« removes exactly these moves."))
         self.side_rb = QtWidgets.QRadioButton(t(f"als Nebenvariante (dein {item['old_label']} bleibt Hauptzug)",
                                                 f"as a sideline (your {item['old_label']} stays the main move)"))
         self.main_rb = QtWidgets.QRadioButton(t("als neuer Hauptzug (wird beim Üben gezeigt)",
