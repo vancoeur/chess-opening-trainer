@@ -13,15 +13,19 @@ Grundsätze:
   beim Üben).
 - **Zurücknehmen** entfernt genau die aufgenommenen Züge (nicht: Sicherung zurückspielen —
   sonst gingen spätere Änderungen verloren). Hat Achim die Variante inzwischen erweitert,
-  wird nicht still gelöscht.
+  wird nicht still gelöscht. Nur wenn die Datei seit dem Aufnehmen völlig unberührt ist,
+  kommt ihr alter Text Zeichen für Zeichen zurück (sonst änderten sich Zeilenumbrüche).
 """
 from __future__ import annotations
 
 import copy
+import hashlib
+from pathlib import Path
 
 import chess
 
 from opening_trainer import proposals as pr
+from opening_trainer.atomic_io import atomic_write_text
 from opening_trainer.pgn_writeback import write_chapter_back
 from opening_trainer.tree_sync import tree_move_paths
 
@@ -158,9 +162,32 @@ def adopt(item: dict, tree, pgn_path, backup_dir, mode: str = MODE_SIDE, max_pli
         raise AdoptError("Zählprobe fehlgeschlagen — es wird nichts geschrieben")
     res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
     return {"chapter": tree.name, "parent_path": p["parent_path"], "added_uci": p["line"], "mode": mode,
+            "file_after": _digest(pgn_path),
             "added_comments": added_comments,
             "backup": res.get("backup"), "at": pr.now_iso(), "old_paths": len(before),
             "kept_paths": len(before & after)}
+
+
+def _digest(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _original_text(rec: dict, pgn_path) -> tuple[str, bool]:
+    """(Text der Sicherung von vor dem Aufnehmen, True) — nur wenn die Datei seitdem unberührt ist."""
+    try:
+        if rec.get("backup") and rec.get("file_after") == _digest(pgn_path):
+            return Path(rec["backup"]).read_bytes().decode("utf-8"), True
+    except (OSError, UnicodeDecodeError):
+        pass
+    return "", False
+
+
+def tree_paths_in(text: str, name: str, side, source_name: str) -> set | None:
+    """Zugfolgen des Kapitels ``name`` im PGN-Text; ``None``, wenn es nicht eindeutig ist."""
+    from opening_trainer.pgn_tree_import import import_pgn_text
+    hits = [tr for tr in import_pgn_text(text, side or "none", source_name)
+            if name in (tr.name, tr.headers.get("_legacy_name"))]
+    return tree_move_paths(hits[0]) if len(hits) == 1 else None
 
 
 def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
@@ -194,6 +221,7 @@ def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
                              "bitte im Editor entfernen, damit nichts Eigenes verloren geht")
         nxt = rec["added_uci"][k + 1] if k + 1 < len(rec["added_uci"]) else None
         n = new_tree.child_with_move(n.id, nxt) if nxt else None
+    original, untouched = _original_text(rec, pgn_path)
     before = tree_move_paths(tree)
     new_tree.delete_subtree(first.id)
     old = new_tree.child_with_move(node.id, item["old_uci"])
@@ -203,6 +231,8 @@ def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
     if before - after != sub or not after <= before:
         raise AdoptError("Zählprobe fehlgeschlagen — es wird nichts geschrieben")
     res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
+    if untouched and after == tree_paths_in(original, tree.name, tree.side, Path(pgn_path).name):
+        atomic_write_text(pgn_path, original)           # Zeichen für Zeichen der Stand vor dem Aufnehmen
     return {"undone_at": pr.now_iso(), "backup": res.get("backup"), "removed": len(sub)}
 
 

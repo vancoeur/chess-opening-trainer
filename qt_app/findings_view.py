@@ -15,7 +15,7 @@ from opening_trainer import theory_table as ttab
 from qt_app import fonts
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
-from qt_app.ui_blocks import SegSwitch
+from qt_app.ui_blocks import RowList, SegSwitch
 from opening_trainer.comments import is_instructional
 
 BLUE, ORANGE = ARROW_BEST, ARROW_MINE
@@ -92,7 +92,7 @@ class FindingsFlow(QtWidgets.QWidget):
         self.search.setPlaceholderText(t("Eröffnung oder Zug suchen", "Search opening or move"))
         self.search.textChanged.connect(lambda _s: self.refill())
         left.addWidget(self.search)
-        self.list = QtWidgets.QListWidget()
+        self.list = RowList()
         self.list.setObjectName("findlist")
         self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.list.currentRowChanged.connect(self._on_row)
@@ -276,30 +276,7 @@ class FindingsFlow(QtWidgets.QWidget):
             sub = t(f"{mine}, besser {best}", f"{mine}, better {best}")
             if q and q not in f"{name} {sub}".lower():
                 continue
-            it = QtWidgets.QListWidgetItem()
-            w = QtWidgets.QWidget()
-            w.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
-            h = QtWidgets.QHBoxLayout(w)
-            h.setContentsMargins(14, 8, 14, 8)
-            v = QtWidgets.QVBoxLayout()
-            v.setSpacing(0)
-            a = QtWidgets.QLabel(name)
-            a.setObjectName("steptitle")
-            a.setWordWrap(True)
-            b = QtWidgets.QLabel(sub)
-            b.setObjectName("hint")
-            b.setWordWrap(True)
-            v.addWidget(a)
-            v.addWidget(b)
-            h.addLayout(v, 1)
-            val = QtWidgets.QLabel(_num((r.loss_cp or 0) / 100))
-            val.setObjectName("steptitle")
-            h.addWidget(val)
-            for lab in (a, b, val):
-                lab.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
-            it.setSizeHint(QtCore.QSize(10, max(64, w.sizeHint().height() + 14)))
-            self.list.addItem(it)
-            self.list.setItemWidget(it, w)
+            self.list.add_row(name, [sub], _num((r.loss_cp or 0) / 100))
             self._rows.append(r)
         self.list.blockSignals(False)
         if self._rows:

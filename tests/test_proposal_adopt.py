@@ -161,3 +161,28 @@ def test_line_stops_before_a_position_with_an_existing_own_move():
     known = {b.epd(): {"f8g7"}}                  # dort spielst du schon etwas anderes
     line = pa.line_to_add(item, 10, known)
     assert line == PROPOSAL_LINE[:3] and len(line) % 2 == 1
+
+
+@pytest.mark.parametrize("mode", [pa.MODE_SIDE, pa.MODE_MAIN])
+def test_undo_restores_an_untouched_file_byte_for_byte(tmp_path, mode):
+    f, trees = _setup(tmp_path)
+    f.write_text(f.read_text(encoding="utf-8").replace(" 3. ", "\n3. "), encoding="utf-8")    # eigene Umbrüche
+    before = f.read_bytes()
+    trees = import_pgn_text(f.read_text(encoding="utf-8"), "black", f.name)
+    item = _item()
+    item["adopted"] = pa.adopt(item, trees[0], f, tmp_path / "bak", mode=mode)
+    assert f.read_bytes() != before
+    now = import_pgn_text(f.read_text(encoding="utf-8"), "black", f.name)
+    pa.undo(item, now[0], f, tmp_path / "bak")
+    assert f.read_bytes() == before
+
+
+def test_undo_keeps_later_edits_in_other_chapters(tmp_path):
+    f, trees = _setup(tmp_path)
+    item = _item()
+    item["adopted"] = pa.adopt(item, trees[0], f, tmp_path / "bak")
+    later = f.read_text(encoding="utf-8") + '\n[Event "Neu von mir"]\n\n1. e4 e5 *\n'
+    f.write_text(later, encoding="utf-8")
+    now = import_pgn_text(later, "black", f.name)
+    pa.undo(item, now[0], f, tmp_path / "bak")
+    assert "Neu von mir" in f.read_text(encoding="utf-8")

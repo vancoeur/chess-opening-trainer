@@ -20,7 +20,7 @@ from opening_trainer.comments import is_instructional
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
 from qt_app.move_text import MoveTextView
-from qt_app.ui_blocks import SegSwitch
+from qt_app.ui_blocks import RowList, SegSwitch
 
 PAGE_INDEX = 20
 
@@ -518,10 +518,7 @@ class ProposalsPage(QtWidgets.QWidget):
         self.seg = SegSwitch([t("Offen", "Open"), t("Erledigt", "Done")])
         self.seg.currentChanged.connect(lambda _i: self.refill())
         left.addWidget(self.seg)
-        self.list = QtWidgets.QListWidget()
-        self.list.setObjectName("findlist")
-        self.list.setWordWrap(True)
-        self.list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
+        self.list = RowList()
         self.list.currentRowChanged.connect(self._on_row)
         left.addWidget(self.list, 1)
         self.attach_lbl = QtWidgets.QLabel("")
@@ -661,11 +658,10 @@ class ProposalsPage(QtWidgets.QWidget):
             loc = self.center.locate(x)
             chap = (loc["chapters"][0] if loc["chapters"] else t("nicht mehr in der Datei", "no longer in the file"))
             more = f" +{len(loc['chapters']) - 1}" if len(loc["chapters"]) > 1 else ""
-            text = (f"{name}\n{x['new_label']} {t('statt', 'instead of')} {x['old_label']} · {chap}{more}\n"
-                    f"{self._status_line(x)}")
-            it = QtWidgets.QListWidgetItem(text)
-            it.setData(QtCore.Qt.UserRole, x["id"])
-            self.list.addItem(it)
+            moves = f"{x['new_label']} {t('statt', 'instead of')} {x['old_label']}"
+            subs = [moves, self._status_line(x)] if x.get("instructional") else \
+                [moves, f"{chap}{more}", self._status_line(x)]
+            self.list.add_row(name, subs, data=x["id"])
         self.list.blockSignals(False)
         n_open = self.center.counts()
         self.attach_lbl.setText(t(f"{n_open} offen. Gespeichert als Anhang im Datenordner, Ordner »{pr.FOLDER_NAME}« "
@@ -797,6 +793,7 @@ class ProposalsPage(QtWidgets.QWidget):
         while self.table.count():
             w = self.table.takeAt(0).widget()
             if w is not None:
+                w.hide()                    # sofort weg: deleteLater allein lässt alte Zahlen kurz stehen
                 w.deleteLater()
         if x is None:
             self.table_note.setText("")
@@ -929,7 +926,7 @@ class AdoptDialog(QtWidgets.QDialog):
     def __init__(self, parent, center: ProposalCenter, item: dict, chapter: str) -> None:
         super().__init__(parent)
         self.setWindowTitle(t("Als Variante aufnehmen", "Adopt as variation"))
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(620)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setSpacing(10)
         p = center.plan(item, chapter, padopt.MODE_SIDE)
@@ -983,6 +980,16 @@ class AdoptDialog(QtWidgets.QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        """Höhe nach dem umbrochenen Text bei wirklicher Breite — sonst schneidet Qt Zeilen ab."""
+        super().showEvent(event)
+        for lab in self.findChildren(QtWidgets.QLabel):
+            lab.ensurePolished()
+        self.layout().invalidate()
+        need = self.layout().totalHeightForWidth(self.width())
+        self.setMinimumHeight(need)
+        self.resize(self.width(), need)
 
     def mode(self) -> str:
         return padopt.MODE_MAIN if self.main_rb.isChecked() else padopt.MODE_SIDE

@@ -191,3 +191,20 @@ def test_continuation_is_numbered_like_a_book():
     black = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
     assert _numbered_line(black, ("e5", "Nf3", "Nc6", "Bb5"), 1, 7) == "2.Nf3 Nc6 3.Bb5"
     assert _numbered_line(chess.STARTING_FEN, ("e4", "e5", "Nf3"), 1, 7) == "1…e5 2.Nf3"
+
+
+def test_rows_are_tall_enough_for_their_text():
+    from PySide6 import QtWidgets
+    from qt_app.ui_blocks import RowList
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    lst = RowList()
+    lst.resize(240, 400)
+    lst.add_row("B07 · Pirc Defense: Kholmov System — 1.e4 d6 2.d4 Nf6 3.Nc3 g6 4.Bc4 Bg7 5.Qe2 O-O 6.Nf3 Nc6", ["a", "b"], "0,52")
+    lst.add_row("B00", ["kurz"])
+    lst.show()
+    app.processEvents()
+    for i in range(2):
+        for lab in lst.itemWidget(lst.item(i)).findChildren(QtWidgets.QLabel):
+            assert lab.height() >= lab.heightForWidth(lab.width()) or not lab.wordWrap()
+    assert lst.item(0).sizeHint().height() > lst.item(1).sizeHint().height()
+    lst.close()
