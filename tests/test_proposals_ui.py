@@ -491,3 +491,48 @@ def test_a_good_own_move_is_not_called_a_mistake_and_missing_master_games_are_na
     assert "0 " in flow.card_best[1].text()
     res["evals"] = {a.move_uci: (-72, -67), a.best_uci: (84, 80)}
     assert "ist ein Fehler" in shown() or "is a mistake" in shown()
+
+
+def test_continuation_is_long_and_can_be_played_on_the_board(tmp_path, monkeypatch):
+    from opening_trainer import finding_check as fc
+    a = _own("a", "Pirc A6a", 90)
+    win, flow, ck = _flow(tmp_path, monkeypatch, [a])
+    monkeypatch.setattr(ck, "want", lambda jobs: None)
+    b, line = chess.Board(a.fen), [a.best_uci]
+    b.push_uci(a.best_uci)
+    while len(line) < 20:
+        line.append(sorted(m.uci() for m in b.legal_moves)[0])
+        b.push_uci(line[-1])
+    res = {"state": fc.PASS, "why": fc.K_TESTED, "old": a.move_uci, "new": a.best_uci, "games": {}, "depth": 24,
+           "evals": {a.move_uci: (-60, -60), a.best_uci: (10, 10)}, "material": {}, "lines": {a.best_uci: line}, "settings": {}}
+    monkeypatch.setattr(flow, "_check", lambda r: res)
+    monkeypatch.setattr(flow, "_proof", lambda *x: "")
+    flow.refresh()
+    flow._show(flow._view(a))
+    assert flow.cont.text().count("<a ") == 20 and not flow.back_btn.isEnabled()
+    for _ in range(3):
+        flow.fwd_btn.click()
+    c = chess.Board(a.fen)
+    for u in line[:3]:
+        c.push_uci(u)
+    assert flow.board.board.epd() == c.epd() and "<b>" in flow.cont.text()
+    flow.refill(soft=True)                              # im Hintergrund kam ein Ergebnis: Brett bleibt stehen
+    assert flow.board.board.epd() == c.epd()
+    flow.cont.linkActivated.emit("20")
+    assert flow.board.board.epd() == b.epd() and not flow.fwd_btn.isEnabled()
+    flow.cont.linkActivated.emit("0")
+    assert flow.board.board.epd() == chess.Board(a.fen).epd() and len(flow.board._arrows) == 2
+
+
+def test_short_old_continuations_are_recalculated_last_and_stay_valid(tmp_path, monkeypatch):
+    a, b = _own("a", "Pirc A6a", 90), _own("b", "Pirc A6a", 70)
+    b.move_uci, b.move_san = "a7a6", "a6"
+    win, flow, ck = _flow(tmp_path, monkeypatch, [a, b])
+    flow.refresh()
+    assert ck.wait_idle(8000)
+    old = ck.result(a.fen, a.move_uci)
+    assert old.pop("line_plies") == 20
+    monkeypatch.setattr(ck, "_next", lambda: None)
+    del ck.store.items[ck.key(b.fen, b.move_uci)]
+    ck.want([(a.fen, a.move_uci, [a.best_uci]), (b.fen, b.move_uci, [b.best_uci])])
+    assert [j[1] for j in ck._queue] == [b.move_uci, a.move_uci] and ck.result(a.fen, a.move_uci) is old

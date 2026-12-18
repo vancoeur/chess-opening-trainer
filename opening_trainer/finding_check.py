@@ -143,12 +143,12 @@ def check(fen: str, old_uci: str, cands, engine, masters=None, settings: Setting
         total[0] += s.nodes
         evals[u] = (x["half"], x["full"])
         mat[u] = _material(board, color, x["pv"], s.plies)
-        lines[u] = [m.uci() for m in x["pv"][:12]]
+        lines[u] = [m.uci() for m in x["pv"][:s.plies]]
         depth = x["depth"] if not depth else min(depth, x["depth"])
     losing = {u for u in mat if mat[u] < 0 and mat[u] < mat[old_uci]}
     state, new, why = decide(old_uci, evals, games, s, losing)
     return {"state": state, "new": new, "why": why, "old": old_uci, "evals": evals, "games": games,
-            "material": mat, "lines": lines, "depth": depth, "settings": asdict(s), "at": pr.now_iso()}
+            "material": mat, "lines": lines, "line_plies": s.plies, "depth": depth, "settings": asdict(s), "at": pr.now_iso()}
 
 
 class CheckStore:

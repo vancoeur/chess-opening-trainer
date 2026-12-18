@@ -54,8 +54,11 @@ class FindingChecker(QtCore.QObject):
                 jobs.append((pr.board_after(x["path_uci"]).fen(), x["old_uci"], [x["new_uci"]]))
         seen = set()
         jobs = [j for j in jobs if not (self.key(j[0], j[1]) in seen or seen.add(self.key(j[0], j[1])))]
-        self._queue = [(f, o, c) for f, o, c in jobs if self.result(f, o) is None
-                       and self.key(f, o) not in self.failed and self.key(f, o) != active]
+        jobs = [j for j in jobs if self.key(j[0], j[1]) not in self.failed and self.key(j[0], j[1]) != active]
+        done = {self.key(f, o): self.result(f, o) for f, o, _c in jobs}
+        self._queue = [j for j in jobs if done[self.key(j[0], j[1])] is None]
+        # ältere Ergebnisse kennen nur 6 Züge der Fortsetzung: zuletzt nachrechnen, solange gilt das alte weiter
+        self._queue += [j for j in jobs if (done[self.key(j[0], j[1])] or {"line_plies": 1}).get("line_plies") is None]
         self._next()
 
     @staticmethod

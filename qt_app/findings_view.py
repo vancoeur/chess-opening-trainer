@@ -40,13 +40,17 @@ def _move_label(fen: str, san: str) -> str:
 
 def _numbered_line(fen: str, sans, start: int, stop: int) -> str:
     """Ausschnitt einer Fortsetzung mit Zugnummern wie im Buch: »7.Nd1 c5 8.g4 Nc6«."""
+    return " ".join(_numbered(fen, sans, start, stop))
+
+
+def _numbered(fen: str, sans, start: int = 0, stop: int | None = None) -> list[str]:
     b = chess.Board(fen)
     ply = 2 * b.fullmove_number - (2 if b.turn == chess.WHITE else 1)
     out = []
     for k, san in enumerate(sans[start:stop], start):
         no, white = (ply + k) // 2 + 1, (ply + k) % 2 == 0
         out.append(f"{no}.{san}" if white else san if out else f"{no}…{san}")
-    return " ".join(out)
+    return out
 
 
 def _fid(r) -> str:
@@ -126,12 +130,13 @@ class FindingsFlow(QtWidgets.QWidget):
         self.board.set_preferred_square(66)
         mid.addWidget(self.board, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
         nav = QtWidgets.QHBoxLayout()
-        prev_b = QtWidgets.QPushButton("‹")
-        next_b = QtWidgets.QPushButton("›")
+        self.back_btn = prev_b = QtWidgets.QPushButton("‹")
+        self.fwd_btn = next_b = QtWidgets.QPushButton("›")
         for b in (prev_b, next_b):
             b.setFixedWidth(52)
-        prev_b.clicked.connect(lambda: self._step(-1))
-        next_b.clicked.connect(lambda: self._step(1))
+        prev_b.clicked.connect(lambda: self._play(self._at - 1))
+        next_b.clicked.connect(lambda: self._play(self._at + 1))
+        self._line, self._at = [], 0        # Fortsetzung nach dem anderen Zug, gezeigter Halbzug (0 = Stellung)
         legend = QtWidgets.QLabel(t("Blau: anderer Zug, Orange: deiner", "Blue: other move, orange: yours"))
         legend.setObjectName("hint")
         legend.setWordWrap(True)
@@ -143,6 +148,16 @@ class FindingsFlow(QtWidgets.QWidget):
         self.path_lbl.setObjectName("hint")
         self.path_lbl.setWordWrap(True)
         mid.addWidget(self.path_lbl)
+        mid.addSpacing(8)
+        self.cont_title = QtWidgets.QLabel("")
+        self.cont_title.setObjectName("zugtitle")
+        self.cont_title.setWordWrap(True)
+        mid.addWidget(self.cont_title)
+        self.cont = WrapLabel()
+        self.cont.setObjectName("drillhint")
+        self.cont.setTextFormat(QtCore.Qt.RichText)
+        self.cont.linkActivated.connect(lambda k: self._play(int(k)))
+        mid.addWidget(self.cont)
         mid.addStretch(1)
         mw = QtWidgets.QWidget()
         mw.setLayout(mid)
@@ -178,14 +193,6 @@ class FindingsFlow(QtWidgets.QWidget):
         self.card_mine = self._card(ORANGE)
         right.addWidget(self.card_best[0])
         right.addWidget(self.card_mine[0])
-        self.cont_title = QtWidgets.QLabel("")
-        self.cont_title.setObjectName("zugtitle")
-        right.addWidget(self.cont_title)
-        self.cont = QtWidgets.QLabel("")
-        self.cont.setObjectName("drillhint")
-        self.cont.setWordWrap(True)
-        self.cont.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
-        right.addWidget(self.cont)
         self.cmp_title = QtWidgets.QLabel("")
         self.cmp_title.setObjectName("zugtitle")
         self.cmp_title.setWordWrap(True)
@@ -557,6 +564,38 @@ class FindingsFlow(QtWidgets.QWidget):
         if 0 <= row < len(self._rows):
             self._show(self._rows[row])
 
+    def _fill_line(self) -> None:
+        """Fortsetzung wie im Buch; jeder Zug ist anklickbar, der gezeigte steht fett."""
+        toks = _numbered(self.cur.fen, [s for s, _m in self._line]) if self.cur is not None else []
+        out = [f'<a href="{k}" style="text-decoration:none; color:{self._color("text")};">'
+               + (f"<b>{x}</b>" if k == self._at else x) + "</a>" for k, x in enumerate(toks, 1)]
+        if self._at:
+            out.append(f'<a href="0" style="text-decoration:none; font-weight:600; color:{self._color("accent")};">{t("zurück zur Stellung", "back to the position")}</a>')
+        self.cont.setText(" ".join(out) if len(toks) > 1 else "—")
+        self.back_btn.setEnabled(self._at > 0)
+        self.fwd_btn.setEnabled(self._at < len(self._line))
+
+    def _color(self, key: str) -> str:
+        from qt_app.main_window import UI_THEMES
+        return UI_THEMES[getattr(getattr(self.page, "win", None), "_ui_theme", "light")][key]
+
+    def _play(self, k: int) -> None:
+        """Brett auf den ``k``-ten Halbzug der Fortsetzung stellen (0 = die Stellung selbst)."""
+        if self.cur is None or not 0 <= k <= len(self._line):
+            return
+        self._at = k
+        b = chess.Board(self.cur.fen)
+        for _s, mv in self._line[:k]:
+            b.push(mv)
+        self.board.set_board(b)
+        if k:
+            mv = self._line[k - 1][1]
+            self.board.set_arrows([(mv.from_square, mv.to_square, BLUE)])
+        else:
+            mine, best = chess.Move.from_uci(self.cur.move_uci), chess.Move.from_uci(self.cur.best_uci)
+            self.board.set_arrows([(best.from_square, best.to_square, BLUE), (mine.from_square, mine.to_square, ORANGE)])
+        self._fill_line()
+
     def _step(self, d: int) -> None:
         n = self.list.count()
         if n:
@@ -564,8 +603,10 @@ class FindingsFlow(QtWidgets.QWidget):
 
     # ---------- Anzeige ----------
     def _show(self, r) -> None:
+        played = (_fid(self.cur), [m for _s, m in self._line[:self._at]]) if self.cur is not None else None
         self.cur = r
         has = r is not None
+        self._line, self._at = [], 0
         for w in (self.headline, self.explain, self.card_best[0], self.card_mine[0], self.cont_title, self.cont,
                   self.take_btn, self.keep_btn, self.later_btn, self.eyebrow, self.eyebrow_name,
                   self.cmp_title, self.cmp):
@@ -592,6 +633,7 @@ class FindingsFlow(QtWidgets.QWidget):
                                t("Erst die Analyse starten (Theorieanalyse, Schritt 1).",
                                  "Start the analysis first (theory analysis, step 1)."))
             self.board.set_arrows([])
+            self._fill_line()
             return
         b = chess.Board(r.fen)
         mv_mine = chess.Move.from_uci(r.move_uci)
@@ -650,21 +692,22 @@ class FindingsFlow(QtWidgets.QWidget):
             card[1].setText(cap)
             card[2].setText(mv)
             card[3].setText(self._ev(ev))
-        pv = ()
-        for c in (r.candidates or ()):
-            if c.san == r.best_san:
-                pv = c.pv_san
-                break
         self.cont_title.setText(t(f"So könnte es nach {best} weitergehen", f"How it could go after {best}"))
-        line = ((res or {}).get("lines") or {}).get(r.best_uci) or []
-        if len(line) > 1:                            # aus der genaueren Rechnung
-            b2 = chess.Board(r.fen)
-            pv = []
-            for u in line:
-                mv = chess.Move.from_uci(u)
-                pv.append(b2.san(mv))
-                b2.push(mv)
-        self.cont.setText(_numbered_line(r.fen, pv, 1, 7) if len(pv) > 1 else "—")
+        line = ((res or {}).get("lines") or {}).get(r.best_uci) or []      # aus der genaueren Rechnung
+        uci = len(line) > 1
+        if not uci:
+            line = next((c.pv_san for c in (r.candidates or ()) if c.san == r.best_san), ())
+        self._line, b2 = [], chess.Board(r.fen)
+        for x in line:
+            try:
+                mv = b2.parse_uci(x) if uci else b2.parse_san(x)
+            except ValueError:
+                break
+            self._line.append((b2.san(mv), mv))
+            b2.push(mv)
+        self._fill_line()
+        if played and played[0] == _fid(r) and played[1] and [m for _s, m in self._line[:len(played[1])]] == played[1]:
+            self._play(len(played[1]))             # nur aufgefrischt: das Brett bleibt, wo du gerade bist
         self.path_lbl.setText(ttab.book_path(r.path or ""))
         self.take_btn.setText(t("Als Vorschlag speichern", "Save as proposal") if state in (fc.PASS, "decided") else
                               t("Erneut prüfen", "Check again") if state == "fehler" else
