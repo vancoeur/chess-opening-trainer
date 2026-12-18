@@ -1076,17 +1076,18 @@ class AdoptDialog(QtWidgets.QDialog):
         if open_:
             nb = pr.board_after(list(item["path_uci"]) + [item["new_uci"]])
             parts = []
-            for r in open_[:6]:
+            for r in open_[:4]:
                 txt = pr.move_label(nb, r["uci"])
                 if r.get("new_answer"):
                     b2 = nb.copy()
                     b2.push(chess.Move.from_uci(r["uci"]))
-                    txt += f" (Stockfish: {pr.move_label(b2, r['new_answer'])})"
+                    txt += f" – Stockfish: {pr.move_label(b2, r['new_answer'])}"
                 parts.append(txt)
             block(t("In dieser Datei noch ohne eigene Antwort", "In this file still without your own answer"),
-                  t(f"Deine Antworten nach {item['old_label']} gelten hier nicht. Es fehlen: ",
-                    f"Your answers after {item['old_label']} do not apply here. Missing: ")
-                  + ", ".join(parts) + (" …" if len(open_) > 6 else ""))
+                  t(f"Deine Antworten nach {item['old_label']} gelten hier nicht. Es fehlen:\n",
+                    f"Your answers after {item['old_label']} do not apply here. Missing:\n")
+                  + "\n".join(parts) + (t(f"\nund {len(open_) - 4} weitere", f"\nand {len(open_) - 4} more")
+                                           if len(open_) > 4 else ""))
         block(t("Beim Üben", "When practising"),
               t(f"Beide Züge gelten als richtig. {p['own_new_positions']} neue Stellungen zählen zum Tageslimit "
                 "für Neues.",
