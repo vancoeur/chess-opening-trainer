@@ -258,6 +258,14 @@ class FindingsFlow(QtWidgets.QWidget):
                 out.append(o)
         return out
 
+    def _same_proposal(self, occs) -> bool:
+        """Gleiche Zugfolge in derselben Datei: jede Wahl ergäbe denselben Vorschlag — nicht fragen.
+        (In welches Kapitel aufgenommen wird, fragt erst »Aufnehmen«.)"""
+        if len({tuple(o["history_uci"]) for o in occs}) != 1:
+            return False
+        files = [{c[0] for c in self.page._chapter_candidates(o["chapter"], o["history_uci"])} for o in occs]
+        return all(len(f) == 1 for f in files) and len(set().union(*files)) == 1
+
     def _teaching(self, r) -> bool:
         """Steht die Stellung NUR in Lehrmaterial (Musterpartien, Pläne)?"""
         return is_instructional(r.chapter or "") and not self._occurrences(r)
@@ -460,7 +468,7 @@ class FindingsFlow(QtWidgets.QWidget):
             if not occs:
                 raise pr.ProposalError(t("Diese Stellung steht nur in Lehrmaterial — dort gibt es keine Vorschläge.",
                                          "This position is only in study material — no proposals there."))
-            occ = occs[0] if len(occs) == 1 else pg._choose_occurrence(occs, r)
+            occ = occs[0] if len(occs) == 1 or self._same_proposal(occs) else pg._choose_occurrence(occs, r)
             if occ is None:
                 return
             _p, fname, _i, _fp = pg._source_and_chapter(occ["chapter"], occ["history_uci"])

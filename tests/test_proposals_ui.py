@@ -249,3 +249,45 @@ def test_save_button_says_why_it_is_locked_and_study_material_comes_last(tmp_pat
     win.proposal_center.reject(win.proposals_page.cur)
     flow.take()
     assert win.proposals_page.seg.currentIndex() == 1 and win.proposals_page.cur["status"] == pr.REJECTED
+
+
+def test_no_chapter_question_when_every_choice_gives_the_same_proposal(tmp_path, monkeypatch):
+    win, pgn, _data = _win(tmp_path, monkeypatch)
+    tp, r = _finding(win, pgn, monkeypatch)
+    occ = lambda ch, h=PATH: {"chapter": ch, "path": "p", "history_uci": h}                  # noqa: E731
+    tp.report.positions[0]["occurrences"] = [occ("Pirc A6a"), occ("Pirc A6b")]
+    asked = []
+    monkeypatch.setattr(tp, "_choose_occurrence", lambda occs, obj=None: asked.append(1))
+    monkeypatch.setattr(tp, "_chapter_candidates", lambda ch, h: [(pgn, 0, "")])
+    tp.flow.take()
+    assert not asked and len(win.proposal_center.store.items) == 1
+    assert win.proposal_center.wait_idle(20000)
+    # zwei Dateien oder verschiedene Zugfolgen: weiterhin fragen
+    monkeypatch.setattr(tp, "_chapter_candidates", lambda ch, h: [(ch, 0, "")])
+    assert not tp.flow._same_proposal([occ("Pirc A6a"), occ("Pirc A6b")])
+    assert not tp.flow._same_proposal([occ("Pirc A6a"), occ("Pirc A6a", PATH[:-1])])
+
+
+def test_lines_table_and_supplement_for_older_comparisons(tmp_path, monkeypatch):
+    from qt_app.proposals_ui import AdoptDialog
+    win, pgn, _data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    c = win.proposal_center
+    assert c.wait_idle(20000)
+    [item] = c.store.items
+    strands = item["analysis"]["strands"]
+    del item["analysis"]["replies"]                       # Vergleich von vor der Erweiterung
+    c.resume()
+    assert item["analysis"]["state"] == pr.AN_DONE        # bleibt sichtbar, während nachgerechnet wird
+    assert c.wait_idle(20000)
+    assert {x["uci"] for x in item["analysis"]["replies"]["rows"]} == {"e4e5", "g1f3"}
+    assert item["analysis"]["strands"] == strands
+    win._open_proposals_page(item["id"])
+    page = win.proposals_page
+    texts = [page.rep_table.itemAt(i).widget().text() for i in range(page.rep_table.count())]
+    assert "6.e5" in texts and "6.Nf3" in texts
+    assert "6.e5" in page.rep_note.text()
+    dlg = AdoptDialog(page, c, item, "Pirc A6a")
+    assert any("Stockfish: 6…" in lab.text() for lab in dlg.findChildren(QtWidgets.QLabel))
+    dlg.close()

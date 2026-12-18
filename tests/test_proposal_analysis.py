@@ -85,3 +85,28 @@ def test_master_moves_count_only_with_enough_games():
 def test_stop_request_aborts_cleanly():
     with pytest.raises(pa.Stopped):
         pa.analyse(_item(), FakeEngine(), None, None, SMALL, should_stop=lambda: True)
+
+
+def test_every_prepared_reply_is_rated_after_both_moves():
+    """Achim 2026-12-18: »mehrere Abspiele … hat Stockfish das vorab geprüft?«"""
+    his = [{"uci": u, "children": []} for u in ("e4e5", "g1f3", "h2h4", "c1g5")]       # mehr als max_opp
+    res = pa.analyse(_item(), FakeEngine(), None, his, SMALL)
+    rep = res["replies"]
+    assert {r["uci"] for r in rep["rows"]} == {"e4e5", "g1f3", "h2h4", "c1g5"}
+    assert all(r["new_cp"] is not None and r["old_cp"] is not None and r["new_answer"] for r in rep["rows"])
+    assert rep["best_new"]["uci"] and rep["best_old"]["uci"]
+
+
+def test_reply_that_is_impossible_after_the_new_move_and_unanswered_lines():
+    path = ["e2e4", "d7d5"]                                  # Weiß: 2.exd5 bisher, 2.e5 neu; 2…Qxd5 nur bisher
+    item = pr.new_item("x.pgn", path, "e4d5", "e4e5", color="white")
+    his = [{"uci": "d8d5", "children": []}, {"uci": "g8f6", "children": []}]
+    rep = pa.replies(item, FakeEngine(), his, SMALL)
+    by = {r["uci"]: r for r in rep["rows"]}
+    assert by["d8d5"]["new_cp"] is None and by["d8d5"]["old_cp"] is not None
+    assert rep["rows"][-1]["uci"] == "d8d5"
+    item["analysis"] = {"replies": rep}
+    assert [r["uci"] for r in pa.unanswered(item, {})] == ["g8f6"]
+    assert pa.unanswered(item, {}, ["e4e5", "g8f6", "e5f6"]) == []           # kommt beim Aufnehmen dazu
+    b = pr.board_after(path + ["e4e5", "g8f6"])
+    assert pa.unanswered(item, {b.epd(): {"e5f6"}}) == []                    # schon beantwortet

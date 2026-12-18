@@ -15,6 +15,9 @@ Ein einzelner Stockfish-/Meisterzug sagt nicht, ob er auf Sicht besser ist. Desh
      Stockfishs bester, sonst Stockfishs bester.
    - Am Ende jedes Strangs bewertet Stockfish; berichtet werden Hauptlinie und ungünstigster Fall.
 
+4. **Deine Abspiele** (``replies``, Achim 2026-12-18): JEDE Gegnerantwort, die in der Datei nach dem
+   bisherigen Zug steht, wird nach BEIDEN Zügen bewertet, dazu jeweils Stockfishs stärkste Antwort.
+
 Bewertungen immer aus Sicht des Repertoire-Spielers (+ = gut für ihn), in Zentibauern.
 Reines Modul: Engine und Meisterdaten werden hereingereicht (testbar ohne Stockfish/Netz).
 """
@@ -35,6 +38,7 @@ class Settings:
     root_depth: int = 24
     move_depth: int = 16
     leaf_depth: int = 20
+    reply_depth: int = 22           # Tabelle »Deine Abspiele«
     horizon: int = 20               # Halbzüge ab (einschließlich) dem fraglichen Zug = 10 Züge
     branch_opp: int = 2
     max_opp: int = 3
@@ -211,6 +215,67 @@ def strand(run: _Run, board: chess.Board, first_uci: str, his_children, user_col
             "main_cp": leaves[0], "worst_cp": min(leaves), "ends": len(leaves)}
 
 
+def replies(item: dict, engine: EngineAdapter, his_children=None, settings: Settings | None = None,
+            should_stop=None, progress=None) -> dict:
+    """Jede vorbereitete Gegnerantwort nach dem neuen UND dem bisherigen Zug.
+
+    ``rows``: [{"uci", "new_cp", "old_cp", "new_answer"}] — ``new_*`` ist ``None``, wenn die Antwort
+    nach dem neuen Zug nicht möglich ist; das für den neuen Zug ungünstigste Abspiel steht oben.
+    ``best_new``/``best_old``: {"uci", "cp"} der stärksten Gegnerantwort überhaupt."""
+    s = settings or Settings()
+    run = _Run(engine, None, s, should_stop, progress)
+    board = pr.board_after(item["path_uci"])
+
+    def after(uci):
+        b = board.copy()
+        b.push(chess.Move.from_uci(uci))
+        return b
+
+    def rate(b, reply):
+        if reply not in b.legal_moves:
+            return None, None
+        run.tick("Abspiel")
+        nb = b.copy()
+        nb.push(reply)
+        if nb.is_game_over():
+            return engine.evaluate(nb, s.reply_depth), None
+        mv, cp = engine.multipv(nb, 1, s.reply_depth)[0]
+        return cp, mv.uci()
+
+    def strongest(b):
+        if b.is_game_over():
+            return None
+        run.tick("stärkste Antwort")
+        mv, cp = engine.multipv(b, 1, s.reply_depth)[0]
+        return {"uci": mv.uci(), "cp": cp}
+
+    new, old = after(item["new_uci"]), after(item["old_uci"])
+    rows = []
+    for c in his_children or ():
+        mv = chess.Move.from_uci(c["uci"])
+        ncp, ans = rate(new, mv)
+        ocp, _a = rate(old, mv)
+        rows.append({"uci": c["uci"], "new_cp": ncp, "old_cp": ocp, "new_answer": ans})
+    rows.sort(key=lambda r: (r["new_cp"] is None, r["new_cp"] if r["new_cp"] is not None else 0))
+    return {"depth": s.reply_depth, "rows": rows, "best_new": strongest(new), "best_old": strongest(old)}
+
+
+def unanswered(item: dict, known: dict, line=()) -> list[dict]:
+    """Abspiele, auf die es nach dem neuen Zug noch keine eigene Antwort gibt. ``known`` =
+    {epd: {eigene Züge}}; ``line`` = Züge, die beim Aufnehmen dazukommen (ab dem neuen Zug)."""
+    b = pr.board_after(list(item["path_uci"]) + [item["new_uci"]])
+    covered = line[1] if len(line) > 2 else None
+    out = []
+    for r in ((item.get("analysis") or {}).get("replies") or {}).get("rows", ()):
+        if r["new_cp"] is None or r["uci"] == covered:
+            continue
+        nb = b.copy()
+        nb.push(chess.Move.from_uci(r["uci"]))
+        if not known.get(nb.epd()) and not nb.is_game_over():
+            out.append(r)
+    return out
+
+
 def analyse(item: dict, engine: EngineAdapter, masters=None, his_children=None, settings: Settings | None = None,
             should_stop=None, progress=None) -> dict:
     """Vergleich für einen Vorschlag. ``masters(board)`` -> DbResult|None. ``his_children`` =
@@ -234,4 +299,5 @@ def analyse(item: dict, engine: EngineAdapter, masters=None, his_children=None, 
     strands = {"new": strand(run, board, new.uci(), None, user_color),
                "old": strand(run, board, old.uci(), his_children, user_color)}
     return {"state": pr.AN_DONE, "root": root, "masters": mm, "strands": strands,
+            "replies": replies(item, engine, his_children, s, should_stop, progress),
             "horizon_moves": s.horizon // 2, "settings": asdict(s), "stats": run.stats, "at": pr.now_iso()}

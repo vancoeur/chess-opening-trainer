@@ -167,8 +167,16 @@ class ProposalCenter(QtCore.QObject):
     def resume(self) -> None:
         """Nach dem Programmstart: liegengebliebene Rechnungen wieder einreihen."""
         for x in self.store.items:
-            if (x.get("analysis") or {}).get("state") in (pr.AN_WAITING, pr.AN_RUNNING) and x["status"] == pr.OPEN:
+            an = x.get("analysis") or {}
+            if x["status"] == pr.OPEN and (an.get("state") in (pr.AN_WAITING, pr.AN_RUNNING)
+                                           or self._needs_replies(x)):
                 self.enqueue(x["id"])
+
+    @staticmethod
+    def _needs_replies(x: dict) -> bool:
+        """Fertiger Vergleich von vor dem 18.12.2026: nur »Deine Abspiele« fehlen noch."""
+        an = x.get("analysis") or {}
+        return an.get("state") == pr.AN_DONE and not an.get("skipped") and "replies" not in an
 
     def enqueue(self, pid: str) -> None:
         if pid not in self._queue and pid != self.running_id:
@@ -217,7 +225,8 @@ class ProposalCenter(QtCore.QObject):
         while self._queue:
             pid = self._queue.pop(0)
             item = self.store.get(pid)
-            if item is not None and item["status"] == pr.OPEN and not item.get("instructional"):
+            if item is not None and item["status"] == pr.OPEN and not item.get("instructional") \
+                    and ((item.get("analysis") or {}).get("state") != pr.AN_DONE or self._needs_replies(item)):
                 break
         else:
             return
@@ -226,6 +235,7 @@ class ProposalCenter(QtCore.QObject):
         masters, store_fresh = self._masters_fn()
         settings, factory = self.settings, self.engine_factory
         snapshot = dict(item)
+        only_replies = self._needs_replies(item)
 
         def job(should_stop, progress):
             import chess.engine
@@ -238,8 +248,11 @@ class ProposalCenter(QtCore.QObject):
                     raise RuntimeError(t("Stockfish nicht gefunden", "Stockfish not found"))
                 eng = chess.engine.SimpleEngine.popen_uci(str(sf))
             try:
-                return pan.analyse(snapshot, pan.EngineAdapter(eng, color) if factory is None else eng,
-                                   masters, his, settings, should_stop, progress)
+                adapter = pan.EngineAdapter(eng, color) if factory is None else eng
+                if only_replies:
+                    return dict(snapshot["analysis"],
+                                replies=pan.replies(snapshot, adapter, his, settings, should_stop, progress))
+                return pan.analyse(snapshot, adapter, masters, his, settings, should_stop, progress)
             finally:
                 store_fresh()
                 if factory is None:
@@ -249,7 +262,8 @@ class ProposalCenter(QtCore.QObject):
                         pass
 
         self.running_id, self.running_step = pid, 0
-        self.store.set_analysis(pid, {"state": pr.AN_RUNNING})
+        if not only_replies:                # ein fertiger Vergleich bleibt stehen, bis die Abspiele da sind
+            self.store.set_analysis(pid, {"state": pr.AN_RUNNING})
         self._thread = QtCore.QThread(self)
         self._worker = _Worker(pid, job)
         self._worker.moveToThread(self._thread)
@@ -280,7 +294,9 @@ class ProposalCenter(QtCore.QObject):
 
     def _failed(self, pid: str, msg: str) -> None:
         self._teardown()
-        if msg:
+        if ((self.store.get(pid) or {}).get("analysis") or {}).get("state") == pr.AN_DONE:
+            pass                            # nur die Abspiele fehlten: der fertige Vergleich bleibt
+        elif msg:
             self.store.set_analysis(pid, {"state": pr.AN_FAILED, "error": msg})
         else:
             self.store.set_analysis(pid, {"state": pr.AN_WAITING})       # abgebrochen: beim nächsten Mal weiter
@@ -549,6 +565,20 @@ class ProposalsPage(QtWidgets.QWidget):
         self.path_lbl.setObjectName("hint")
         self.path_lbl.setWordWrap(True)
         mid.addWidget(self.path_lbl)
+        mid.addSpacing(10)
+        self.rep_title = QtWidgets.QLabel("")
+        self.rep_title.setObjectName("zugtitle")
+        mid.addWidget(self.rep_title)
+        self.rep_table = QtWidgets.QGridLayout()
+        self.rep_table.setHorizontalSpacing(14)
+        self.rep_table.setVerticalSpacing(4)
+        rtw = QtWidgets.QWidget()
+        rtw.setLayout(self.rep_table)
+        mid.addWidget(rtw)
+        self.rep_note = QtWidgets.QLabel("")
+        self.rep_note.setObjectName("hint")
+        self.rep_note.setWordWrap(True)
+        mid.addWidget(self.rep_note)
         mid.addStretch(1)
         mw = QtWidgets.QWidget()
         mw.setLayout(mid)
@@ -696,6 +726,7 @@ class ProposalsPage(QtWidgets.QWidget):
             w.setVisible(has)
         self.empty.setVisible(not has)
         self._fill_table(x)
+        self._fill_replies(x)
         if not has:
             self.empty.setText(t("Keine Vorschläge in dieser Liste.\nVorschläge entstehen unter »Befunde durchgehen« "
                                  "mit »Als Vorschlag speichern«.",
@@ -792,12 +823,66 @@ class ProposalsPage(QtWidgets.QWidget):
         except (KeyError, ValueError):
             pass
 
-    def _fill_table(self, x: dict | None) -> None:
-        while self.table.count():
-            w = self.table.takeAt(0).widget()
+    @staticmethod
+    def _clear(grid) -> None:
+        while grid.count():
+            w = grid.takeAt(0).widget()
             if w is not None:
                 w.hide()                    # sofort weg: deleteLater allein lässt alte Zahlen kurz stehen
                 w.deleteLater()
+
+    @staticmethod
+    def _cell(text, bold=False, hint=False, align=QtCore.Qt.AlignRight):
+        lab = QtWidgets.QLabel(text)
+        if hint:
+            lab.setObjectName("hint")
+        if bold:
+            lab.setStyleSheet("font-weight: bold;")
+        lab.setAlignment(align | QtCore.Qt.AlignVCenter)
+        return lab
+
+    MAX_REPLIES = 5
+
+    def _fill_replies(self, x: dict | None) -> None:
+        """»Deine Abspiele«: jede vorbereitete Gegnerantwort nach beiden Zügen (Achim 2026-12-18)."""
+        self._clear(self.rep_table)
+        rep = ((x or {}).get("analysis") or {}).get("replies")
+        self.rep_title.setVisible(bool(rep))
+        self.rep_note.setVisible(bool(rep))
+        if not rep:
+            return
+        after = {k: pr.board_after(list(x["path_uci"]) + [x[f"{k}_uci"]]) for k in ("new", "old")}
+        rows = rep["rows"]
+        self.rep_title.setText(t("Deine Abspiele nach beiden Zügen", "Your lines after both moves") if rows else
+                               t("Stärkste Antwort", "Strongest reply"))
+        cells = [("", x["new_label"], x["old_label"])]
+        for r in rows[:self.MAX_REPLIES]:
+            cells.append((pr.move_label(after["old"], r["uci"]),
+                          fmt_cp(r["new_cp"]) if r["new_cp"] is not None else t("geht nicht", "not possible"),
+                          fmt_cp(r["old_cp"])))
+
+        def best(k):
+            b = rep.get(f"best_{k}")
+            return f"{fmt_cp(b['cp'])} ({pr.move_label(after[k], b['uci'])})" if b else "–"
+        cells.append((t("stärkste Antwort", "strongest reply"), best("new"), best("old")))
+        for i, (a, b, c) in enumerate(cells):
+            self.rep_table.addWidget(self._cell(a, align=QtCore.Qt.AlignLeft, hint=i == len(cells) - 1), i, 0)
+            self.rep_table.addWidget(self._cell(b, bold=True), i, 1)
+            self.rep_table.addWidget(self._cell(c, bold=i == 0), i, 2)
+        self.rep_table.setColumnStretch(0, 1)
+        more = len(rows) - self.MAX_REPLIES
+        bits = [t(f"{more} weitere stehen für dich günstiger.", f"{more} more are better for you.")] if more > 0 else []
+        open_ = pan.unanswered(x, self.center.known_own_moves(x)) if x["status"] == pr.OPEN else []
+        if open_:
+            names = ", ".join(pr.move_label(after["new"], r["uci"]) for r in open_[:self.MAX_REPLIES])
+            names += " …" if len(open_) > self.MAX_REPLIES else ""
+            bits.append(t(f"Nach {x['new_label']} noch ohne eigene Antwort: {names}",
+                          f"No answer of your own yet after {x['new_label']}: {names}"))
+        self.rep_note.setText("\n".join(bits))
+        self.rep_note.setVisible(bool(bits))
+
+    def _fill_table(self, x: dict | None) -> None:
+        self._clear(self.table)
         if x is None:
             self.table_note.setText("")
             return
@@ -809,15 +894,7 @@ class ProposalsPage(QtWidgets.QWidget):
         h = an.get("horizon_moves", self.center.settings.horizon // 2)
         dash = "–" if done or an.get("skipped") else "…"
 
-        def cell(text, bold=False, hint=False, align=QtCore.Qt.AlignRight):
-            lab = QtWidgets.QLabel(text)
-            if hint:
-                lab.setObjectName("hint")
-            if bold:
-                lab.setStyleSheet("font-weight: bold;")
-            lab.setAlignment(align | QtCore.Qt.AlignVCenter)
-            return lab
-
+        cell = self._cell
         rows = [("", x["new_label"], x["old_label"]),
                 (t(f"Stockfish an der Stellung (Tiefe {root.get('depth', self.center.settings.root_depth)})",
                    f"Stockfish at the position (depth {root.get('depth', self.center.settings.root_depth)})"),
@@ -958,6 +1035,21 @@ class AdoptDialog(QtWidgets.QDialog):
                 "alle anderen Kapitel und Dateien, alle Kommentare.",
                 f"Your {item['old_label']} with all continuations ({p['old_paths']} move sequences in this chapter), "
                 "all other chapters and files, all comments."))
+        open_ = pan.unanswered(item, center.known_own_moves(item), p["line"])
+        if open_:
+            nb = pr.board_after(list(item["path_uci"]) + [item["new_uci"]])
+            parts = []
+            for r in open_[:6]:
+                txt = pr.move_label(nb, r["uci"])
+                if r.get("new_answer"):
+                    b2 = nb.copy()
+                    b2.push(chess.Move.from_uci(r["uci"]))
+                    txt += f" (Stockfish: {pr.move_label(b2, r['new_answer'])})"
+                parts.append(txt)
+            block(t("Noch ohne eigene Antwort", "Still without an answer of your own"),
+                  t(f"Deine Antworten nach {item['old_label']} gelten hier nicht. Es fehlen: ",
+                    f"Your answers after {item['old_label']} do not apply here. Missing: ")
+                  + ", ".join(parts) + (" …" if len(open_) > 6 else ""))
         block(t("Beim Üben", "When practising"),
               t(f"Beide Züge gelten als richtig. {p['own_new_positions']} neue Stellungen zählen zum Tageslimit "
                 "für Neues.",
