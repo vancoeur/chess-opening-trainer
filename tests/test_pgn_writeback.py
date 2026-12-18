@@ -130,3 +130,12 @@ def test_backups_are_never_overwritten_and_line_ends_stay(tmp_path):
         assert open(res["backup"], "rb").read() == seen[-1]
     assert len(list((tmp_path / "bak").iterdir())) == 3
     assert f.read_bytes().count(b"\r\n") == f.read_bytes().count(b"\n")
+
+
+def test_a_move_listed_twice_keeps_both_comments_and_both_continuations():
+    from opening_trainer.pgn_tree_import import import_pgn_text
+    t = import_pgn_text('[Event "X"]\n\n1. e4 e5 (1... c5 { erster } 2. Nf3) (1... c5 $5 { zweiter } 2. Nc3) *', "black", "x")[0]
+    e4 = t.nodes[t.root.children_ids[0]]
+    c5 = t.child_with_move(e4.id, "c7c5")
+    assert c5.comment == "erster zweiter" and c5.nags == [5]
+    assert [t.nodes[c].move_uci for c in c5.children_ids] == ["g1f3", "b1c3"]
