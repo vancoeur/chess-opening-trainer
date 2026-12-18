@@ -132,13 +132,20 @@ def run_selftest(out_dir) -> dict:
         occ = next(o for o in pos["occurrences"] if o["kind"] == "own")
         # wie die App: Vorschlag mit Fingerabdruck von Quelldatei und Kapitel
         fp = rc.chapter_fingerprint(src.read_bytes(), rc.read_games(src.read_text(encoding="utf-8")), 0)
+        raw = src.read_bytes()
+        weg = rc.new_proposal("replace_move", src.name, 0, occ["chapter"], occ["history_uci"],
+                              {"old_uci": "g1f3", "new_uci": "d1g4"}, "Selbsttest", f.id, fp)
+        rc.decide(weg, rc.CONFIRMED)
+        refused = rc.write_revised_version(src, [weg], out, chess.WHITE)
+        step("loeschen_gesperrt", not refused["ok"] and src.read_bytes() == raw
+             and "abgeschaltet" in json.dumps(refused, ensure_ascii=False, default=str))
         prop = rc.new_proposal("replace_move", src.name, 0, occ["chapter"], occ["history_uci"],
-                               {"old_uci": "g1f3", "new_uci": "d1g4"}, "Selbsttest", f.id, fp)
+                               {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": True}, "Selbsttest", f.id, fp)
         rc.decide(prop, rc.CONFIRMED)
         state.proposals.append(prop)
-        raw = src.read_bytes()
         nv = rc.write_revised_version(src, [prop], out, chess.WHITE)
-        step("neue_fassung", nv["ok"] and nv["source_unchanged"] and src.read_bytes() == raw,
+        step("neue_fassung", nv["ok"] and nv["source_unchanged"] and src.read_bytes() == raw
+             and not nv["removed_lines"],
              output=nv.get("output"), removed=[x["san"] for x in nv["removed_lines"]])
         exp3 = tx.export_folder(rep, out, "selftest", {src.name: src}, name="Export_Revision")
         doc3 = json.loads(exp3["json"].read_text(encoding="utf-8"))
@@ -153,8 +160,8 @@ def run_selftest(out_dir) -> dict:
             eng.quit()
         rep2.database = tdb.DbRunner(rep2, client, prof, odb.DbSettings(), cache=cache2).run()
         c = rcmp.compare_versions(rep, rep2, state)
-        step("fassungsvergleich", any(x["position_key"] == f.id for x in c["findings_resolved"]) and c["fully_examined"],
-             verdict=c["verdict"])
+        step("fassungsvergleich", c["fully_examined"], verdict=c["verdict"],
+             resolved=[x["position_key"] for x in c["findings_resolved"]])
         res["ok"] = True
     except Exception as exc:  # noqa: BLE001
         res["error"] = f"{type(exc).__name__}: {exc}"
