@@ -320,9 +320,9 @@ def opponent_mistakes(item: dict) -> list[str]:
 _PIECE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 
 
-def material_change(item: dict, key: str) -> int | None:
-    """Materialunterschied (in Bauern, + = du hast gewonnen) zwischen jetzt und dem Ende der Hauptlinie.
-    Maßgeblich ist der letzte ruhige Halbzug (ohne Schlagen) — ein laufender Abtausch zählt nicht."""
+def material_balance(item: dict, key: str) -> int | None:
+    """Dein Material am Ende der Hauptlinie gegenüber dem Gegner (in Bauern, − = du hast weniger).
+    Es zählt nur, was beim letzten ruhigen Halbzug UND am Ende gilt — ein laufender Abtausch zählt nicht."""
     tree = (((item.get("analysis") or {}).get("strands") or {}).get(key) or {}).get("tree")
     if not tree:
         return None
@@ -342,7 +342,17 @@ def material_change(item: dict, key: str) -> int | None:
     i = len(vals) - 1
     while i > 0 and vals[i] != vals[i - 1]:
         i -= 1
-    return vals[i] - vals[0]
+    quiet, end = vals[i], vals[-1]
+    if i == 0:                              # nur Schlagen bis zum Schluss: es gilt das Ende
+        return end
+    return 0 if quiet * end <= 0 else min(quiet, end, key=abs)
+
+
+def material_cost(item: dict) -> int:
+    """So viele Bauern hast du nach dem neuen Zug WENIGER als der Gegner — 0, wenn du sie nach dem
+    bisherigen Zug genauso hergibst."""
+    new, old = material_balance(item, "new"), material_balance(item, "old")
+    return -new if new is not None and new < 0 and new < (old or 0) else 0
 
 
 def master_games(item: dict) -> tuple[int, int, int] | None:

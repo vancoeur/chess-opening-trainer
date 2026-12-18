@@ -19,6 +19,7 @@ Grundsätze:
 from __future__ import annotations
 
 import copy
+import re
 import hashlib
 from pathlib import Path
 
@@ -248,6 +249,9 @@ def note(item: dict, tree, pgn_path, backup_dir) -> dict:
     if f"[{_summary(item)}, vermerkt" in (old.comment or ""):
         raise AdoptError("Schon vermerkt")
     before = tree_move_paths(tree)
-    old.comment = f"{old.comment} {text}".strip() if old.comment else text
+    # ein früherer Vermerk zum selben Vorschlag (andere Zahlen, altes Vorzeichen) wird ersetzt, nicht verdoppelt
+    head = f"[Vorschlag {item['new_label']} statt {item['old_label']}"
+    rest = re.sub(re.escape(head) + r"[^\]]*, vermerkt [0-9-]+\]\s*", "", old.comment or "").strip()
+    old.comment = f"{rest} {text}".strip()
     res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
     return {"chapter": tree.name, "comment": text, "backup": res.get("backup"), "at": pr.now_iso()}

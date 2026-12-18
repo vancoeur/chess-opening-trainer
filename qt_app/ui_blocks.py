@@ -441,3 +441,24 @@ class TrendBars(QtWidgets.QWidget):
             f.setWeight(QtGui.QFont.DemiBold)
             p.setFont(f)
             p.drawText(QtCore.QRectF(x - 8, base - h - 20, 64, 18), QtCore.Qt.AlignCenter, f"{round(v * 100)} %")
+
+
+class WrapLabel(QtWidgets.QLabel):
+    """Umbrechender Text, der nie gestaucht wird: die Mindesthöhe folgt Breite und Inhalt."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def _fit(self) -> None:
+        h = self.heightForWidth(self.width()) if self.text() else 0
+        if h >= 0 and h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
+    def setText(self, text: str) -> None:  # noqa: N802 — Qt-Name
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt-Name
+        super().resizeEvent(event)
+        self._fit()

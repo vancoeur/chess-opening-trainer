@@ -152,11 +152,21 @@ def test_plus_always_means_white_is_better():
 def test_mistakes_pawn_sacrifice_and_few_master_games():
     x = _lion()
     assert pr.opponent_mistakes(x) == ["h2h4", "e3h6"]          # 7.O-O-O ist nur ungenau
-    assert pr.material_change(x, "new") == -1 and pr.material_change(x, "old") == 0
+    assert pr.material_balance(x, "new") == -1 and pr.material_balance(x, "old") == 0
     assert pr.master_games(x) == (3, 93, 20)
     x["analysis"]["strands"]["new"]["tree"] = _nest(["c7c5", "d4c5"])       # letzter Zug schlägt gerade
-    assert pr.material_change(x, "new") == 0
+    assert pr.material_balance(x, "new") == 0
     # Abtausch gegen Ende (Läufer schlägt Turm, Turm schlägt zurück) verdeckt den fehlenden Bauern nicht
     x["analysis"]["strands"]["new"]["tree"] = _nest(["c7c5", "d4c5", "d6c5", "e3c5", "d8d2", "e1d2", "f8d8",
                                                      "d2c1", "b8c6", "g1e2", "c6b4", "c5b4"])
-    assert pr.material_change(x, "new") == -1
+    assert pr.material_balance(x, "new") == -1
+
+
+def test_material_after_a_capture_and_with_the_pawn_regained():
+    x = pr.new_item("x.pgn", ["e2e4", "d7d5", "e4d5"], "g8f6", "d8d5", color="black")
+    x["analysis"] = {"strands": {"new": {"tree": _nest(["d8d5", "b1c3", "d5a5"])}}}
+    assert pr.material_balance(x, "new") == 0 and pr.material_cost(x) == 0      # Schlagen zurück ist kein Gewinn
+    y = pr.new_item("y.pgn", ["d2d4", "d7d5"], "g1f3", "c2c4", color="white")
+    y["analysis"] = {"strands": {"new": {"tree": _nest(["c2c4", "d5c4", "e2e3", "e7e6", "f1c4"])}}}
+    assert pr.material_balance(y, "new") == 0 and pr.material_cost(y) == 0      # Bauer am Ende zurück
+    assert pr.material_cost(_lion()) == 1

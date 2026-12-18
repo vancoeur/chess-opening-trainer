@@ -20,7 +20,7 @@ from opening_trainer.comments import is_instructional
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
 from qt_app.move_text import MoveTextView
-from qt_app.ui_blocks import RowList, SegSwitch
+from qt_app.ui_blocks import RowList, SegSwitch, WrapLabel
 
 PAGE_INDEX = 20
 
@@ -38,10 +38,10 @@ def fmt_cp(item: dict, cp) -> str:
 def sign_note(white: bool) -> str:
     """Erklärt das Vorzeichen — und was es für die eigene Seite heißt."""
     if white:
-        return t("+ = Weiß steht besser. Für dich (Weiß) ist die größere Zahl besser.",
-                 "+ = White is better. For you (White) the higher number is better.")
-    return t("+ = Weiß steht besser. Für dich (Schwarz) ist die kleinere Zahl besser.",
-             "+ = White is better. For you (Black) the lower number is better.")
+        return t("+ = Weiß steht besser. Je weiter im Plus, desto besser für dich.",
+                 "+ = White is better. The further above zero, the better for you.")
+    return t("+ = Weiß steht besser. Je weiter im Minus, desto besser für dich.",
+             "+ = White is better. The further below zero, the better for you.")
 
 
 def side_word(item: dict, cp) -> str:
@@ -59,7 +59,7 @@ def master_warning(item: dict) -> str:
         return ""
     new, old, _need = g
     root = item["analysis"].get("root") or {}
-    only = (root.get("new_cp") or 0) > (root.get("old_cp") or 0)
+    only = (root.get("new_cp") or 0) > (root.get("old_cp") or 0) and new <= old
     if not new and not old and not item["analysis"]["masters"].get("total"):
         return t("⚠ Keine Meisterdaten zu dieser Stellung." + (" Für den Vorschlag spricht nur Stockfish." if only else ""),
                  "⚠ No master data for this position." + (" Only Stockfish speaks for the proposal." if only else ""))
@@ -75,7 +75,7 @@ def material_text(n: int | None) -> str:
     if n is None:
         return "–"
     if n == 0:
-        return t("unverändert", "unchanged")
+        return t("gleich viel", "level")
     k = abs(n)
     if k == 1:
         return t("1 Bauer weniger", "1 pawn down") if n < 0 else t("1 Bauer mehr", "1 pawn up")
@@ -83,8 +83,8 @@ def material_text(n: int | None) -> str:
 
 
 def material_warning(item: dict) -> str:
-    n = pr.material_change(item, "new")
-    if n is None or n >= 0:
+    n = -pr.material_cost(item)
+    if not n:
         return ""
     lab = item["new_label"]
     if n == -1:
@@ -125,6 +125,7 @@ class ProposalCenter(QtCore.QObject):
 
     def __init__(self, win, data_dir_fn) -> None:
         super().__init__(win)
+        self._attachments_fresh = False
         self.win = win
         self._data_dir = data_dir_fn
         self.store = pr.ProposalStore.load(self.path())
@@ -226,6 +227,12 @@ class ProposalCenter(QtCore.QObject):
     # ---------- Hintergrund-Rechnung ----------
     def resume(self) -> None:
         """Nach dem Programmstart: liegengebliebene Rechnungen wieder einreihen."""
+        if not self._attachments_fresh and self.store.items:
+            self._attachments_fresh = True  # Anhänge aus älteren Fassungen (anderes Vorzeichen) einmal neu schreiben
+            try:
+                pr.write_attachments(self.store, self._data_dir())
+            except OSError:
+                pass                        # nächstes Speichern holt es nach
         for x in self.store.items:
             an = x.get("analysis") or {}
             if x["status"] == pr.OPEN and (an.get("state") in (pr.AN_WAITING, pr.AN_RUNNING)
@@ -499,7 +506,7 @@ class ProposalCenter(QtCore.QObject):
                     bits = []
                     if root.get("new_cp") is not None:
                         bits.append(f"Stockfish {fmt_cp(x, root['new_cp'])} {t('statt', 'instead of')} "
-                                    f"{fmt_cp(x, root['old_cp'])}")
+                                    f"{fmt_cp(x, root['old_cp'])}, + = {t('Weiß besser', 'White better')}")
                     if mm.get("new_games"):
                         bits.append(f"{mm['new_games']} {t('Meisterpartien', 'master games')}")
                     extra = f" ({' · '.join(bits)})" if bits else ""
@@ -620,7 +627,7 @@ class ProposalsPage(QtWidgets.QWidget):
         self.which = SegSwitch(["", ""])
         self.which.currentChanged.connect(lambda _i: self._show_tree())
         mid.addWidget(self.which, 0, QtCore.Qt.AlignHCenter)
-        self.board = BoardView(square_size=40, margin=20)
+        self.board = BoardView(square_size=32, margin=20)
         self.board.set_rounded(True)
         self.board.set_preferred_square(60)
         mid.addWidget(self.board, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignHCenter)
@@ -634,17 +641,18 @@ class ProposalsPage(QtWidgets.QWidget):
         self.path_lbl.setObjectName("hint")
         self.path_lbl.setWordWrap(True)
         mid.addWidget(self.path_lbl)
-        mid.addSpacing(10)
+        mid.addSpacing(4)
         self.rep_title = QtWidgets.QLabel("")
         self.rep_title.setObjectName("zugtitle")
         mid.addWidget(self.rep_title)
         self.rep_table = QtWidgets.QGridLayout()
         self.rep_table.setHorizontalSpacing(14)
-        self.rep_table.setVerticalSpacing(4)
+        self.rep_table.setVerticalSpacing(2)
         rtw = QtWidgets.QWidget()
         rtw.setLayout(self.rep_table)
+        rtw.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
         mid.addWidget(rtw)
-        self.rep_note = QtWidgets.QLabel("")
+        self.rep_note = WrapLabel()
         self.rep_note.setObjectName("hint")
         self.rep_note.setWordWrap(True)
         mid.addWidget(self.rep_note)
@@ -656,15 +664,15 @@ class ProposalsPage(QtWidgets.QWidget):
         # rechts
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(8)
-        self.eyebrow = QtWidgets.QLabel("")
+        self.eyebrow = WrapLabel()
         self.eyebrow.setObjectName("hint")
         self.eyebrow.setWordWrap(True)
         right.addWidget(self.eyebrow)
-        self.headline = QtWidgets.QLabel("")
+        self.headline = WrapLabel()
         self.headline.setObjectName("drilltitle")
         self.headline.setWordWrap(True)
         right.addWidget(self.headline)
-        self.warn_lbl = QtWidgets.QLabel("")
+        self.warn_lbl = WrapLabel()
         self.warn_lbl.setObjectName("propwarn")
         self.warn_lbl.setWordWrap(True)
         right.addWidget(self.warn_lbl)
@@ -673,8 +681,9 @@ class ProposalsPage(QtWidgets.QWidget):
         self.table.setVerticalSpacing(4)
         tw = QtWidgets.QWidget()
         tw.setLayout(self.table)
+        tw.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)   # Zeilen nie stauchen
         right.addWidget(tw)
-        self.table_note = QtWidgets.QLabel("")
+        self.table_note = WrapLabel()
         self.table_note.setObjectName("hint")
         self.table_note.setWordWrap(True)
         right.addWidget(self.table_note)
@@ -682,7 +691,7 @@ class ProposalsPage(QtWidgets.QWidget):
         self.tree_title.setObjectName("zugtitle")
         right.addWidget(self.tree_title)
         self.moves = MoveTextView(show_heads=False)
-        self.moves.setMinimumHeight(120)
+        self.moves.setMinimumHeight(90)
         self.moves.moveActivated.connect(self._on_move)
         right.addWidget(self.moves, 1)
         self.status_lbl = QtWidgets.QLabel("")
@@ -704,8 +713,13 @@ class ProposalsPage(QtWidgets.QWidget):
         self.later_btn.setObjectName("linkbtn")
         self.later_btn.setCursor(QtCore.Qt.PointingHandCursor)
         self.later_btn.clicked.connect(lambda: self._step(1))
-        for b in (self.adopt_btn, self.note_btn, self.reject_btn, self.undo_btn, self.reopen_btn):
-            right.addWidget(b)
+        right.addWidget(self.adopt_btn)
+        pair = QtWidgets.QHBoxLayout()      # nebeneinander: mehr Platz für die Zugliste
+        pair.addWidget(self.note_btn)
+        pair.addWidget(self.reject_btn)
+        right.addLayout(pair)
+        right.addWidget(self.undo_btn)
+        right.addWidget(self.reopen_btn)
         right.addWidget(self.later_btn, 0, QtCore.Qt.AlignHCenter)
         self.empty = QtWidgets.QLabel("")
         self.empty.setObjectName("hint")
@@ -720,7 +734,7 @@ class ProposalsPage(QtWidgets.QWidget):
         tp = getattr(self.win, "theory_page", None)
         self.win.stack.setCurrentIndex(14)
         if tp is not None:
-            tp.tabs.setCurrentWidget(tp.flow)
+            tp.open_flow()
 
     # ---------- Liste ----------
     def refresh(self, select_id: str | None = None) -> None:
@@ -840,8 +854,9 @@ class ProposalsPage(QtWidgets.QWidget):
         self.which.setLabel(0, t(f"Vorschlag {x['new_label']}", f"Proposal {x['new_label']}"))
         self.which.setLabel(1, t(f"Bisher {x['old_label']}", f"Current {x['old_label']}"))
         chapters = self.center.locate(x)["chapters"]
+        more_ch = f" +{len(chapters) - 2}" if len(chapters) > 2 else ""
         self.eyebrow.setText(f"{x['file']} · {t('gespeichert', 'saved')} {x['created_at'][:10]}"
-                             + (f"\n{t('Kapitel', 'Chapter')}: {', '.join(chapters)}" if chapters else
+                             + (f"\n{t('Kapitel', 'Chapter')}: {', '.join(chapters[:2])}{more_ch}" if chapters else
                                 "\n" + t("⚠ Stellung steht nicht mehr in der Datei — Vorschlag bleibt erhalten.",
                                          "⚠ Position no longer in the file — the proposal is kept.")))
         self.headline.setText(t(f"{x['new_label']} statt deinem {x['old_label']}?",
@@ -938,7 +953,7 @@ class ProposalsPage(QtWidgets.QWidget):
         lab.setAlignment(align | QtCore.Qt.AlignVCenter)
         return lab
 
-    MAX_REPLIES = 5
+    MAX_REPLIES = 4
 
     def _fill_replies(self, x: dict | None) -> None:
         """»Deine Abspiele«: jede vorbereitete Gegnerantwort nach beiden Zügen (Achim 2026-12-18)."""
@@ -969,29 +984,26 @@ class ProposalsPage(QtWidgets.QWidget):
             self.rep_table.addWidget(self._cell(b, bold=True), i, 1)
             self.rep_table.addWidget(self._cell(c, bold=i == 0), i, 2)
         self.rep_table.setColumnStretch(0, 1)
-        rest = rows[self.MAX_REPLIES:]
-        more = sum(r["new_cp"] is not None for r in rest)
+        if len(rows) > self.MAX_REPLIES:
+            self.rep_title.setText(t(f"Deine Abspiele ({self.MAX_REPLIES} von {len(rows)}, ungünstigste zuerst)",
+                                     f"Your lines ({self.MAX_REPLIES} of {len(rows)}, least favourable first)"))
+
+        def names(ucis, n=3):
+            shown = ", ".join(pr.move_label(after["new"], u) for u in ucis[:n])
+            return shown + (t(f" und {len(ucis) - n} weitere", f" and {len(ucis) - n} more") if len(ucis) > n else "")
         bits = []
         wrong = pr.opponent_mistakes(x)
         if wrong:
             opp = t("Schwarz", "Black") if x["color"] == "white" else t("Weiß", "White")
-            names = ", ".join(pr.move_label(after["new"], u) for u in wrong[:self.MAX_REPLIES])
-            names += " …" if len(wrong) > self.MAX_REPLIES else ""
             right = pr.move_label(after["new"], rep["best_new"]["uci"])
-            bits.append(t(f"Nach {x['new_label']} ein Fehler von {opp}: {names}. Richtig ist {right}.",
-                          f"A mistake by {opp} after {x['new_label']}: {names}. Correct is {right}."))
-        if more:
-            bits.append(t(f"Nicht gezeigt: {more} weitere, für dich nicht ungünstiger.",
-                          f"Not shown: {more} more, no worse for you."))
-        if len(rest) > more:
-            bits.append(t(f"Nicht gezeigt: {len(rest) - more}, nach {x['new_label']} nicht möglich.",
-                          f"Not shown: {len(rest) - more}, not possible after {x['new_label']}."))
-        open_ = pan.unanswered(x, self.center.known_own_moves(x)) if x["status"] == pr.OPEN else []
-        if open_:
-            names = ", ".join(pr.move_label(after["new"], r["uci"]) for r in open_[:self.MAX_REPLIES])
-            names += " …" if len(open_) > self.MAX_REPLIES else ""
-            bits.append(t(f"Nach {x['new_label']} in dieser Datei noch ohne eigene Antwort: {names}",
-                          f"No answer of your own in this file yet after {x['new_label']}: {names}"))
+            bits.append(t(f"Nach {x['new_label']} schwach für {opp}: {names(wrong)}. Am stärksten ist {right}.",
+                          f"Weak for {opp} after {x['new_label']}: {names(wrong)}. Strongest is {right}."))
+        open_ = [r["uci"] for r in pan.unanswered(x, self.center.known_own_moves(x))] if x["status"] == pr.OPEN else []
+        if len(open_) > 1 and len(open_) == sum(r["new_cp"] is not None for r in rows):
+            bits.append(t("Auf keines davon hast du in dieser Datei schon eine Antwort.",
+                          "You have no answer to any of them in this file yet."))
+        elif open_:
+            bits.append(t(f"Noch ohne eigene Antwort: {names(open_)}", f"No answer of your own yet: {names(open_)}"))
         self.rep_note.setText("\n".join(bits))
         self.rep_note.setVisible(bool(bits))
 
@@ -1025,8 +1037,8 @@ class ProposalsPage(QtWidgets.QWidget):
                  val((st.get("new") or {}).get("worst_cp")) if done else dash,
                  val((st.get("old") or {}).get("worst_cp")) if done else dash)]
         if done:
-            rows.append((t("dein Material danach", "your material then"), material_text(pr.material_change(x, "new")),
-                         material_text(pr.material_change(x, "old"))))
+            rows.append((t("dein Material danach", "your material then"), material_text(pr.material_balance(x, "new")),
+                         material_text(pr.material_balance(x, "old"))))
         for r, (a, b, c) in enumerate(rows):
             self.table.addWidget(cell(a, hint=r > 0, align=QtCore.Qt.AlignLeft), r, 0)
             self.table.addWidget(cell(b, bold=True), r, 1)

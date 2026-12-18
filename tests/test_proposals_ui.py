@@ -287,7 +287,7 @@ def test_lines_table_and_supplement_for_older_comparisons(tmp_path, monkeypatch)
     page = win.proposals_page
     texts = [page.rep_table.itemAt(i).widget().text() for i in range(page.rep_table.count())]
     assert "6.e5" in texts and "6.Nf3" in texts
-    assert "6.e5" in page.rep_note.text()
+    assert "Auf keines davon hast du" in page.rep_note.text()
     dlg = AdoptDialog(page, c, item, "Pirc A6a")
     assert any("Stockfish: 6…" in lab.text() for lab in dlg.findChildren(QtWidgets.QLabel))
     dlg.close()
@@ -333,7 +333,7 @@ def test_page_shows_white_view_and_warns(tmp_path, monkeypatch):
     cells = [page.rep_table.itemAt(i).widget().text() for i in range(page.rep_table.count())]
     assert "−2,14 Schwarz" in cells and "+0,98 Weiß" in cells and "+0,15" not in " ".join(cells)
     assert cells.index("7.dxc5\n+0,49 Weiß") < cells.index("7.Bh6")           # stärkste Antwort oben
-    assert "ein Fehler von Weiß: 7.h4, 7.Bh6. Richtig ist 7.dxc5" in page.rep_note.text()
+    assert "schwach für Weiß: 7.h4, 7.Bh6. Am stärksten ist 7.dxc5" in page.rep_note.text()
     warn = page.warn_lbl.text()
     assert "kostet dich einen Bauern" in warn and "nur 3 Meisterpartien" in warn and "nur Stockfish" in warn
     assert "Weiß steht besser" in page.table_note.text()

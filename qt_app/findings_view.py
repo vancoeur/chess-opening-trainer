@@ -15,7 +15,7 @@ from opening_trainer import theory_table as ttab
 from qt_app import fonts
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
-from qt_app.ui_blocks import RowList, SegSwitch
+from qt_app.ui_blocks import RowList, SegSwitch, WrapLabel
 from opening_trainer.comments import is_instructional
 
 BLUE, ORANGE = ARROW_BEST, ARROW_MINE
@@ -145,16 +145,21 @@ class FindingsFlow(QtWidgets.QWidget):
         self.eyebrow_name.setObjectName("steptitle")
         self.eyebrow_name.setWordWrap(True)
         right.addWidget(self.eyebrow_name)
-        self.headline = QtWidgets.QLabel("")
+        self.headline = WrapLabel()
         self.headline.setObjectName("drilltitle")
         self.headline.setWordWrap(True)
         self.headline.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.headline)
-        self.explain = QtWidgets.QLabel("")
+        self.explain = WrapLabel()
         self.explain.setObjectName("drillhint")
         self.explain.setWordWrap(True)
         self.explain.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         right.addWidget(self.explain)
+        self.warn_lbl = WrapLabel()
+        self.warn_lbl.setObjectName("propwarn")
+        self.warn_lbl.setWordWrap(True)
+        self.warn_lbl.setVisible(False)
+        right.addWidget(self.warn_lbl)
         self.card_best = self._card(BLUE)
         self.card_mine = self._card(ORANGE)
         right.addWidget(self.card_best[0])
@@ -171,7 +176,7 @@ class FindingsFlow(QtWidgets.QWidget):
         self.cmp_title.setObjectName("zugtitle")
         self.cmp_title.setWordWrap(True)
         right.addWidget(self.cmp_title)
-        self.cmp = QtWidgets.QLabel("")
+        self.cmp = WrapLabel()
         self.cmp.setObjectName("drillhint")
         self.cmp.setWordWrap(True)
         self.cmp.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
@@ -331,6 +336,7 @@ class FindingsFlow(QtWidgets.QWidget):
             w.setVisible(has)
         self.empty.setVisible(not has)
         if not has:
+            self.warn_lbl.setVisible(False)
             self.empty.setText(t("Keine eigenen Züge, die Stockfish besser findet.\n"
                                  "Fehlende Gegnerzüge und Variantenenden stehen in der Tabelle (»Alle Befunde als Tabelle«).",
                                  "No own moves that Stockfish finds better.\n"
@@ -356,14 +362,15 @@ class FindingsFlow(QtWidgets.QWidget):
                                 f"{best} might be better than your {mine}"))
         from qt_app.proposals_ui import sign_note
         depth = f" {t('Suchtiefe', 'Search depth')} {r.reached_depth}." if r.reached_depth else ""
-        self.explain.setText(t(f"{sign_note(b.turn == chess.WHITE)}{depth} Nur EIN Zug ohne "
-                               "Folgezüge — darum erst speichern und vergleichen.",
-                               f"{sign_note(b.turn == chess.WHITE)}{depth} Just ONE move without what "
-                               "follows — so save it first and compare."))
+        self.explain.setText(t(f"{sign_note(b.turn == chess.WHITE)}{depth} Nur EIN Zug, "
+                               "ohne Folgezüge.",
+                               f"{sign_note(b.turn == chess.WHITE)}{depth} Just ONE move, "
+                               "without what follows."))
         games = self._master_games(r)
         few = games.get(r.best_uci, 0) if games is not None else None
+        self.warn_lbl.setVisible(few is not None and few < 20)
         if few is not None and few < 20:
-            self.explain.setText(self.explain.text() + " " + t(
+            self.warn_lbl.setText(t(
                 f"⚠ {best} ist kaum erprobt (Meisterpartien: {few}).", f"⚠ {best} is hardly tested (master games: {few})."))
         for card, cap, mv, ev, uci in ((self.card_best, t("Vorschlag", "Proposal"), best, r.best_eval, r.best_uci),
                                        (self.card_mine, t("Dein Zug", "Your move"), mine, r.move_eval, r.move_uci)):
