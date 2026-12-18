@@ -68,6 +68,27 @@ class EngineAdapter:
             infos = [infos]
         return [(i["pv"][0], self._cp(i["score"])) for i in infos if i.get("pv")]
 
+    def single(self, board: chess.Board, move: chess.Move, nodes: int, tick=None) -> dict:
+        """EIN Zug für sich: leerer Speicher, fester Rechenumfang — jede Wiederholung ergibt dasselbe.
+        ``half``/``full`` = Bewertung nach der Hälfte und am Ende."""
+        if not getattr(self, "_fixed", False):
+            self.engine.configure({"Threads": 1, "Hash": 128})
+            self._fixed = True
+        half = full = None
+        pv, depth = [move], 0
+        with self.engine.analysis(board, chess.engine.Limit(nodes=nodes), root_moves=[move], game=object()) as an:
+            for i in an:
+                if tick is not None:
+                    tick(i.get("nodes", 0))
+                if "score" not in i or not i.get("pv") or i.get("lowerbound") or i.get("upperbound"):
+                    continue
+                full, pv, depth = self._cp(i["score"]), list(i["pv"]), i.get("depth", depth)
+                if half is None or i.get("nodes", 0) <= nodes // 2:
+                    half = full
+        if full is None:
+            raise RuntimeError("Stockfish hat keine Bewertung geliefert")
+        return {"half": half, "full": full, "pv": pv, "depth": depth}
+
     def evaluate(self, board: chess.Board, depth: int) -> int:
         return self._cp(self.engine.analyse(board, chess.engine.Limit(depth=depth))["score"])
 

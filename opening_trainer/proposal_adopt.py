@@ -27,7 +27,7 @@ import chess
 
 from opening_trainer import proposals as pr
 from opening_trainer.atomic_io import atomic_write_text
-from opening_trainer.pgn_writeback import write_chapter_back
+from opening_trainer.pgn_writeback import snapshot, write_chapter_back
 from opening_trainer.tree_sync import tree_move_paths
 
 MODE_SIDE = "variation"       # dein Zug bleibt Hauptzug
@@ -162,7 +162,7 @@ def adopt(item: dict, tree, pgn_path, backup_dir, mode: str = MODE_SIDE, max_pli
     added = {tuple(p["parent_path"]) + tuple(p["line"][:k]) for k in range(1, len(p["line"]) + 1)}
     if not before <= after or after - before != added:
         raise AdoptError("Zählprobe fehlgeschlagen — es wird nichts geschrieben")
-    res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
+    res = write_chapter_back(pgn_path, snapshot(tree), new_tree, backup_dir, make_backup=True)
     return {"chapter": tree.name, "parent_path": p["parent_path"], "added_uci": p["line"], "mode": mode,
             "file_after": _digest(pgn_path),
             "added_comments": added_comments,
@@ -232,7 +232,7 @@ def undo(item: dict, tree, pgn_path, backup_dir) -> dict:
     after = tree_move_paths(new_tree)
     if before - after != sub or not after <= before:
         raise AdoptError("Zählprobe fehlgeschlagen — es wird nichts geschrieben")
-    res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
+    res = write_chapter_back(pgn_path, snapshot(tree), new_tree, backup_dir, make_backup=True)
     if untouched and after == tree_paths_in(original, tree.name, tree.side, Path(pgn_path).name):
         atomic_write_text(pgn_path, original)           # Zeichen für Zeichen der Stand vor dem Aufnehmen
     return {"undone_at": pr.now_iso(), "backup": res.get("backup"), "removed": len(sub)}
@@ -248,10 +248,9 @@ def note(item: dict, tree, pgn_path, backup_dir) -> dict:
     text = f"[{_summary(item)}, vermerkt {pr.now_iso()[:10]}]"
     if f"[{_summary(item)}, vermerkt" in (old.comment or ""):
         raise AdoptError("Schon vermerkt")
-    before = tree_move_paths(tree)
     # ein früherer Vermerk zum selben Vorschlag (andere Zahlen, altes Vorzeichen) wird ersetzt, nicht verdoppelt
     head = f"[Vorschlag {item['new_label']} statt {item['old_label']}"
     rest = re.sub(re.escape(head) + r"[^\]]*, vermerkt [0-9-]+\]\s*", "", old.comment or "").strip()
     old.comment = f"{rest} {text}".strip()
-    res = write_chapter_back(pgn_path, before, new_tree, backup_dir, make_backup=True)
+    res = write_chapter_back(pgn_path, snapshot(tree), new_tree, backup_dir, make_backup=True)
     return {"chapter": tree.name, "comment": text, "backup": res.get("backup"), "at": pr.now_iso()}

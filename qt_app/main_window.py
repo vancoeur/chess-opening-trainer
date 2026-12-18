@@ -1640,10 +1640,9 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self.editor_tree
         if tr is None or tr.headers.get("_auto") != "1":
             return
-        from opening_trainer.pgn_writeback import _comments
-        from opening_trainer.tree_sync import tree_move_paths
+        from opening_trainer.pgn_writeback import snapshot
         if tr.id not in self._wb_state:
-            self._wb_state[tr.id] = (tree_move_paths(tr), _comments(tr))
+            self._wb_state[tr.id] = snapshot(tr)
 
     def _editor_decouple(self, tr) -> None:
         """Altes Verhalten: Auto-Baum wird dauerhafter Editor-Baum (Auto-Marke weg,
@@ -1679,18 +1678,16 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self.editor_tree
         if tr is None or tr.id not in self._wb_state or tr.headers.get("_auto") != "1":
             return
-        from opening_trainer.pgn_writeback import WritebackError, _comments, write_chapter_back
-        from opening_trainer.tree_sync import tree_move_paths
+        from opening_trainer.pgn_writeback import WritebackError, snapshot, write_chapter_back
         src_name = tr.headers.get("_source") or ""
         # Seite steht nicht in der Datei, sondern in der Seiten-Zuordnung je Kapitel
         if tr.side in ("white", "black", "none") and \
                 self.opening_sides.side_of(src_name, tr.name) != tr.side:
             self.opening_sides.set_side(src_name, tr.name, tr.side)
             self.opening_sides.save(self.sides_path)
-        before_paths, before_comments = self._wb_state[tr.id]
-        after = (tree_move_paths(tr), _comments(tr))
-        if after == (before_paths, before_comments):
-            return                                   # Züge + Kommentare unverändert
+        before, after = self._wb_state[tr.id], snapshot(tr)
+        if after["marks"] == before["marks"]:
+            return                                   # Züge, Kommentare und Zeichen unverändert
         path = self._source_file_for(src_name)
         try:
             if path is None:
@@ -1700,7 +1697,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 raise WritebackError(t("die Beispiel-Datei gehört zum Programm",
                                        "the sample file is part of the program"))
             first = path not in self._wb_backed_up
-            res = write_chapter_back(path, before_paths, tr, data_dir() / "PGN-Sicherungen",
+            res = write_chapter_back(path, before, tr, data_dir() / "PGN-Sicherungen",
                                      make_backup=first)
         except (WritebackError, OSError) as exc:
             self._editor_decouple(tr)

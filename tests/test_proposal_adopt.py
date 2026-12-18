@@ -85,9 +85,10 @@ def test_undo_refuses_when_the_variation_was_extended_meanwhile(tmp_path):
     t0 = mid[0]
     node = pa.find_node(t0, item["epd"], "b8c6")
     nc6 = t0.child_with_move(node.id, "b8c6")
+    from opening_trainer.pgn_writeback import snapshot, write_chapter_back
+    before = snapshot(t0)
     t0.add_child(nc6.id, "g1f3")                                      # selbst weitergeführt
-    from opening_trainer.pgn_writeback import write_chapter_back
-    write_chapter_back(f, tree_move_paths(mid[0]) - {tuple(t0.path_to(nc6.id)) + ("g1f3",)}, t0, tmp_path / "bak")
+    write_chapter_back(f, before, t0, tmp_path / "bak")
     now = import_pgn_text(f.read_text(encoding="utf-8"), "black", f.name)
     with pytest.raises(pa.AdoptError, match="erweitert"):
         pa.undo(item, now[0], f, tmp_path / "bak")

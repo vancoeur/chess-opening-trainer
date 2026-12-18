@@ -320,6 +320,22 @@ def opponent_mistakes(item: dict) -> list[str]:
 _PIECE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
 
 
+def material(board, color) -> int:
+    """Materialunterschied in Bauern aus Sicht von ``color``."""
+    return sum(_PIECE[p.piece_type] * (1 if p.color == color else -1) for p in board.piece_map().values())
+
+
+def settled(vals) -> int:
+    """Es zählt nur, was beim letzten ruhigen Halbzug UND am Ende gilt — ein laufender Abtausch zählt nicht."""
+    i = len(vals) - 1
+    while i > 0 and vals[i] != vals[i - 1]:
+        i -= 1
+    quiet, end = vals[i], vals[-1]
+    if i == 0:                              # nur Schlagen bis zum Schluss: es gilt das Ende
+        return end
+    return 0 if quiet * end <= 0 else min(quiet, end, key=abs)
+
+
 def material_balance(item: dict, key: str) -> int | None:
     """Dein Material am Ende der Hauptlinie gegenüber dem Gegner (in Bauern, − = du hast weniger).
     Es zählt nur, was beim letzten ruhigen Halbzug UND am Ende gilt — ein laufender Abtausch zählt nicht."""
@@ -328,24 +344,15 @@ def material_balance(item: dict, key: str) -> int | None:
         return None
     b = board_after(item["path_uci"])
     me = chess.WHITE if item["color"] == "white" else chess.BLACK
-
-    def balance():
-        return sum(_PIECE[p.piece_type] * (1 if p.color == me else -1) for p in b.piece_map().values())
-    vals = [balance()]
+    vals = [material(b, me)]
     while tree:
         mv = chess.Move.from_uci(tree[0]["uci"])
         if mv not in b.legal_moves:
             break
         b.push(mv)
-        vals.append(balance())
+        vals.append(material(b, me))
         tree = tree[0].get("children")
-    i = len(vals) - 1
-    while i > 0 and vals[i] != vals[i - 1]:
-        i -= 1
-    quiet, end = vals[i], vals[-1]
-    if i == 0:                              # nur Schlagen bis zum Schluss: es gilt das Ende
-        return end
-    return 0 if quiet * end <= 0 else min(quiet, end, key=abs)
+    return settled(vals)
 
 
 def material_cost(item: dict) -> int:

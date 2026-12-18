@@ -1273,6 +1273,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.master_more.setText(t(f"Alle {len(rows)} Stellungen in der Tabelle  ›",
                                        f"All {len(rows)} positions in the table  ›"))
 
+    def _check_findings(self) -> None:
+        if self.isVisible() and self.report is not None:
+            self.flow.refresh()
+
     def open_flow(self) -> None:
         self.flow.refresh()
         self.tabs.setCurrentIndex(2)
@@ -1309,14 +1313,21 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         have = self.report is not None
         if have:
             try:
-                n_open = sum(1 for r in self.flow._collect() if self.flow._is_open(r))
+                n_open, n_wait = self.flow.n_proposals()
             except Exception:  # noqa: BLE001 — nur Anzeige
-                n_open = 0
-            self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung." if n_open > 1 else "1 Befund wartet auf deine Entscheidung.",
-                                  f"{n_open} findings are waiting for your decision." if n_open > 1 else "1 finding is waiting for your decision.") if n_open else
+                n_open = n_wait = 0
+            if n_wait:
+                self.s3_sub.setText(t(f"{n_open} geprüfte Vorschläge, {n_wait} Befunde noch zu prüfen.",
+                                      f"{n_open} checked proposals, {n_wait} findings still to be checked."))
+            else:
+                self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung." if n_open > 1 else "1 Befund wartet auf deine Entscheidung.",
+                                      f"{n_open} findings are waiting for your decision." if n_open > 1 else "1 finding is waiting for your decision.") if n_open else
+                                t("Kein anderer Zug hat die Prüfung bestanden — Einzelheiten unter »Zur Info«.",
+                                  "No other move passed the check — details under »For info«.") if self.flow.items else
                                 t("Keine eigenen Züge zu prüfen — Gegnerzüge und Variantenenden stehen in der Tabelle.", "No own moves to review — opponent moves and variation ends are in the table."))
             if getattr(self, "_sel_auto", None) != id(self.report):
                 self._sel_auto = id(self.report)
+                QtCore.QTimer.singleShot(1500, self._check_findings)     # gleich nach der Analyse prüfen
                 self.sel_box.setVisible(not done1)
         else:
             self.s3_sub.setText(t("Hier erscheinen Brett, Filter und Vorschläge, sobald es Befunde gibt.",
@@ -1562,11 +1573,19 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         dlg.open()
 
     # ---------- Referenzanalyse ----------
+    def _make_room(self) -> None:
+        """Nie zwei Rechnungen zugleich: die Hintergrund-Prüfung der Befunde macht Platz."""
+        center = getattr(self.win, "proposal_center", None)
+        if center is not None:
+            center.checker.busy = lambda: self._thread is not None
+            center.checker.pause()
+
     def start_reference(self) -> None:
         obj = getattr(self, "shown_obj", None)
         if obj is None or self._thread is not None or self.report is None:
             return
         profile = self.win.engine_settings.profile("referenz")
+        self._make_room()
         self._thread = QtCore.QThread(self)
         key = getattr(obj, "position_key", "")
         pos = next((p for p in self.report.positions if p.get("position_key") == key), None)
@@ -1616,6 +1635,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.table.setRowCount(0)
         self._running_progress = th.Progress(total=plan.total, state=th.STATE_RUNNING)
         self._clock.start()
+        self._make_room()
         self._thread = QtCore.QThread(self)
         self._pending_meta = {"sources": tx.source_entries(self.source_paths(trees).values()),
                               "pgn_validation": {"released": True, "strict": True, "text": text}}

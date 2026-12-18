@@ -32,6 +32,10 @@ class FakeEngine:
     def evaluate(self, board, depth):
         return len(board.move_stack)
 
+    def single(self, board, move, nodes, tick=None):
+        cp = {"b8c6": 120, "e8g8": 0}.get(move.uci(), 20)
+        return {"half": cp, "full": cp, "pv": [move], "depth": 1}
+
 
 def _md5(p):
     return hashlib.md5(p.read_bytes()).hexdigest()
@@ -232,6 +236,13 @@ def test_save_button_says_why_it_is_locked_and_study_material_comes_last(tmp_pat
                            {"position_key": "b", "occurrences": [occ("Model Game Pirc"), occ("Pirc A6b")]},
                            {"position_key": "k1", "occurrences": [occ("Pirc A6a")]}]
     tp.report.own = [teach, both, own]
+    from opening_trainer import finding_check as fc
+    win.proposal_center.checker.settings = fc.Settings(nodes=10)
+    flow.items = flow._collect()
+    flow._show(own)
+    assert not flow.take_btn.isEnabled() and "geprüft" in flow.take_btn.text()      # erst prüfen, dann speichern
+    flow.start_checks()
+    assert win.proposal_center.checker.wait_idle(20000)
     assert [r.position_key for r in flow._collect()] == ["b", "k1", "t"]
     flow._show(teach)
     assert not flow.take_btn.isEnabled()
@@ -337,3 +348,124 @@ def test_page_shows_white_view_and_warns(tmp_path, monkeypatch):
     warn = page.warn_lbl.text()
     assert "kostet dich einen Bauern" in warn and "nur 3 Meisterpartien" in warn and "nur Stockfish" in warn
     assert "Weiß steht besser" in page.table_note.text()
+
+
+# ---------- Sicherheitsprüfung im Hintergrund (Redteam 2026-12-18) ----------
+class _Slow(FakeEngine):
+    """Rechnet, bis die Engine geschlossen wird — wie Stockfish mitten in einer langen Suche."""
+    live = []
+
+    def __init__(self):
+        import threading
+        self.gone = threading.Event()
+        _Slow.live.append(self)
+
+    def close(self):
+        self.gone.set()
+
+    def single(self, board, move, nodes, tick=None):
+        if not self.gone.wait(20):
+            raise AssertionError("Engine wurde nicht geschlossen")
+        raise RuntimeError("engine process died unexpectedly (exit code: -9)")
+
+
+def _flow(tmp_path, monkeypatch, rows):
+    from opening_trainer import theory as th
+    win, pgn, _data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    monkeypatch.setattr(tp, "_ch", lambda ch, *a: ch)
+    monkeypatch.setattr(tp.flow, "_master_games", lambda r: None)
+    del tp.flow.refresh                                 # hier zählt die echte Liste
+    for r in rows:
+        r.priority = th.PRIO_CHECK
+    tp.report.own = list(rows)
+    tp.report.positions = [{"position_key": k, "occurrences": [{"chapter": "Pirc A6a", "path": "p", "history_uci": PATH}]}
+                           for k in {r.position_key for r in rows}]
+    return win, tp.flow, win.proposal_center.checker
+
+
+def _until(cond, s=10):
+    import time
+    end = time.monotonic() + s
+    while not cond() and time.monotonic() < end:
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.AllEvents, 20)
+        time.sleep(0.005)
+    return cond()
+
+
+def test_stopping_a_running_check_is_immediate_and_it_is_repeated(tmp_path, monkeypatch):
+    import time
+    win, flow, ck = _flow(tmp_path, monkeypatch, [_own("a", "Pirc A6a", 90)])
+    win.proposal_center.engine_factory = _Slow
+    _Slow.live.clear()
+    flow.refresh()
+    assert _until(lambda: _Slow.live and ck._engine is not None) and ck.running
+    t0 = time.monotonic()
+    ck.pause()                                          # z. B. Theorieanalyse beginnt
+    ck.want()                                           # eine neue Anforderung verdrängt ihn nicht
+    win.proposal_center.engine_factory = FakeEngine
+    assert ck.wait_idle(8000) and time.monotonic() - t0 < 6
+    assert not ck.failed and ck.result(flow.items[0].fen, "e8g8") is not None
+    ck.store.items.clear()
+    win.proposal_center.engine_factory = _Slow
+    flow.refresh()
+    assert _until(lambda: ck._engine is not None)
+    t0 = time.monotonic()
+    win.proposal_center.shutdown()
+    assert time.monotonic() - t0 < 2 and ck.running is None and ck._thread is None
+    win.proposal_center.engine_factory = FakeEngine
+    flow.refresh()                                      # nach dem Sprachwechsel geht es weiter
+    assert ck.wait_idle(8000) and flow._state(flow.items[0]) == "vorschlag"
+
+
+def test_result_in_the_background_never_swaps_the_finding_you_look_at(tmp_path, monkeypatch):
+    a, b = _own("a", "Pirc A6a", 90), _own("b", "Pirc A6a", 70)
+    b.move_uci, b.move_san = "a7a6", "a6"
+    win, flow, ck = _flow(tmp_path, monkeypatch, [a, b])
+    monkeypatch.setattr(ck, "want", lambda jobs: None)
+    monkeypatch.setattr(flow, "isVisible", lambda: True)
+    flow.refresh()
+    flow.seg.setCurrentIndex(1)
+    flow.refill()
+    assert flow.cur.position_key == "a"
+    del ck.want
+    ck.want([(a.fen, a.move_uci, ["b8c6"])])            # a besteht und wechselt die Liste
+    assert ck.wait_idle(8000) and flow._state(a) == "vorschlag"
+    assert flow.cur.position_key == "a"
+    flow.keep()
+    assert not flow._is_open(a) and flow._is_open(b)
+
+
+def test_two_own_moves_in_one_position_are_two_findings_and_can_be_reopened(tmp_path, monkeypatch):
+    a, b = _own("p", "Pirc A6a", 90), _own("p", "Pirc A6a", 70)
+    b.move_uci, b.move_san = "a7a6", "a6"
+    win, flow, ck = _flow(tmp_path, monkeypatch, [a, b])
+    flow.refresh()
+    assert ck.wait_idle(8000) and len(flow.items) == 2
+    flow._show(flow._view(a))
+    flow.keep()
+    assert not flow._is_open(a) and flow._is_open(b)
+    flow._show(flow._view(a))
+    assert flow.keep_btn.text() in ("Wieder öffnen", "Reopen")
+    flow.keep()
+    assert flow._is_open(a)
+    b.move_uci, b.move_san = "b8c6", "Nc6"              # der bessere Zug ist schon vorbereitet
+    flow._own_of = None
+    assert flow._state(a) == "info" and "Nc6" in flow._reason(flow._view(a), flow._check(a))
+
+
+def test_failed_check_says_so_and_can_be_repeated(tmp_path, monkeypatch):
+    win, flow, ck = _flow(tmp_path, monkeypatch, [_own("a", "Pirc A6a", 90)])
+
+    class Broken(FakeEngine):
+        def single(self, *a, **k):
+            raise RuntimeError("exit code: -9")
+    win.proposal_center.engine_factory = Broken
+    flow.refresh()
+    assert ck.wait_idle(8000)
+    flow.refill()
+    flow._show(flow._view(flow.items[0]))
+    assert flow._state(flow.items[0]) == "fehler" and "-9" not in flow.warn_lbl.text()
+    win.proposal_center.engine_factory = FakeEngine
+    flow.take()
+    assert ck.wait_idle(8000) and flow._state(flow.items[0]) == "vorschlag"

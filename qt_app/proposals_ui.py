@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import time
 from pathlib import Path
 
@@ -93,6 +94,9 @@ def material_warning(item: dict) -> str:
              f"⚠ {lab} costs you material worth {-n} pawns (main line).")
 
 
+_RUN = itertools.count(1)
+
+
 class _Worker(QtCore.QObject):
     finished = QtCore.Signal(str, object)
     failed = QtCore.Signal(str, str)
@@ -100,7 +104,8 @@ class _Worker(QtCore.QObject):
 
     def __init__(self, pid: str, fn) -> None:
         super().__init__()
-        self.pid, self._fn, self._stop = pid, fn, False
+        # eindeutige Nummer: eine verspätete Meldung eines abgebrochenen Laufs zählt nie für den nächsten
+        self.pid, self._fn, self._stop = f"{pid}#{next(_RUN)}", fn, False
 
     def stop(self) -> None:
         self._stop = True
@@ -113,7 +118,7 @@ class _Worker(QtCore.QObject):
             self.failed.emit(self.pid, "")
             return
         except Exception as exc:  # noqa: BLE001
-            self.failed.emit(self.pid, f"{type(exc).__name__}: {exc}")
+            self.failed.emit(self.pid, "" if self._stop else f"{type(exc).__name__}: {exc}")
             return
         self.finished.emit(self.pid, res)
 
@@ -132,12 +137,15 @@ class ProposalCenter(QtCore.QObject):
         self._queue: list[str] = []
         self._thread = None
         self._worker = None
+        self._engine = None
         self.running_id: str | None = None
         self.running_step = 0
         self.message = ""
         self.engine_factory = None          # Tests: Ersatz-Engine
         self.masters_override = None        # Tests: Ersatz-Meisterdaten
         self.settings = pan.Settings()
+        from qt_app.finding_checker import FindingChecker
+        self.checker = FindingChecker(self)
 
     # ---------- Dateien ----------
     def path(self) -> Path:
@@ -238,6 +246,7 @@ class ProposalCenter(QtCore.QObject):
             if x["status"] == pr.OPEN and (an.get("state") in (pr.AN_WAITING, pr.AN_RUNNING)
                                            or self._needs_replies(x)):
                 self.enqueue(x["id"])
+        self.checker.want()               # gespeicherte Vorschläge ohne Sicherheitsprüfung nachprüfen
 
     def _needs_replies(self, x: dict) -> bool:
         """Fertiger Vergleich, aber »Deine Abspiele« fehlen (vor dem 18.12.2026 gerechnet) oder die
@@ -292,6 +301,26 @@ class ProposalCenter(QtCore.QObject):
 
         return masters, store_fresh
 
+    def open_engine(self, color):
+        """(Engine, Adapter aus Sicht von ``color``, Schließen) — in Tests die Ersatz-Engine."""
+        if self.engine_factory is not None:
+            eng = self.engine_factory()
+            return eng, eng, lambda: None
+        import chess.engine
+
+        from qt_app.engine import find_stockfish
+        sf = find_stockfish()
+        if sf is None:
+            raise RuntimeError(t("Stockfish nicht gefunden", "Stockfish not found"))
+        eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+
+        def close():
+            try:
+                eng.quit()
+            except Exception:  # noqa: BLE001
+                pass
+        return eng, pan.EngineAdapter(eng, color), close
+
     def _next(self) -> None:
         if self._thread is not None or getattr(self.win, "_threads_stopped", False):
             return
@@ -306,34 +335,23 @@ class ProposalCenter(QtCore.QObject):
         color = chess.WHITE if item["color"] == "white" else chess.BLACK
         his = pan.merged_continuation(self.trees_of(item["file"], side=item["color"]), item["epd"], item["old_uci"])
         masters, store_fresh = self._masters_fn()
-        settings, factory = self.settings, self.engine_factory
+        settings = self.settings
         snapshot = dict(item)
         only_replies = self._needs_replies(item)
 
         def job(should_stop, progress):
-            import chess.engine
-            if factory is not None:
-                eng = factory()
-            else:
-                from qt_app.engine import find_stockfish
-                sf = find_stockfish()
-                if sf is None:
-                    raise RuntimeError(t("Stockfish nicht gefunden", "Stockfish not found"))
-                eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+            self._engine, adapter, close = self.open_engine(color)
             try:
-                adapter = pan.EngineAdapter(eng, color) if factory is None else eng
                 if only_replies:
                     return dict(snapshot["analysis"],
                                 replies=pan.replies(snapshot, adapter, his, settings, should_stop, progress))
                 return pan.analyse(snapshot, adapter, masters, his, settings, should_stop, progress)
             finally:
+                self._engine = None
                 store_fresh()
-                if factory is None:
-                    try:
-                        eng.quit()
-                    except Exception:  # noqa: BLE001
-                        pass
+                close()
 
+        self.checker.pause()                # nie zwei Rechnungen zugleich
         self.running_id, self.running_step = pid, 0
         if not only_replies:                # ein fertiger Vergleich bleibt stehen, bis die Abspiele da sind
             self.store.set_analysis(pid, {"state": pr.AN_RUNNING})
@@ -360,12 +378,18 @@ class ProposalCenter(QtCore.QObject):
         self.running_id = None
 
     def _done(self, pid: str, res) -> None:
+        if self._worker is None or pid != self._worker.pid:
+            return                          # verspätete Meldung nach dem Abbruch
+        pid = self.running_id
         self._teardown()
         self.store.set_analysis(pid, res)
         self.save()
         self._next()
 
     def _failed(self, pid: str, msg: str) -> None:
+        if self._worker is None or pid != self._worker.pid:
+            return
+        pid = self.running_id
         self._teardown()
         if ((self.store.get(pid) or {}).get("analysis") or {}).get("state") == pr.AN_DONE:
             pass                            # nur die Abspiele fehlten: der fertige Vergleich bleibt
@@ -386,15 +410,23 @@ class ProposalCenter(QtCore.QObject):
         return self._thread is None
 
     def shutdown(self) -> None:
+        self.checker.shutdown()
         self._queue.clear()
         if self._worker is not None:
             self._worker.stop()
+        eng = self._engine
+        if eng is not None and hasattr(eng, "close"):
+            try:
+                eng.close()                 # sonst wartet das Fenster auf das Ende der Suche
+            except Exception:  # noqa: BLE001
+                pass
         if self._thread is not None:
             self._thread.quit()
             if not self._thread.wait(15000):
                 self._thread.terminate()
                 self._thread.wait()
-            self._thread = None
+        self._thread = self._worker = self._engine = None
+        self.running_id = None
 
     # ---------- Entscheidungen ----------
     def _source_path(self, file: str) -> Path:
@@ -573,6 +605,7 @@ class ProposalsPage(QtWidgets.QWidget):
         self.cur: dict | None = None
         self._build()
         self.center.changed.connect(self._on_changed)
+        self.center.checker.changed.connect(self._on_changed)
         self.center.stepped.connect(self._on_step)
         self._shown = None
 
@@ -758,6 +791,23 @@ class ProposalsPage(QtWidgets.QWidget):
         an = (x or {}).get("analysis") or {}
         return x and (x["id"], x["status"], an.get("state"), an.get("at"))
 
+    def _single(self, x: dict):
+        """(neuer Zug, dein Zug) aus der Sicherheitsprüfung — überall dieselben Zahlen."""
+        ev = (self.center.checker.result(pr.board_after(x["path_uci"]).fen(), x["old_uci"]) or {}).get("evals") or {}
+        return (ev[x["new_uci"]][1], ev[x["old_uci"]][1]) if x["new_uci"] in ev and x["old_uci"] in ev else None
+
+    def _check_text(self, x: dict) -> str:
+        """Vorschläge aus der Zeit vor der Sicherheitsprüfung (oder »trotzdem« gespeichert) kennzeichnen."""
+        res = self.center.checker.result(pr.board_after(x["path_uci"]).fen(), x["old_uci"])
+        if x["status"] != pr.OPEN or res is None or (res["state"] == "vorschlag" and res["new"] == x["new_uci"]):
+            return ""
+        if (x.get("status") == pr.OPEN) and x["new_uci"] in res["evals"]:
+            gap = (res["evals"][x["new_uci"]][1] - res["evals"][x["old_uci"]][1]) / 100
+            num = f"{gap:+.2f}".replace(".", ",") if t("d", "e") == "d" else f"{gap:+.2f}"
+            return t(f"⚠ Erfüllt die Regeln für Vorschläge nicht (Abstand {num}). {x['old_label']} kann bleiben.",
+                     f"⚠ Does not meet the rules for proposals (gap {num}). {x['old_label']} can stay.")
+        return t("⚠ Erfüllt die Regeln für Vorschläge nicht.", "⚠ Does not meet the rules for proposals.")
+
     def _status_line(self, x: dict) -> str:
         an = x.get("analysis") or {}
         st = an.get("state")
@@ -768,6 +818,9 @@ class ProposalsPage(QtWidgets.QWidget):
             return t("nur Lehrmaterial", "study material only")
         if st == pr.AN_DONE:
             r = an.get("root") or {}
+            ev = self._single(x)
+            if ev:
+                r = {"new_cp": ev[0], "old_cp": ev[1]}
             return f"Stockfish {fmt_cp(x, r.get('new_cp'))} {t('statt', 'vs')} {fmt_cp(x, r.get('old_cp'))}"
         if st == pr.AN_FAILED:
             return t("Vergleich fehlgeschlagen", "Comparison failed")
@@ -790,9 +843,10 @@ class ProposalsPage(QtWidgets.QWidget):
             chap = (loc["chapters"][0] if loc["chapters"] else t("nicht mehr in der Datei", "no longer in the file"))
             more = f" +{len(loc['chapters']) - 1}" if len(loc["chapters"]) > 1 else ""
             moves = f"{x['new_label']} {t('statt', 'instead of')} {x['old_label']}"
-            subs = [moves, self._status_line(x)] if x.get("instructional") else \
-                [moves, f"{chap}{more}", self._status_line(x)]
-            self.list.add_row(name, subs, data=x["id"])
+            head = (x.get("chapters") or [name])[0] if x.get("instructional") else \
+                f"{chap}{more}" if loc["chapters"] else name
+            subs = [moves, self._status_line(x)] + ([name] if head != name else [chap] if not loc["chapters"] else [])
+            self.list.add_row(head, subs, data=x["id"])
         self.list.blockSignals(False)
         n_open = self.center.counts()
         self.attach_lbl.setText(t(f"{n_open} offen. Gespeichert als Anhang im Datenordner, Ordner »{pr.FOLDER_NAME}« "
@@ -833,7 +887,7 @@ class ProposalsPage(QtWidgets.QWidget):
         self.empty.setVisible(not has)
         self._fill_table(x)
         self._fill_replies(x)
-        warn = "\n".join(w for w in (material_warning(x), master_warning(x)) if w) if has else ""
+        warn = "\n".join(w for w in (material_warning(x), master_warning(x), self._check_text(x)) if w) if has else ""
         self.warn_lbl.setText(warn)
         self.warn_lbl.setVisible(bool(warn))
         if not has:
@@ -1024,10 +1078,14 @@ class ProposalsPage(QtWidgets.QWidget):
 
         def val(cp):
             return f"{fmt_cp(x, cp)} {side_word(x, cp)}".strip()
+        single = self._single(x)                # dieselben Zahlen wie auf der Befundseite
+        if single:
+            root = dict(root, new_cp=single[0], old_cp=single[1])
         rows = [("", x["new_label"], x["old_label"]),
-                (t(f"Stockfish (Tiefe {root.get('depth', self.center.settings.root_depth)})",
+                (t("Stockfish (einzeln gerechnet)", "Stockfish (each on its own)") if single else t(f"Stockfish (Tiefe {root.get('depth', self.center.settings.root_depth)})",
                    f"Stockfish (depth {root.get('depth', self.center.settings.root_depth)})"),
-                 val(root.get("new_cp")) if done else dash, val(root.get("old_cp")) if done else dash),
+                 val(root.get("new_cp")) if done or single else dash,
+                 val(root.get("old_cp")) if done or single else dash),
                 (t("Meisterpartien", "Master games"),
                  str(mm.get("new_games", 0)) if done else dash, str(mm.get("old_games", 0)) if done else dash),
                 (t(f"nach {h} Zügen (Hauptlinie)", f"after {h} moves (main line)"),
