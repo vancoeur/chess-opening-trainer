@@ -183,3 +183,11 @@ def test_old_take_decisions_become_open_proposals_with_backup(tmp_path, monkeypa
     assert win.proposal_center.migrate_legacy(tp) == []             # nur einmal
     # »Neue Fassung« bietet nichts mehr an
     assert not [p for p in tp.rev_state.proposals if p["status"] == rc.CONFIRMED]
+
+
+def test_continuation_is_numbered_like_a_book():
+    import chess
+    from qt_app.findings_view import _numbered_line
+    black = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    assert _numbered_line(black, ("e5", "Nf3", "Nc6", "Bb5"), 1, 7) == "2.Nf3 Nc6 3.Bb5"
+    assert _numbered_line(chess.STARTING_FEN, ("e4", "e5", "Nf3"), 1, 7) == "1…e5 2.Nf3"

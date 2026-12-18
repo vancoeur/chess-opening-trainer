@@ -443,13 +443,15 @@ class RevisionPanelMixin:
 
     def _choose_occurrence(self, occs: list, obj=None):
         """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
-        items = [f"{self._ch(o['chapter'])} · {ttab.book_path(o['path']) or t('(Start)', '(start)')}" for o in occs]
+        items = [self._ch(o["chapter"]) for o in occs]
+        if len(set(items)) < len(items) or len({o["path"] for o in occs}) > 1:   # Zugfolge nur, wenn sie unterscheidet
+            items = [f"{n} · {ttab.book_path(o['path']) or t('(Start)', '(start)')}" for n, o in zip(items, occs)]
         cur = next((k for k, o in enumerate(occs) if obj is not None and o["chapter"] == getattr(obj, "chapter", None)
                     and o["path"] == getattr(obj, "path", None)), 0)
         item, ok = QtWidgets.QInputDialog.getItem(
-            self, t("Fundstelle wählen", "Choose occurrence"),
-            t("Diese Stellung kommt mehrfach vor. Für welche Fundstelle gilt der Vorschlag?",
-              "This position occurs several times. Which occurrence is the proposal for?"), items, cur, False)
+            self, t("Kapitel wählen", "Choose chapter"),
+            t("Diese Stellung kommt mehrfach vor. Zu welchem Kapitel gehört der Vorschlag?",
+              "This position occurs several times. Which chapter is the proposal for?"), items, cur, False)
         return occs[items.index(item)] if ok and item in items else None
 
     def _choose_chapter(self, chapter: str, cands: list):

@@ -11,6 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from opening_trainer import revision as rv
 from opening_trainer import revision_changes as rc
 from opening_trainer import theory as th
+from opening_trainer import theory_table as ttab
 from qt_app import fonts
 from qt_app.board_view import ARROW_BEST, ARROW_MINE, BoardView
 from qt_app.i18n import t
@@ -28,6 +29,17 @@ def _num(x: float) -> str:
 def _move_label(fen: str, san: str) -> str:
     b = chess.Board(fen)
     return f"{b.fullmove_number}.{san}" if b.turn == chess.WHITE else f"{b.fullmove_number}...{san}"
+
+
+def _numbered_line(fen: str, sans, start: int, stop: int) -> str:
+    """Ausschnitt einer Fortsetzung mit Zugnummern wie im Buch: »7.Nd1 c5 8.g4 Nc6«."""
+    b = chess.Board(fen)
+    ply = 2 * b.fullmove_number - (2 if b.turn == chess.WHITE else 1)
+    out = []
+    for k, san in enumerate(sans[start:stop], start):
+        no, white = (ply + k) // 2 + 1, (ply + k) % 2 == 0
+        out.append(f"{no}.{san}" if white else san if out else f"{no}…{san}")
+    return " ".join(out)
 
 
 class FindingsFlow(QtWidgets.QWidget):
@@ -360,8 +372,8 @@ class FindingsFlow(QtWidgets.QWidget):
                 pv = c.pv_san
                 break
         self.cont_title.setText(t(f"So könnte es nach {best} weitergehen", f"How it could go after {best}"))
-        self.cont.setText("   ".join(pv[1:7]) if len(pv) > 1 else "—")
-        self.path_lbl.setText(r.path or "")
+        self.cont.setText(_numbered_line(r.fen, pv, 1, 7) if len(pv) > 1 else "—")
+        self.path_lbl.setText(ttab.book_path(r.path or ""))
         self.take_btn.setText(t("Als Vorschlag speichern", "Save as proposal"))
         self.keep_btn.setText(t(f"{mine} behalten (Befund schließen)", f"Keep {mine} (close finding)"))
         teaching = is_instructional(r.chapter or "")
@@ -464,10 +476,8 @@ class FindingsFlow(QtWidgets.QWidget):
         pg.rev_state.set_status(r.position_key, "vorschlag_gespeichert", "")
         pg.save_rev_state()
         self.refresh()
-        self.saved_lbl.setText(t(f"✓ {item['new_label']} als Vorschlag gespeichert — deine Datei ist unverändert. "
-                                 "Ansehen unter »Offene Vorschläge«.",
-                                 f"✓ {item['new_label']} saved as a proposal — your file is unchanged. "
-                                 "See »Open proposals«."))
+        self.saved_lbl.setText(t(f"✓ {item['new_label']} gespeichert, Datei unverändert.",
+                                 f"✓ {item['new_label']} saved, file unchanged."))
 
     def keep(self) -> None:
         r = self.cur
