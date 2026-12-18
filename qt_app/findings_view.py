@@ -263,7 +263,7 @@ class FindingsFlow(QtWidgets.QWidget):
         (In welches Kapitel aufgenommen wird, fragt erst »Aufnehmen«.)"""
         if len({tuple(o["history_uci"]) for o in occs}) != 1:
             return False
-        files = [{c[0] for c in self.page._chapter_candidates(o["chapter"], o["history_uci"])} for o in occs]
+        files = self.page._files_of(occs)
         return all(len(f) == 1 for f in files) and len(set().union(*files)) == 1
 
     def _teaching(self, r) -> bool:

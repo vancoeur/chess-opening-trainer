@@ -258,12 +258,12 @@ def test_no_chapter_question_when_every_choice_gives_the_same_proposal(tmp_path,
     tp.report.positions[0]["occurrences"] = [occ("Pirc A6a"), occ("Pirc A6b")]
     asked = []
     monkeypatch.setattr(tp, "_choose_occurrence", lambda occs, obj=None: asked.append(1))
-    monkeypatch.setattr(tp, "_chapter_candidates", lambda ch, h: [(pgn, 0, "")])
+    monkeypatch.setattr(tp, "_files_of", lambda occs: [{pgn} for _o in occs])
     tp.flow.take()
     assert not asked and len(win.proposal_center.store.items) == 1
     assert win.proposal_center.wait_idle(20000)
     # zwei Dateien oder verschiedene Zugfolgen: weiterhin fragen
-    monkeypatch.setattr(tp, "_chapter_candidates", lambda ch, h: [(ch, 0, "")])
+    monkeypatch.setattr(tp, "_files_of", lambda occs: [{o["chapter"]} for o in occs])
     assert not tp.flow._same_proposal([occ("Pirc A6a"), occ("Pirc A6b")])
     assert not tp.flow._same_proposal([occ("Pirc A6a"), occ("Pirc A6a", PATH[:-1])])
 
@@ -291,3 +291,30 @@ def test_lines_table_and_supplement_for_older_comparisons(tmp_path, monkeypatch)
     dlg = AdoptDialog(page, c, item, "Pirc A6a")
     assert any("Stockfish: 6…" in lab.text() for lab in dlg.findChildren(QtWidgets.QLabel))
     dlg.close()
+
+
+def test_lines_follow_the_file_and_the_board_stays_where_you_are(tmp_path, monkeypatch):
+    """Redteam 18.12.: neue Antwort in der Datei -> nachrechnen; Hintergrund setzt das Brett nicht zurück."""
+    win, pgn, _data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    tp.flow.take()
+    c = win.proposal_center
+    assert c.wait_idle(20000)
+    [item] = c.store.items
+    win.show()
+    win._open_proposals_page(item["id"])
+    page = win.proposals_page
+    assert c._thread is None                              # nichts zu tun: keine neue Rechnung
+    page.board.set_board(chess.Board())                   # du bist gerade woanders auf dem Brett
+    here = page.board.board.fen()
+    pgn.write_text(pgn.read_text(encoding="utf-8")
+                   + '\n[Event "Pirc A6d"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Bc4 Bg7 5. Qe2 O-O 6. Bg5 *\n',
+                   encoding="utf-8")
+    win._sync_auto_trees()
+    win.opening_sides.set_side(pgn.name, "Pirc A6d", "black")
+    win._sync_auto_trees()
+    c.resume()
+    assert c.wait_idle(20000)
+    assert "c1g5" in {x["uci"] for x in item["analysis"]["replies"]["rows"]}
+    assert page.board.board.fen() == here
+    win.hide()

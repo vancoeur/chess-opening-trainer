@@ -441,6 +441,22 @@ class RevisionPanelMixin:
                 out.append((p, i, rc.chapter_fingerprint(raw, games, i, p.name)))
         return out
 
+    def _files_of(self, occs: list) -> list[set]:
+        """Je Fundstelle die Quelldateien, in denen ihr Kapitel steht. Jede Datei wird nur einmal gelesen;
+        bei nur einer Quelldatei gar nicht."""
+        paths = [Path(e.get("path", "")) for e in (self.report.sources or [])]
+        if len(paths) == 1:
+            return [{paths[0]} for _o in occs]
+        out = [set() for _o in occs]
+        for p in paths:
+            if not p.is_file():
+                continue
+            games = rc.read_games(p.read_bytes().decode("utf-8", "replace"))
+            for k, o in enumerate(occs):
+                if rc.locate_chapters(games, o["chapter"], o["history_uci"], p.name):
+                    out[k].add(p)
+        return out
+
     def _choose_occurrence(self, occs: list, obj=None):
         """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
         items = [self._ch(o["chapter"]) for o in occs]

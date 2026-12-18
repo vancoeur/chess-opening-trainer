@@ -110,3 +110,14 @@ def test_reply_that_is_impossible_after_the_new_move_and_unanswered_lines():
     assert pa.unanswered(item, {}, ["e4e5", "g8f6", "e5f6"]) == []           # kommt beim Aufnehmen dazu
     b = pr.board_after(path + ["e4e5", "g8f6"])
     assert pa.unanswered(item, {b.epd(): {"e5f6"}}) == []                    # schon beantwortet
+
+
+def test_strongest_reply_never_contradicts_the_rows():
+    class Moody(FakeEngine):                                 # vorher anders bewertet als nachher
+        def multipv(self, board, n, depth, root_moves=None):
+            res = super().multipv(board, n, depth, root_moves)
+            return [(m, -300 if board.peek().uci() == "e4e5" else 10) for m, _cp in res]
+    his = [{"uci": "e4e5", "children": []}, {"uci": "g1f3", "children": []}]
+    rep = pa.replies(_item(), Moody(), his, SMALL)
+    assert rep["best_new"] == {"uci": "e4e5", "cp": -300}
+    assert rep["best_new"]["cp"] == min(r["new_cp"] for r in rep["rows"])

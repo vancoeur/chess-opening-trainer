@@ -62,6 +62,7 @@ class _Worker(QtCore.QObject):
 class ProposalCenter(QtCore.QObject):
     """Alle Vorschläge + Hintergrund-Rechnung + sichere Änderungen an der PGN-Datei."""
     changed = QtCore.Signal()
+    stepped = QtCore.Signal()               # nur Fortschritt: Anzeige nicht neu aufbauen
 
     def __init__(self, win, data_dir_fn) -> None:
         super().__init__(win)
@@ -172,11 +173,17 @@ class ProposalCenter(QtCore.QObject):
                                            or self._needs_replies(x)):
                 self.enqueue(x["id"])
 
-    @staticmethod
-    def _needs_replies(x: dict) -> bool:
-        """Fertiger Vergleich von vor dem 18.12.2026: nur »Deine Abspiele« fehlen noch."""
+    def _needs_replies(self, x: dict) -> bool:
+        """Fertiger Vergleich, aber »Deine Abspiele« fehlen (vor dem 18.12.2026 gerechnet) oder die
+        Datei enthält inzwischen andere Antworten des Gegners."""
         an = x.get("analysis") or {}
-        return an.get("state") == pr.AN_DONE and not an.get("skipped") and "replies" not in an
+        if an.get("state") != pr.AN_DONE or an.get("skipped") or x.get("instructional"):
+            return False
+        if "replies" not in an:
+            return True
+        now = {c["uci"] for c in pan.merged_continuation(self.trees_of(x["file"], side=x["color"]), x["epd"],
+                                                         x["old_uci"])}
+        return bool(now) and now != {r["uci"] for r in an["replies"]["rows"]}
 
     def enqueue(self, pid: str) -> None:
         if pid not in self._queue and pid != self.running_id:
@@ -277,7 +284,7 @@ class ProposalCenter(QtCore.QObject):
     def _progress(self, pid: str, n: int) -> None:
         self.running_step = n
         if n % 5 == 0:
-            self.changed.emit()
+            self.stepped.emit()
 
     def _teardown(self) -> None:
         if self._thread is not None:
@@ -379,6 +386,7 @@ class ProposalCenter(QtCore.QObject):
         item.setdefault("history", []).append({"at": pr.now_iso(), "event": "zurückgenommen", "note": ""})
         self._record(item, pr.OPEN, t("zurückgenommen", "undone"), t("Aufnahme zurückgenommen", "Adoption undone"))
         self._after_write()
+        self.enqueue(item["id"])            # rechnet nur, wenn etwas fehlt
         return res
 
     def note(self, item: dict, chapter: str) -> dict:
@@ -396,8 +404,7 @@ class ProposalCenter(QtCore.QObject):
     def reopen(self, item: dict) -> None:
         self.store.set_status(item["id"], pr.OPEN)
         self.save()
-        if (item.get("analysis") or {}).get("state") != pr.AN_DONE:
-            self.enqueue(item["id"])
+        self.enqueue(item["id"])            # rechnet nur, wenn etwas fehlt
 
     # ---------- Repertoire-Baum (Entwurf E3) ----------
     def markers(self, color: chess.Color) -> dict:
@@ -499,6 +506,8 @@ class ProposalsPage(QtWidgets.QWidget):
         self.cur: dict | None = None
         self._build()
         self.center.changed.connect(self._on_changed)
+        self.center.stepped.connect(self._on_step)
+        self._shown = None
 
     # ---------- Aufbau ----------
     def _build(self) -> None:
@@ -654,12 +663,22 @@ class ProposalsPage(QtWidgets.QWidget):
         x = self.center.store.get(select_id) if select_id else None
         if x is not None:                   # gezielt geöffnet: in die Liste wechseln, in der er steht
             self.seg.setCurrentIndex(0 if x["status"] == pr.OPEN else 1)
+        self.center.resume()                # fehlende oder veraltete Abspiele nachrechnen
         self.refill(select_id)
 
     def _on_changed(self) -> None:
         if self.isVisible():
             keep = self.cur["id"] if self.cur else None
-            self.refill(keep)
+            self.refill(keep, soft=True)
+
+    def _on_step(self) -> None:
+        if self.isVisible() and self.cur is not None and self.center.running_id == self.cur["id"]:
+            self.status_lbl.setText(self._decision_text(self.cur))
+
+    @staticmethod
+    def _signature(x: dict | None):
+        an = (x or {}).get("analysis") or {}
+        return x and (x["id"], x["status"], an.get("state"), an.get("at"))
 
     def _status_line(self, x: dict) -> str:
         an = x.get("analysis") or {}
@@ -678,7 +697,8 @@ class ProposalsPage(QtWidgets.QWidget):
             return t("Vergleich wird gerechnet …", "Comparison running …")
         return t("Vergleich wartet", "Comparison waiting")
 
-    def refill(self, select_id: str | None = None) -> None:
+    def refill(self, select_id: str | None = None, soft: bool = False) -> None:
+        """``soft``: im Hintergrund hat sich etwas getan — Brett und Zugliste bleiben, wo du gerade bist."""
         from opening_trainer.opening_id import eco_title
         want_open = self.seg.currentIndex() == 0
         rows = [x for x in self.center.store.items if (x["status"] == pr.OPEN) == want_open]
@@ -703,8 +723,10 @@ class ProposalsPage(QtWidgets.QWidget):
                                   f"»{pr.FOLDER_NAME}« (never trained)."))
         idx = next((i for i, x in enumerate(rows) if x["id"] == select_id), 0) if rows else -1
         if idx >= 0:
+            self.list.blockSignals(True)    # sonst zeigte schon die Auswahl alles neu an
             self.list.setCurrentRow(idx)
-            self._show(rows[idx])
+            self.list.blockSignals(False)
+            self._show(rows[idx], soft)
         else:
             self._show(None)
 
@@ -718,8 +740,14 @@ class ProposalsPage(QtWidgets.QWidget):
             self.list.setCurrentRow((self.list.currentRow() + d) % n)
 
     # ---------- Anzeige ----------
-    def _show(self, x: dict | None) -> None:
+    def _show(self, x: dict | None, soft: bool = False) -> None:
         self.cur = x
+        same = soft and x is not None and self._shown == self._signature(x)
+        self._shown = self._signature(x)
+        if same:
+            self._fill_replies(x)
+            self.status_lbl.setText(self._decision_text(x))
+            return
         has = x is not None
         for w in (self.eyebrow, self.headline, self.table_note, self.tree_title, self.moves, self.status_lbl,
                   self.which, self.later_btn):
@@ -791,6 +819,8 @@ class ProposalsPage(QtWidgets.QWidget):
                          f"Comparison over {self.center.settings.horizon // 2} moves is running in the background "
                          f"(step {self.center.running_step}) — you can keep working.")
             return t("Vergleich wartet auf seine Reihe.", "Comparison is waiting its turn.")
+        if self.center.running_id == x["id"]:
+            return t("Deine Abspiele werden gerade nachgerechnet …", "Your lines are being calculated …")
         return ""
 
     def _arrows(self, board) -> None:
@@ -870,14 +900,21 @@ class ProposalsPage(QtWidgets.QWidget):
             self.rep_table.addWidget(self._cell(b, bold=True), i, 1)
             self.rep_table.addWidget(self._cell(c, bold=i == 0), i, 2)
         self.rep_table.setColumnStretch(0, 1)
-        more = len(rows) - self.MAX_REPLIES
-        bits = [t(f"{more} weitere stehen für dich günstiger.", f"{more} more are better for you.")] if more > 0 else []
+        rest = rows[self.MAX_REPLIES:]
+        more = sum(r["new_cp"] is not None for r in rest)
+        bits = []
+        if more:
+            bits.append(t(f"Nicht gezeigt: {more} weitere, für dich nicht ungünstiger.",
+                          f"Not shown: {more} more, no worse for you."))
+        if len(rest) > more:
+            bits.append(t(f"Nicht gezeigt: {len(rest) - more}, nach {x['new_label']} nicht möglich.",
+                          f"Not shown: {len(rest) - more}, not possible after {x['new_label']}."))
         open_ = pan.unanswered(x, self.center.known_own_moves(x)) if x["status"] == pr.OPEN else []
         if open_:
             names = ", ".join(pr.move_label(after["new"], r["uci"]) for r in open_[:self.MAX_REPLIES])
             names += " …" if len(open_) > self.MAX_REPLIES else ""
-            bits.append(t(f"Nach {x['new_label']} noch ohne eigene Antwort: {names}",
-                          f"No answer of your own yet after {x['new_label']}: {names}"))
+            bits.append(t(f"Nach {x['new_label']} in dieser Datei noch ohne eigene Antwort: {names}",
+                          f"No answer of your own in this file yet after {x['new_label']}: {names}"))
         self.rep_note.setText("\n".join(bits))
         self.rep_note.setVisible(bool(bits))
 
@@ -1046,7 +1083,7 @@ class AdoptDialog(QtWidgets.QDialog):
                     b2.push(chess.Move.from_uci(r["uci"]))
                     txt += f" (Stockfish: {pr.move_label(b2, r['new_answer'])})"
                 parts.append(txt)
-            block(t("Noch ohne eigene Antwort", "Still without an answer of your own"),
+            block(t("In dieser Datei noch ohne eigene Antwort", "In this file still without your own answer"),
                   t(f"Deine Antworten nach {item['old_label']} gelten hier nicht. Es fehlen: ",
                     f"Your answers after {item['old_label']} do not apply here. Missing: ")
                   + ", ".join(parts) + (" …" if len(open_) > 6 else ""))

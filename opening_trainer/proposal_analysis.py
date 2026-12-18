@@ -242,12 +242,18 @@ def replies(item: dict, engine: EngineAdapter, his_children=None, settings: Sett
         mv, cp = engine.multipv(nb, 1, s.reply_depth)[0]
         return cp, mv.uci()
 
-    def strongest(b):
+    def strongest(b, key):
+        """Stockfishs Kandidat wird genauso bewertet wie die Zeilen (nach dem Zug, gleiche Tiefe); es
+        gilt die für dich ungünstigste Zahl — so widerspricht die letzte Zeile nie den Abspielen."""
         if b.is_game_over():
             return None
         run.tick("stärkste Antwort")
-        mv, cp = engine.multipv(b, 1, s.reply_depth)[0]
-        return {"uci": mv.uci(), "cp": cp}
+        top = engine.multipv(b, 1, s.reply_depth)[0][0]
+        rated = [(r[key], r["uci"]) for r in rows if r[key] is not None]
+        if top.uci() not in {u for _c, u in rated}:
+            rated.append((rate(b, top)[0], top.uci()))
+        cp, uci = min(rated)
+        return {"uci": uci, "cp": cp}
 
     new, old = after(item["new_uci"]), after(item["old_uci"])
     rows = []
@@ -257,7 +263,8 @@ def replies(item: dict, engine: EngineAdapter, his_children=None, settings: Sett
         ocp, _a = rate(old, mv)
         rows.append({"uci": c["uci"], "new_cp": ncp, "old_cp": ocp, "new_answer": ans})
     rows.sort(key=lambda r: (r["new_cp"] is None, r["new_cp"] if r["new_cp"] is not None else 0))
-    return {"depth": s.reply_depth, "rows": rows, "best_new": strongest(new), "best_old": strongest(old)}
+    return {"depth": s.reply_depth, "rows": rows, "best_new": strongest(new, "new_cp"),
+            "best_old": strongest(old, "old_cp")}
 
 
 def unanswered(item: dict, known: dict, line=()) -> list[dict]:
