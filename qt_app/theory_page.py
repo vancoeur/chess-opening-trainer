@@ -1026,6 +1026,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         # Ansehen der Befundliste ist keine Bearbeitung (Red-Team-Prüfung, Abschlussstatus)
         fs = self.final_status() if (done1 and done2 and hasattr(self, "final_status")) else None
         processed = bool(fs and fs["findings_processed"]["state"] == "erfuellt")
+        if done1 and not done2:             # ② ist freiwillig: die Befunde sind schon da (Achim 2026-12-18)
+            return ["done", "later", "next"]
         done = [done1, done2, done1 and done2 and processed]
         states, nxt = [], False
         for d in done:
@@ -1334,8 +1336,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                                   "Board, filters and suggestions appear here once there are findings."))
         # Schritt 2 und 3 klappen erst auf, wenn sie dran sind (wie im Entwurf)
         self.box2.setVisible(done1)
-        self.s2_sub.setVisible(not done1)
-        self.s2_sub.setText(t("Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
+        self.s2_sub.setVisible(states[1] != "done")
+        self.s2_sub.setText(t("Freiwillig, für Schritt 3 nicht nötig. Zeigt zusätzlich, welche häufigen Gegnerzüge dir fehlen.",
+                              "Optional, not needed for step 3. Also shows which common opponent moves you are missing.")
+                            if done1 else
+                            t("Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
                               "Shows what masters played in the same positions. Possible once the analysis is done."))
         self.box3.setVisible(have)
         self.rev_go_btn.setVisible(have)
@@ -1375,7 +1380,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.stale_lbl.setText(stale)
         self.stale_lbl.setVisible(bool(stale))
         labels = ((self.start_btn, ("Analyse starten", "Start analysis")),
-                  (self.db_btn, ("Neu abfragen", "Query again")),
+                  (self.db_btn, ("Neu abfragen", "Query again")
+                   if getattr(self.report, "database", None) is not None else ("Abfragen", "Query")),
                   (self.rev_go_btn, ("Befunde öffnen", "Open findings")))
         if hasattr(self, "final_lbl"):
             self.final_lbl.setText(self.final_status_text() if self.report is not None else "—")

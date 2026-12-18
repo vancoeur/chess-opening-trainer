@@ -162,9 +162,11 @@ def test_work_steps_are_colour_coded_in_order(tmp_path, monkeypatch):
     assert page.start_btn.objectName() == "step"                            # Farben aus dem Theme
     page.start()
     _wait(page)
-    assert page.step_states() == ["done", "next", "later"]
-    assert page.start_btn.text().endswith("✓") and page.db_btn.property("step_state") == "next"
-    assert page.rev_go_btn.property("step_state") == "later"                 # ③ noch grau
+    assert page.step_states() == ["done", "later", "next"]                  # ② ist freiwillig
+    assert page.start_btn.text().endswith("✓") and page.db_btn.property("step_state") == "later"
+    assert page.rev_go_btn.property("step_state") == "next" and page.rev_go_btn.isEnabled()   # ③ geht sofort
+    assert "reiwillig" in page.s2_sub.text() or "ptional" in page.s2_sub.text()
+    assert page.db_btn.text() in ("Abfragen", "Query")                       # noch nie abgefragt
     css = win.styleSheet()                                                   # Zustandsfarben im Theme-Stylesheet
     assert 'QPushButton#step[step_state="next"]' in css and "QPushButton#step:disabled" in css
     win._lichess_token = "lip_test"

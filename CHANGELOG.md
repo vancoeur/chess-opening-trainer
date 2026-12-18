@@ -15,6 +15,7 @@ The interface is bilingual (English/German); version numbers follow
   without any master games says so.
 - Adopting, noting or undoing a proposal and the repertoire editor never overwrite comments or marks that were added
   to the PGN file outside the app.
+- After the Stockfish analysis the findings are the next step right away; comparing with master practice is optional.
 - A move that is listed twice in a PGN chapter keeps both comments when the chapter is written back.
 
 ### Offene Vorschläge: Abspiele, Vorzeichen, Warnungen (2026-12-18)
