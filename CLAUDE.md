@@ -89,6 +89,12 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
   + Memory [[opening-trainer-release-prozess]].
 
 ## Arbeitsweise mit Achim (wichtig)
+- **PFLICHT — Wächter (Achim 2026-12-18: »unbedingt notwendig«):** Jede Arbeit im Hintergrund, die länger als
+  ~2 Minuten dauern kann (Stockfish, Bilder, Bau, Analysen, Tests), startet NUR zusammen mit einem Wächter
+  (Monitor): alle 2 Minuten ein Lebenszeichen mit Uhrzeit und echtem Fortschritt (gemessene Rechenzeit,
+  Zwischenergebnis), Alarm nach spätestens 60 Sekunden Stillstand, Meldung bei Ende oder Absturz, feste
+  Höchstdauer. Jede Meldung in einem Satz an Achim weitergeben; Stillstand selbst melden, bevor er fragt.
+  Nie »du musst nichts tun« schreiben. Ohne Wächter kein langer Lauf.
 - **Schritte einzeln quittieren** bei riskanter Arbeit: Diagnose → Vorschlag → sein OK →
   Änderung; Build/Deploy/Commit getrennt. Bei klar umrissenen Aufgaben darf ich einen
   Schwung autonom abarbeiten (mit Tests).

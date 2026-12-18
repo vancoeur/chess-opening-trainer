@@ -208,3 +208,44 @@ def test_rows_are_tall_enough_for_their_text():
             assert lab.height() >= lab.heightForWidth(lab.width()) or not lab.wordWrap()
     assert lst.item(0).sizeHint().height() > lst.item(1).sizeHint().height()
     lst.close()
+
+
+def _own(key, chapter, loss):
+    return SimpleNamespace(fen=pr.board_after(PATH).fen(), move_uci="e8g8", move_san="O-O", best_uci="b8c6",
+                           best_san="Nc6", position_key=key, chapter=chapter, loss_cp=loss, priority="pruefen",
+                           candidates=(), reached_depth=16, best_eval=None, move_eval=None, path="1.e4 1...d6")
+
+
+def test_save_button_says_why_it_is_locked_and_study_material_comes_last(tmp_path, monkeypatch):
+    """Achim 2026-12-18: »Save as proposal« war gesperrt, ohne dass man den Grund sah."""
+    from opening_trainer import theory as th
+    win, pgn, _data = _win(tmp_path, monkeypatch)
+    tp, _r = _finding(win, pgn, monkeypatch)
+    flow = tp.flow
+    monkeypatch.setattr(tp, "_ch", lambda ch, *a: ch)
+    monkeypatch.setattr(flow, "_master_games", lambda r: None)
+    occ = lambda ch: {"chapter": ch, "path": "p", "history_uci": PATH}                        # noqa: E731
+    teach, both, own = _own("t", "Model Game Pirc", 90), _own("b", "Model Game Pirc", 70), _own("k1", "Pirc A6a", 50)
+    for r in (teach, both, own):
+        r.priority = th.PRIO_CHECK
+    tp.report.positions = [{"position_key": "t", "occurrences": [occ("Model Game Pirc")]},
+                           {"position_key": "b", "occurrences": [occ("Model Game Pirc"), occ("Pirc A6b")]},
+                           {"position_key": "k1", "occurrences": [occ("Pirc A6a")]}]
+    tp.report.own = [teach, both, own]
+    assert [r.position_key for r in flow._collect()] == ["b", "k1", "t"]
+    flow._show(teach)
+    assert not flow.take_btn.isEnabled()
+    assert "Lehrmaterial" in flow.cmp.text() or "Study material" in flow.cmp.text()
+    flow._show(both)                                   # steht auch in einem normalen Kapitel
+    assert flow.take_btn.isEnabled()
+    flow._show(own)
+    assert flow.take_btn.isEnabled()
+    flow.take()
+    assert win.proposal_center.wait_idle(20000)
+    flow._show(own)                                    # gespeichert: der Knopf führt zum Vorschlag
+    assert flow.take_btn.isEnabled() and flow.take_btn.text() in ("Gespeicherten Vorschlag ansehen", "View saved proposal")
+    flow.take_btn.click()
+    assert win.stack.currentIndex() == 20 and win.proposals_page.cur["new_uci"] == "b8c6"
+    win.proposal_center.reject(win.proposals_page.cur)
+    flow.take()
+    assert win.proposals_page.seg.currentIndex() == 1 and win.proposals_page.cur["status"] == pr.REJECTED

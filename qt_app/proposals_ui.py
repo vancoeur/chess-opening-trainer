@@ -621,6 +621,9 @@ class ProposalsPage(QtWidgets.QWidget):
 
     # ---------- Liste ----------
     def refresh(self, select_id: str | None = None) -> None:
+        x = self.center.store.get(select_id) if select_id else None
+        if x is not None:                   # gezielt geöffnet: in die Liste wechseln, in der er steht
+            self.seg.setCurrentIndex(0 if x["status"] == pr.OPEN else 1)
         self.refill(select_id)
 
     def _on_changed(self) -> None:

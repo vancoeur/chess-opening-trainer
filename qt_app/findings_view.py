@@ -244,7 +244,23 @@ class FindingsFlow(QtWidgets.QWidget):
             if r.position_key not in seen:
                 seen.add(r.position_key)
                 uniq.append(r)
+        # Lehrmaterial ans Ende: oben steht immer ein Befund, den du auch speichern kannst
+        uniq.sort(key=self._teaching)
         return uniq
+
+    def _occurrences(self, r) -> list:
+        """Fundstellen der Stellung außerhalb von Lehrmaterial, jede nur einmal."""
+        pos = next((p for p in self.page.report.positions if p["position_key"] == r.position_key), None)
+        out = []
+        for o in (pos or {}).get("occurrences", ()):
+            if not is_instructional(o["chapter"] or "") and \
+                    not any(o["chapter"] == x["chapter"] and o["path"] == x["path"] for x in out):
+                out.append(o)
+        return out
+
+    def _teaching(self, r) -> bool:
+        """Steht die Stellung NUR in Lehrmaterial (Musterpartien, Pläne)?"""
+        return is_instructional(r.chapter or "") and not self._occurrences(r)
 
     def _is_open(self, r) -> bool:
         return self.page.rev_state.status(r.position_key) in rv.OPEN_STATUSES + ("zurueckgestellt",)
@@ -274,6 +290,8 @@ class FindingsFlow(QtWidgets.QWidget):
             mine = _move_label(r.fen, r.move_san)
             best = _move_label(r.fen, r.best_san or "")
             sub = t(f"{mine}, besser {best}", f"{mine}, better {best}")
+            if self._teaching(r):
+                sub += t(" · nur Lehrmaterial", " · study material only")
             if q and q not in f"{name} {sub}".lower():
                 continue
             self.list.add_row(name, [sub], _num((r.loss_cp or 0) / 100))
@@ -353,10 +371,10 @@ class FindingsFlow(QtWidgets.QWidget):
         self.path_lbl.setText(ttab.book_path(r.path or ""))
         self.take_btn.setText(t("Als Vorschlag speichern", "Save as proposal"))
         self.keep_btn.setText(t(f"{mine} behalten (Befund schließen)", f"Keep {mine} (close finding)"))
-        teaching = is_instructional(r.chapter or "")
-        self.take_btn.setEnabled(self._is_open(r) and not teaching)
-        self.take_btn.setToolTip(t("Lehrmaterial (Musterpartien, Pläne) bekommt keine Vorschläge.",
-                                   "Study material (model games, plans) gets no proposals.") if teaching else "")
+        saved = None if self._is_open(r) else self._existing(r)
+        if saved is not None:                         # schon gespeichert: der Knopf führt dorthin
+            self.take_btn.setText(t("Gespeicherten Vorschlag ansehen", "View saved proposal"))
+        self.take_btn.setEnabled(saved is not None or (self._is_open(r) and not self._teaching(r)))
         self.keep_btn.setEnabled(self._is_open(r))
         self.saved_lbl.setText("")
         self._fill_compare(r, best, mine)
@@ -413,6 +431,11 @@ class FindingsFlow(QtWidgets.QWidget):
         elif x is not None:
             self.cmp.setText(t("Gespeichert — der Vergleich wird im Hintergrund gerechnet.",
                                "Saved — the comparison is running in the background."))
+        elif self._teaching(r):
+            self.cmp.setText(t("Nur Lehrmaterial (Musterpartie oder Plan) — dort gibt es keine Vorschläge.",
+                               "Study material only (model game or plan) — no proposals there."))
+        elif not self._is_open(r):
+            self.cmp.setText(t("Dieser Befund ist schon entschieden.", "This finding is already decided."))
         else:
             self.cmp.setText(t("Nach dem Speichern: beide Wege 10 Züge weit (2–3 Min., im Hintergrund).",
                                "After saving: both ways 10 moves deep (2–3 min, in the background)."))
@@ -427,13 +450,16 @@ class FindingsFlow(QtWidgets.QWidget):
         center = self._center()
         if center is None:
             return
+        saved = None if self._is_open(r) else self._existing(r)
+        if saved is not None:
+            pg.win._open_proposals_page(saved["id"])
+            return
         from opening_trainer import proposals as pr
         try:
-            pos = next(p for p in pg.report.positions if p["position_key"] == r.position_key)
-            occs = []
-            for o in pos["occurrences"]:
-                if not any(o["chapter"] == x["chapter"] and o["path"] == x["path"] for x in occs):
-                    occs.append(o)
+            occs = self._occurrences(r)
+            if not occs:
+                raise pr.ProposalError(t("Diese Stellung steht nur in Lehrmaterial — dort gibt es keine Vorschläge.",
+                                         "This position is only in study material — no proposals there."))
             occ = occs[0] if len(occs) == 1 else pg._choose_occurrence(occs, r)
             if occ is None:
                 return
