@@ -827,7 +827,26 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.fill_table()
         self._update_release()
 
+    def _profile(self, key: str | None = None):
+        from opening_trainer.engine_config import for_theory
+        return for_theory(self.win.engine_settings.profile(key or self.profile.currentData()))
+
+    def _fit_color(self) -> None:
+        """Gehört alles Gewählte zu EINER Farbe, steht sie fest: sonst würden Gegnerzüge als deine geprüft."""
+        sides = {tr.side for tr in self._chosen_trees()} if self.scope.currentData() != SCOPE_ALL else set()
+        fixed = len(sides) == 1 and sides <= {"white", "black"}
+        if fixed:
+            self.color.setCurrentIndex(0 if sides == {"white"} else 1)
+        self.color.setEnabled(not fixed)
+        self.color.setToolTip(t("Die Farbe steht durch die gewählte Eröffnung fest.",
+                                "The colour is given by the chosen opening.") if fixed else "")
+
     def selected_trees(self) -> list:
+        """Gewählte Kapitel, ohne solche der anderen Farbe."""
+        other = "black" if self.color.currentData() == chess.WHITE else "white"
+        return [tr for tr in self._chosen_trees() if tr.side != other]
+
+    def _chosen_trees(self) -> list:
         trees = self.win.tree_store.all()
         scope = self.scope.currentData()
         color = self.color.currentData()
@@ -873,9 +892,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             out.append(t(f"{n} Kapitel haben keine Farbe und fehlen hier.", f"{n} chapters have no colour and are left out."
                          if n > 1 else "1 chapter has no colour and is left out.")
                        + f' <a href="colour">{t("Farbe zuordnen", "Assign colour")}</a>')
+        n = len(self._chosen_trees()) - len(self.selected_trees()) if self.scope.currentData() != SCOPE_ALL else 0
+        if n:
+            out.append(t(f"{n} gewählte Kapitel gehören zur anderen Farbe und fehlen hier.",
+                         f"{n} chosen chapters belong to the other colour and are left out."))
         if not getattr(self.win, "_lichess_token", ""):
-            out.append(t("Ohne Meisterpartien kann die App nur grobe Fehler sicher melden.",
-                         "Without master games the app can only report serious mistakes reliably.")
+            out.append(t("Geprüft wird allein mit Stockfish. Meisterpartien von Lichess kannst du dazunehmen.",
+                         "Stockfish alone does the checking. You can add master games from Lichess.")
                        + f' <a href="token">{t("Kostenlos einrichten", "Set up for free")}</a>')
         return "<br>".join(out)
 
@@ -946,7 +969,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         reine Rechnung (ohne Widgets), die auch im Hintergrund laufen darf."""
         from opening_trainer.analysis_cache import AnalysisCache
         cache_path = self.win.analysis_cache_path if self._thread is None else None
-        prof = self.win.engine_settings.profile(self.profile.currentData())
+        prof = self._profile()
         args = (trees, self.color.currentData(), self.history.isChecked(), self.max_plies())
 
         def job():
@@ -1020,9 +1043,6 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 mv_ = (pv.max_plies + 1) // 2
                 note_ += "\n" + t(f"{num_(later_)} Stellungen nach Zug {mv_} werden nicht geprüft.",
                                   f"{num_(later_)} positions after move {mv_} are not checked.")
-            if self.profile.currentData() == "schnell":
-                note_ += "\n" + t("Profil »Schnell«: kleinere Ungenauigkeiten bleiben unbemerkt.",
-                                  "Profile »Quick«: smaller inaccuracies go unnoticed.")
             self.cache_note.setText(note_)
             side_ = t("Weiß", "White") if self.color.currentData() == chess.WHITE else t("Schwarz", "Black")
             lim_ = (t(f", bis Zug {(pv.max_plies + 1) // 2}", f", up to move {(pv.max_plies + 1) // 2}")
@@ -1033,6 +1053,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.preview.setText("")
 
     def _update_release(self) -> None:
+        self._fit_color()
         self._preview_timer.start()
         ok, text = self.release_status(self.selected_trees())
         self.release.setText(text + self.win._engine_fallback_note())
@@ -1646,7 +1667,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         obj = getattr(self, "shown_obj", None)
         if obj is None or self._thread is not None or self.report is None:
             return
-        profile = self.win.engine_settings.profile("referenz")
+        profile = self._profile("referenz")
         self._make_room()
         self._thread = QtCore.QThread(self)
         key = getattr(obj, "position_key", "")
@@ -1687,7 +1708,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         if not ok:                               # Pflicht-Tor, auch wenn der Knopf umgangen wird
             self.release.setText(text)
             return
-        profile = self.win.engine_settings.profile(self.profile.currentData())
+        profile = self._profile()
         plan = th.build_plan(trees, self.color.currentData(), self.history.isChecked(),
                              max_plies=self.max_plies())
         if plan.total == 0:

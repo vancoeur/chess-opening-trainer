@@ -415,7 +415,7 @@ Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
 ### 16.1 Vorbereitung
 
 - **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ … Kapitel fehlerfrei gelesen"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
-- **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
+- **Lichess-Token** (freiwillig, für Schritt ②): Ohne ihn prüft Stockfish allein und schlägt andere Züge ab 0,75 Bauern Unterschied vor. Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
 - **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *bis zu welchem Zug*. Mehr musst du nicht einstellen: Die Rechentiefe ist ab Werk richtig und lässt sich nicht zu niedrig stellen. Höhere Werte und andere Suchprofile stehen unter **Feineinstellungen → Weitere Einstellungen**.
 - **Was fehlt, steht im Kasten rechts:** Kapitel ohne Farbe, der Zugang zu Meisterpartien und wie viele spätere Züge ungeprüft bleiben.
 

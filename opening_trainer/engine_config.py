@@ -44,7 +44,7 @@ class AnalysisProfile:
 
 
 DEFAULT_PROFILES: dict[str, AnalysisProfile] = {
-    "schnell": AnalysisProfile("schnell", depth=16, multipv=1, threads=2, hash_mb=128),
+    "schnell": AnalysisProfile("schnell", depth=22, multipv=3, threads=2, hash_mb=128),
     "theorie": AnalysisProfile("theorie", depth=22, multipv=3, threads=4, hash_mb=256),
     "tiefe": AnalysisProfile("tiefe", depth=30, multipv=5, threads=4, hash_mb=512),
     # Referenz: 1 Thread + Hash leeren je Stellung -> so reproduzierbar wie möglich
@@ -54,21 +54,26 @@ DEFAULT_PROFILES: dict[str, AnalysisProfile] = {
 
 
 # Was eine Theorieanalyse mindestens braucht. Flacher übersieht sie Ungenauigkeiten (gemessen 2026-12-19:
-# Tiefe 16 fand 22 von 29 Befunden ab 0,30), ohne dass man es dem Ergebnis ansieht. Nur »Schnell« darf darunter.
+# Tiefe 16 fand 22 von 29 Befunden ab 0,30), ohne dass man es dem Ergebnis ansieht. Gilt für JEDES Profil (Achim).
 MIN_DEPTH = 22
 MIN_MULTIPV = 3
 
 
-def minimum(key: str, field_: str) -> int | None:
+def minimum(field_: str) -> int | None:
     """Untergrenze eines Profilwerts — None = keine."""
-    return None if key == "schnell" else {"depth": MIN_DEPTH, "multipv": MIN_MULTIPV}.get(field_)
+    return {"depth": MIN_DEPTH, "multipv": MIN_MULTIPV}.get(field_)
 
 
 def sound(p: AnalysisProfile) -> AnalysisProfile:
     """Gespeichertes Profil auf die Untergrenzen heben."""
-    if p.key == "schnell":
-        return p
     return replace(p, depth=max(p.depth, MIN_DEPTH), multipv=max(p.multipv, MIN_MULTIPV))
+
+
+def for_theory(p: AnalysisProfile) -> AnalysisProfile:
+    """So rechnet die Theorieanalyse wirklich: nie flacher als nötig. Ein Zeitlimit schneidet keine Stellung ab
+    (halbe Ergebnisse gälten als unvollständig), sondern begrenzt die Tiefe auf das Nötige."""
+    p = sound(p)
+    return p if p.time_limit_s is None else replace(p, depth=MIN_DEPTH, time_limit_s=None)
 
 
 @dataclass(frozen=True)

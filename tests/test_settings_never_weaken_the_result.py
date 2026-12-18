@@ -18,9 +18,10 @@ from tests.test_proposals_ui import _flow, _own, _win  # noqa: E402
 def test_stored_profiles_are_lifted_to_what_the_analysis_needs():
     low = {k: {"depth": 16, "multipv": 1, "threads": 2, "hash_mb": 64} for k in ec.PROFILE_ORDER}
     s = ec.EngineSettings.from_dict({"profiles": low})
-    for k in ("theorie", "tiefe", "referenz"):
+    for k in ec.PROFILE_ORDER:
         assert (s.profile(k).depth, s.profile(k).multipv, s.profile(k).threads) == (ec.MIN_DEPTH, ec.MIN_MULTIPV, 2)
-    assert (s.profile("schnell").depth, s.profile("schnell").multipv) == (16, 1)      # bewusst flach
+    cut = ec.for_theory(ec.AnalysisProfile("tiefe", 30, 5, 4, 256, time_limit_s=0.1))
+    assert (cut.depth, cut.time_limit_s) == (ec.MIN_DEPTH, None)                       # schneidet nichts ab
     high = {"theorie": {"depth": 28, "multipv": 5, "threads": 2, "hash_mb": 64}}
     assert ec.EngineSettings.from_dict({"profiles": high}).profile("theorie").depth == 28
     assert all(ec.sound(p) == p for p in ec.DEFAULT_PROFILES.values())                # ab Werk richtig
@@ -100,3 +101,34 @@ def test_findings_are_checked_again_once_master_games_are_available(tmp_path, mo
     ck.store.items[ck.key(a.fen, a.move_uci)] = {"games": None, "settings": asdict(ck.settings), "at": pr.now_iso(),
                                                  "had_token": had}
     assert (ck.result(a.fen, a.move_uci) is None) == again
+
+
+def test_without_master_games_stockfish_alone_proposes_clear_improvements():
+    from opening_trainer import finding_check as fc
+    s = fc.Settings()
+    assert fc.decide("a", {"a": (0, 0), "b": (80, 80)}, None, s) == (fc.PASS, "b", fc.K_ENGINE)
+    assert fc.decide("a", {"a": (0, 0), "b": (80, 80)}, None, s, {"b"})[0] == fc.INFO          # kostet Material
+    assert fc.decide("a", {"a": (0, 0), "b": (50, 50)}, None, s) == (fc.INFO, "b", fc.R_NODATA)
+
+
+def test_a_file_decides_the_colour(tmp_path, monkeypatch):
+    win, _pgn, _d = _win(tmp_path, monkeypatch)
+    tp = win.theory_page
+    trees = win.tree_store.all()
+    for tr in trees:
+        tr.side = "black"
+    tp.color.setCurrentIndex(0)                                      # »Weiß« — passt nicht zur Datei
+    tp.scope.setCurrentIndex(1)
+    tp.file.setCurrentIndex(1)
+    assert tp.color.currentData() == chess.BLACK and not tp.color.isEnabled() and tp.selected_trees()
+    tp.scope.setCurrentIndex(0)
+    assert tp.color.isEnabled()
+
+
+def test_stored_verdicts_without_master_games_follow_the_rule_of_today(tmp_path):
+    from dataclasses import asdict
+    from opening_trainer import finding_check as fc
+    st = fc.CheckStore({"k": {"state": fc.INFO, "new": "b", "why": fc.R_NODATA, "old": "a", "games": None, "material": {},
+                              "evals": {"a": [0, 0], "b": [90, 90]}, "settings": asdict(fc.Settings())}})
+    st.save(tmp_path / "x.json")
+    assert fc.CheckStore.load(tmp_path / "x.json").items["k"]["state"] == fc.PASS

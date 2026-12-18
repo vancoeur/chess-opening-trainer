@@ -82,7 +82,9 @@ def decide(old: str, evals: dict, games: dict | None, s: Settings, losing=()) ->
         return PASS, top, K_BLUNDER if clear(top, s.blunder) else K_TESTED
     if clear(best, s.blunder):
         return PASS, best, K_BLUNDER
-    if games is None:
+    if games is None:                      # ohne Meisterpartien entscheidet Stockfish allein — mit der strengen Grenze
+        if clear(best, s.strong):
+            return (INFO, best, R_MATERIAL) if best in losing else (PASS, best, K_ENGINE)
         return INFO, best, R_SMALL if max(gain[best]) < s.same else R_NODATA
     free = old not in is_tested and best not in is_tested
     if free and clear(best, s.strong):
@@ -151,6 +153,15 @@ def check(fen: str, old_uci: str, cands, engine, masters=None, settings: Setting
             "material": mat, "lines": lines, "line_plies": s.plies, "depth": depth, "settings": asdict(s), "at": pr.now_iso()}
 
 
+def _judge_again(x: dict) -> None:
+    try:
+        ev, mat, old = {u: tuple(e) for u, e in x["evals"].items()}, x.get("material") or {}, x["old"]
+        losing = {u for u, m in mat.items() if m < 0 and m < mat.get(old, 0)}
+        x["state"], x["new"], x["why"] = decide(old, ev, None, Settings(**x["settings"]), losing)
+    except (KeyError, TypeError, ValueError):
+        pass                                       # unlesbar: gespeichertes Urteil bleibt
+
+
 class CheckStore:
     """Ergebnisse je Stellung + deinem Zug (``befund_pruefung.json``) — neu gerechnet wird nur, wenn sich
     die Regeln ändern oder damals Meisterdaten fehlten und der Tag ein anderer ist."""
@@ -165,6 +176,9 @@ class CheckStore:
             items = d.get("items") if isinstance(d, dict) and d.get("format") == FORMAT else None
             good = {k: x for k, x in (items if isinstance(items, dict) else {}).items()
                     if isinstance(x, dict) and {"state", "new", "why", "old", "evals", "settings"} <= set(x)}
+            for x in good.values():
+                if x.get("games") is None:         # Urteil ohne Meisterpartien nach der heutigen Regel
+                    _judge_again(x)
             return cls(good)
         except (OSError, ValueError):
             return cls()                    # nur ein Zwischenspeicher: fehlt er, wird neu gerechnet

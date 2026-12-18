@@ -5473,7 +5473,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return ", ".join(parts)
 
     # ---- Engine-Einstellungen (Pfad, Identität, Analyseprofile) -------------
-    _PROFILE_LABELS = {"schnell": ("Schnellprüfung", "Quick check"),
+    _PROFILE_LABELS = {"schnell": ("Schonend", "Gentle"),
                        "theorie": ("Theorieanalyse", "Theory analysis"),
                        "tiefe": ("Tiefenanalyse", "Deep analysis"),
                        "referenz": ("Referenz", "Reference")}
@@ -5529,9 +5529,9 @@ class MainWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(dlg)
         intro = QtWidgets.QLabel(t(
             "Gilt nur für die Theorieanalyse und ist ab Werk richtig eingestellt. Höhere Werte rechnen genauer, "
-            "brauchen aber länger. Zu niedrige Werte lässt die App nicht zu, nur »Schnell« darf flacher rechnen.",
+            "brauchen aber länger. Zu niedrige Werte lässt die App nicht zu. Mit Zeitlimit rechnet sie genau bis Tiefe 22.",
             "Applies only to the theory analysis and is set correctly out of the box. Higher values are more accurate "
-            "but slower. Values that are too low are not accepted; only »Quick« may calculate less deeply."))
+            "but slower. Values that are too low are not accepted. With a time limit it calculates exactly to depth 22."))
         intro.setWordWrap(True)
         intro.setObjectName("hint")
         lay.addWidget(intro)
@@ -5605,7 +5605,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if field == "time_limit_s":
                     w.setRange(0.0, float(hi))        # 0 = kein Zeitlimit
                 else:
-                    w.setRange(min(max(int(lo), minimum(key, field) or 0), int(hi)), int(hi))
+                    w.setRange(min(max(int(lo), minimum(field) or 0), int(hi)), int(hi))
 
         def on_browse() -> None:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(dlg, t("Stockfish wählen", "Choose Stockfish"))

@@ -203,7 +203,7 @@ class DbPanelMixin:
         db = getattr(self.report, "database", None)
         if db is None or self._thread is not None:
             return
-        profile = self.win.engine_settings.profile(self.profile.currentData())
+        profile = self._profile()
         report = self.report
         obj = getattr(self, "shown_obj", None)
         keys = None if all_positions else (

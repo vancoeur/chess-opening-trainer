@@ -20,6 +20,9 @@ The interface is bilingual (English/German); version numbers follow
   results are always reused, changed thresholds never hide a finding, and scrolling no longer changes a value.
 - Theory analysis: the page says how long a run takes, which later moves are not checked, and what is missing
   (chapters without a colour, access to master games), each with a link that fixes it. Clearer labels.
+- Theory analysis works with every setting and without any setup: all profiles calculate deeply enough (»Quick« is now
+  »Gentle«: just as accurate, fewer cores), a time limit cuts no position short, the file decides the colour, and
+  without a Lichess token Stockfish alone proposes clear improvements (from 0.75 pawns).
 - Findings: the continuation after the other move is shown for up to 10 moves and can be played through on the board.
 - A move that is listed twice in a PGN chapter keeps both comments when the chapter is written back.
 

@@ -45,7 +45,9 @@ def test_untested_moves_need_more():
     assert _d("c7c6", {"c7c6": 0, "c7c5": 80}, G) == (fc.INFO, "c7c5", fc.R_UNTESTED)
     assert _d("c7c6", {"c7c6": 0, "c7c5": 80}, few) == (fc.PASS, "c7c5", fc.K_ENGINE)
     assert _d("c7c6", {"c7c6": 0, "c7c5": 80}, few, {"c7c5"}) == (fc.INFO, "c7c5", fc.R_MATERIAL)
-    assert _d("c7c6", {"c7c6": 0, "c7c5": 80}, None) == (fc.INFO, "c7c5", fc.R_NODATA)        # ohne Daten nie lockerer
+    # ohne Meisterpartien entscheidet Stockfish allein, mit derselben strengen Grenze wie bei kaum erprobten Zügen
+    assert _d("c7c6", {"c7c6": 0, "c7c5": 80}, None) == (fc.PASS, "c7c5", fc.K_ENGINE)
+    assert _d("c7c6", {"c7c6": 0, "c7c5": 50}, None) == (fc.INFO, "c7c5", fc.R_NODATA)
     assert _d("c7c6", {"c7c6": 0, "c7c5": 5}, None) == (fc.INFO, "c7c5", fc.R_SMALL)
 
 

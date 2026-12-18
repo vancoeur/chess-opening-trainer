@@ -432,8 +432,8 @@ class FindingsFlow(QtWidgets.QWidget):
             return t(f"{new} kostet Material und ist kaum erprobt (Meisterpartien: {n}).",
                      f"{new} costs material and is hardly tested (master games: {n}).")
         if why == fc.R_NODATA and not getattr(self.page.win, "_lichess_token", ""):
-            return t("Dafür fehlen Meisterpartien. Richte auf der Seite Theorieanalyse den kostenlosen Lichess-Zugang ein.",
-                     "This needs master games. Set up the free Lichess access on the theory analysis page.")
+            return t(f"{new} ist {gap} besser. Ohne Meisterpartien wird erst ab 0,75 vorgeschlagen.",
+                     f"{new} is {gap} better. Without master games, proposals start at 0.75.")
         if why == fc.R_NODATA:
             return t("Ohne Meisterdaten nicht prüfbar. Die App versucht es morgen wieder.",
                      "Cannot be checked without master data. The app will try again tomorrow.")
@@ -677,6 +677,9 @@ class FindingsFlow(QtWidgets.QWidget):
         warn = []
         if state == "fehler":
             warn.append(t("Noch kein Urteil: Stockfish wurde unterbrochen.", "No verdict yet: Stockfish was interrupted."))
+        elif state == fc.PASS and games is None:
+            warn.append(t("Ohne Meisterpartien geprüft. Für den Vorschlag spricht nur Stockfish.",
+                          "Checked without master games. Only Stockfish speaks for the proposal."))
         elif state == fc.PASS and games is not None and not few and not games.get(r.move_uci, 0):
             warn.append(t("Zu beiden Zügen gibt es keine Meisterpartie. Für den Vorschlag spricht nur Stockfish.",
                           "No master games with either move. Only Stockfish speaks for the proposal."))
