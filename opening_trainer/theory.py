@@ -297,13 +297,14 @@ class PlanPreview:
 
 
 def plan_preview(trees, color: chess.Color, history: bool, max_plies: int | None,
-                 cache=None, depth: int | None = None) -> PlanPreview:
+                 cache=None, depth: int | None = None, multipv: int | None = None,
+                 clear_hash: bool | None = None) -> PlanPreview:
     full = build_plan(trees, color, history)
     lim = full if max_plies is None else build_plan(trees, color, history, max_plies)
     cached = 0
     if cache is not None and depth is not None:
         from opening_trainer.analysis_cache import cached_position_keys
-        have = cached_position_keys(cache, depth)
+        have = cached_position_keys(cache, depth, multipv, clear_hash)
         cached = sum(1 for t in lim.tasks if t.key in have)
     return PlanPreview(full.total, lim.total, cached, max_plies)
 
@@ -527,18 +528,29 @@ class TheoryRunner:
         self.compare = compare_same_conditions
         self.limit = profile.limit()
         self.engine_id = ""
+        self._task_depth: int | None = None
 
     # -- Cache-Helfer --
     def _depth(self) -> int:
-        return int(self.profile.depth)
+        """Suchtiefe der laufenden Stellung: die des Profils — oder die größere einer gespeicherten
+        Analyse. Zusatzsuchen rechnen gleich tief, sonst wären ihre Werte nicht vergleichbar."""
+        return int(self._task_depth or self.profile.depth)
+
+    def _use_depth(self, depth: int | None) -> None:
+        from dataclasses import replace as _replace
+        self._task_depth = depth
+        self.limit = (self.profile if depth is None else _replace(self.profile, depth=int(depth))).limit()
 
     def _analysis(self, task: PositionTask) -> tuple[PositionAnalysis, bool]:
         board = task.board()
+        self._use_depth(None)
         if self.cache is not None:
             hit = self.cache.analysis(self.engine_id, self._depth(), task.key)
             if hit is not None:
                 try:
-                    return PositionAnalysis.from_dict(hit), True
+                    pa = PositionAnalysis.from_dict(hit)
+                    self._use_depth(max(int(pa.depth_requested or 0), self._depth()))
+                    return pa, True
                 except (KeyError, TypeError, ValueError):
                     pass
         pa = analyse_position(self.engine, board, self.limit, self.profile.multipv,

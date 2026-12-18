@@ -42,15 +42,17 @@ def _clean_eval(raw) -> dict | None:
         return None
 
 
-def cached_position_keys(cache, depth: int) -> set:
-    """Stellungsschlüssel mit vollständiger Analyse bei dieser Tiefe (egal welche Engine-Kennung —
-    reine Vorschau; der Lauf selbst prüft die Kennung genau)."""
+def cached_position_keys(cache, depth: int, multipv: int | None = None, clear_hash: bool | None = None) -> set:
+    """Stellungsschlüssel mit vollständiger Analyse bei dieser Tiefe oder tiefer (egal welche
+    Engine-Kennung — reine Vorschau; der Lauf selbst prüft die Kennung genau)."""
     out = set()
     for k, entry in cache.entries.items():
         parts = k.split(_SEP, 2)
-        if len(parts) == 3 and parts[1] == str(int(depth)):
+        if len(parts) == 3 and parts[1].isdigit() and int(parts[1]) >= int(depth):
             a = entry.get("analysis") if isinstance(entry, dict) else None
-            if isinstance(a, dict) and a.get("complete"):
+            if isinstance(a, dict) and a.get("complete") \
+                    and (multipv is None or a.get("multipv", multipv) == multipv) \
+                    and (clear_hash is None or bool(a.get("hash_cleared")) == clear_hash):
                 out.add(parts[2])
     return out
 
@@ -62,6 +64,7 @@ class AnalysisCache:
 
     def __init__(self) -> None:
         self.entries: dict[str, dict] = {}
+        self._depths: tuple = (-1, [])
         self.hits = 0               # wie oft ein Ergebnis wiederverwendet wurde (für die Anzeige)
 
     # --- Zugriff ---------------------------------------------------------
@@ -96,13 +99,21 @@ class AnalysisCache:
 
     # --- vollständige MultiPV-Analysen (Theorie-Modus) ----------------------
     def analysis(self, engine_id: str, depth: int, pos_key: str) -> dict | None:
-        """Gespeicherte VOLLSTÄNDIGE ``PositionAnalysis`` (als dict) oder None."""
-        entry = self.entries.get(_key(engine_id, depth, pos_key))
-        data = entry.get("analysis") if entry else None
-        if not isinstance(data, dict) or not data.get("complete"):
-            return None
-        self.hits += 1
-        return data
+        """Gespeicherte VOLLSTÄNDIGE ``PositionAnalysis`` (als dict) oder None. Eine tiefere Analyse
+        derselben Engine gilt auch: genauer ist nie ein Grund, flacher neu zu rechnen."""
+        for d in [int(depth)] + self._deeper(int(depth)):
+            data = (self.entries.get(_key(engine_id, d, pos_key)) or {}).get("analysis")
+            if isinstance(data, dict) and data.get("complete"):
+                self.hits += 1
+                return data
+        return None
+
+    def _deeper(self, depth: int) -> list[int]:
+        """Vorhandene größere Suchtiefen, die tiefste zuerst."""
+        if len(self.entries) != self._depths[0]:
+            found = {k.split(_SEP, 2)[1] for k in self.entries if k.count(_SEP) >= 2}
+            self._depths = (len(self.entries), sorted((int(x) for x in found if x.isdigit()), reverse=True))
+        return [d for d in self._depths[1] if d > depth]
 
     def put_analysis(self, engine_id: str, depth: int, pos_key: str, analysis: dict) -> bool:
         """Legt eine Analyse NUR ab, wenn sie vollständig ist. Rückgabe: abgelegt?"""
@@ -110,6 +121,8 @@ class AnalysisCache:
             return False
         entry = self.entries.setdefault(_key(engine_id, depth, pos_key), {})
         entry["analysis"] = analysis
+        if int(depth) not in self._depths[1]:
+            self._depths = (-1, [])
         self._trim()
         return True
 

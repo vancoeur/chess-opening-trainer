@@ -262,7 +262,9 @@ class FindingsFlow(QtWidgets.QWidget):
         for r in rep.own:
             if not r.best_uci or r.best_uci == r.move_uci or (r.loss_cp is None and not getattr(r, "mate_flag", False)):
                 continue
-            if th.PRIO_RANK.get(r.priority, 0) < th.PRIO_RANK[th.PRIO_CHECK] or not r.position_key:
+            # feste Untergrenze: verstellte Prüfschwellen dürfen ordnen und ergänzen, aber nichts verschwinden lassen
+            if not r.position_key or (th.PRIO_RANK.get(r.priority, 0) < th.PRIO_RANK[th.PRIO_CHECK]
+                                      and (r.loss_cp or 0) < th.Thresholds().investigate):
                 continue
             out.append(r)
         out.sort(key=lambda r: -(MATE_CP if r.loss_cp is None else r.loss_cp))
@@ -429,6 +431,9 @@ class FindingsFlow(QtWidgets.QWidget):
         if why == fc.R_MATERIAL:
             return t(f"{new} kostet Material und ist kaum erprobt (Meisterpartien: {n}).",
                      f"{new} costs material and is hardly tested (master games: {n}).")
+        if why == fc.R_NODATA and not getattr(self.page.win, "_lichess_token", ""):
+            return t("Dafür fehlen Meisterpartien. Richte auf der Seite Theorieanalyse den kostenlosen Lichess-Zugang ein.",
+                     "This needs master games. Set up the free Lichess access on the theory analysis page.")
         if why == fc.R_NODATA:
             return t("Ohne Meisterdaten nicht prüfbar. Die App versucht es morgen wieder.",
                      "Cannot be checked without master data. The app will try again tomorrow.")

@@ -5523,15 +5523,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _show_engine_settings(self) -> None:
         """Dialog: Stockfish-Pfad + Identität + drei bearbeitbare Analyseprofile.
         Grenzen der Eingabefelder kommen aus den UCI-Optionen der Engine."""
-        from opening_trainer.engine_config import PROFILE_ORDER
+        from opening_trainer.engine_config import PROFILE_ORDER, minimum
         dlg = QtWidgets.QDialog(self)
         dlg.setWindowTitle(t("Engine-Einstellungen", "Engine settings"))
         lay = QtWidgets.QVBoxLayout(dlg)
         intro = QtWidgets.QLabel(t(
-            "Gilt für Analysen (künftiger Theorie-Modus). Training, Sparring und die "
-            "Repertoire-Prüfung bleiben unverändert.",
-            "Applies to analyses (future theory mode). Training, sparring and the "
-            "repertoire check stay unchanged."))
+            "Gilt nur für die Theorieanalyse und ist ab Werk richtig eingestellt. Höhere Werte rechnen genauer, "
+            "brauchen aber länger. Zu niedrige Werte lässt die App nicht zu, nur »Schnell« darf flacher rechnen.",
+            "Applies only to the theory analysis and is set correctly out of the box. Higher values are more accurate "
+            "but slower. Values that are too low are not accepted; only »Quick« may calculate less deeply."))
         intro.setWordWrap(True)
         intro.setObjectName("hint")
         lay.addWidget(intro)
@@ -5605,7 +5605,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if field == "time_limit_s":
                     w.setRange(0.0, float(hi))        # 0 = kein Zeitlimit
                 else:
-                    w.setRange(int(lo), int(hi))
+                    w.setRange(min(max(int(lo), minimum(key, field) or 0), int(hi)), int(hi))
 
         def on_browse() -> None:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(dlg, t("Stockfish wählen", "Choose Stockfish"))

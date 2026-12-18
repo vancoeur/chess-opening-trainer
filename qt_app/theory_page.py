@@ -25,6 +25,7 @@ from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
 from qt_app.theory_rev_ui import VIEW_REV, RevisionPanelMixin
 
+SEC_PER_POSITION = 6.0      # Suchtiefe 22, gemessen 2026-12-19; gilt, bis ein Lauf eigene Werte liefert
 SCOPE_ALL, SCOPE_FILE, SCOPE_CHAPTERS = "all", "file", "chapters"
 VIEW_OWN, VIEW_OPP, VIEW_END, VIEW_SUM = "own", "opp", "end", "sum"
 CRIT_REL, CRIT_ABS, CRIT_MAX = "rel", "abs", "max"
@@ -410,9 +411,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         title.setObjectName("name")
         outer.addWidget(title)
         sub = QtWidgets.QLabel(t(
-            "Stockfish prüft deine Züge, die Antworten des Gegners und jedes Variantenende. "
+            "Stockfish prüft deine Züge, die Antworten des Gegners und die Variantenenden, so weit du es unten wählst. "
             "An deinem Repertoire ändert sich dabei nichts.",
-            "Stockfish checks your moves, your opponents' replies and every variation end. "
+            "Stockfish checks your moves, your opponents' replies and the variation ends, as far as you choose below. "
             "Nothing in your repertoire is changed."))
         sub.setObjectName("hint")
         sub.setWordWrap(True)
@@ -452,7 +453,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             return lb
 
         self.scope = ui_style.Combo()
-        self.scope.addItem(t("Ganzes Repertoire", "Whole repertoire"), SCOPE_ALL)
+        self.scope.addItem(t("Ganzes Repertoire der gewählten Farbe", "Whole repertoire of the chosen colour"), SCOPE_ALL)
         self.scope.addItem(t("Eine PGN-Datei", "One PGN file"), SCOPE_FILE)
         self.scope.addItem(t("Einzelne Kapitel", "Single chapters"), SCOPE_CHAPTERS)
         self.color = SegCombo()
@@ -505,7 +506,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.depth.currentChanged.connect(lambda i: self.ply_unlimited.setChecked(i == 1))
         self.ply_unlimited.toggled.connect(lambda _b: self._sync_depth())
         self.ply_spin.valueChanged.connect(lambda _v: self._sync_depth())
-        sel.addWidget(_q(t("Wie tief?", "How deep?")))
+        sel.addWidget(_q(t("Bis zu welchem Zug?", "Up to which move?")))
         sel.addWidget(self.depth)
         sel.addSpacing(6)
         sel.addWidget(self._rule())
@@ -515,7 +516,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.fine1_box = QtWidgets.QWidget()
         fb = QtWidgets.QGridLayout(self.fine1_box)
         fb.setContentsMargins(0, 0, 0, 0)
-        fb.addWidget(_q(t("Halbzüge bis:", "Plies up to:")), 0, 0)
+        fb.addWidget(_q(t("Genaue Grenze (1 Zug = 2 Halbzüge):", "Exact limit (1 move = 2 plies):")), 0, 0)
         fb.addWidget(self.ply_spin, 0, 1)
         self.preview = QtWidgets.QLabel("")
         self.preview.setWordWrap(True)
@@ -527,6 +528,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         fb.setColumnStretch(1, 1)
         self.fine1_box.setVisible(False)
         sel.addWidget(self.fine1_box)
+        sel.addStretch(1)                # ist die Karte rechts höher, bleibt der Platz unten
         self.stale_lbl = QtWidgets.QLabel("")
         self.stale_lbl.setWordWrap(True)
         self.stale_lbl.hide()
@@ -570,7 +572,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.settings_menu_btn.setMenu(smenu)
         # Genauigkeit & Quellen: seltener gebrauchte Einstellungen in einem eigenen Fenster
         self.acc_dialog = QtWidgets.QDialog(self)
-        self.acc_dialog.setWindowTitle(t("Genauigkeit & Quellen", "Accuracy & sources"))
+        self.acc_dialog.setWindowTitle(t("Genauigkeit", "Accuracy"))
         self.acc_dialog.setMinimumWidth(560)
         al = QtWidgets.QGridLayout(self.acc_dialog)
         al.setContentsMargins(22, 20, 22, 20)
@@ -587,7 +589,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         close.clicked.connect(self.acc_dialog.accept)
         al.addWidget(close, 7, 2)
         al.setColumnStretch(1, 1)
-        self.acc_btn = QtGui.QAction(t("Genauigkeit && Quellen …", "Accuracy && sources …"), self)
+        self.acc_btn = QtGui.QAction(t("Genauigkeit …", "Accuracy …"), self)
         self.acc_btn.triggered.connect(lambda: self.acc_dialog.exec())
         sm = self.settings_menu_btn.menu()
         sm.insertAction(sm.actions()[0], self.acc_btn)
@@ -859,8 +861,41 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 "Details: Datei → PGN-Fehlerprotokoll. Bitte die PGN-Datei korrigieren.",
                 f"✗ Not released for theory analysis (strict PGN validation): {n} import problem(s) in {names}. "
                 "Details: File → PGN error log. Please fix the PGN file.")
-        return True, t(f"✓ Freigegeben: {len(trees)} Kapitel, alle PGN-Dateien vollständig eingelesen.",
-                       f"✓ Released: {len(trees)} chapter(s), all PGN files read completely.")
+        n = len(trees)
+        return True, t(f"✓ {n} Kapitel fehlerfrei gelesen.",
+                       f"✓ {n} chapter{'s' if n != 1 else ''} read without errors.")
+
+    def missing_text(self) -> str:
+        """Was dem Ergebnis fehlt, ohne dass man es ihm ansieht — je mit dem Weg, es zu beheben."""
+        out = []
+        n = sum(tr.side not in ("white", "black") for tr in self.win.tree_store.all())
+        if n and self.scope.currentData() == SCOPE_ALL:
+            out.append(t(f"{n} Kapitel haben keine Farbe und fehlen hier.", f"{n} chapters have no colour and are left out."
+                         if n > 1 else "1 chapter has no colour and is left out.")
+                       + f' <a href="colour">{t("Farbe zuordnen", "Assign colour")}</a>')
+        if not getattr(self.win, "_lichess_token", ""):
+            out.append(t("Ohne Meisterpartien kann die App nur grobe Fehler sicher melden.",
+                         "Without master games the app can only report serious mistakes reliably.")
+                       + f' <a href="token">{t("Kostenlos einrichten", "Set up for free")}</a>')
+        return "<br>".join(out)
+
+    def _fix_missing(self, what: str) -> None:
+        if what == "colour":
+            self.win._open_library()
+            self.win._side_buttons["none"].setChecked(True)
+            self.win._set_side_filter("none")
+        else:
+            self.win._edit_lichess_token()
+            self._update_release()
+
+    @staticmethod
+    def duration_text(seconds: float) -> str:
+        m = max(1, round(seconds / 60))
+        if m < 90:
+            return t(f"Dauer etwa {m} Min.", f"Takes about {m} min.")
+        h = round(m / 60)
+        return t(f"Dauer etwa {h} Stunden; du kannst jederzeit abbrechen und später weitermachen.",
+                 f"Takes about {h} hours; you can stop at any time and continue later.")
 
     # ---------- Halbzug-Grenze ----------
     def max_plies(self) -> int | None:
@@ -899,8 +934,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             txt = t(f"Mit Grenze {pv.max_plies}: {n(pv.total_limited)} Stellungen · ohne Grenze: {n(pv.total_unlimited)}",
                     f"With limit {pv.max_plies}: {n(pv.total_limited)} positions · without limit: {n(pv.total_unlimited)}")
             fresh = pv.total_limited - pv.cached_limited
-        txt += t(f" · davon schon im Zwischenspeicher: {n(pv.cached_limited)} → neu zu rechnen: {n(max(fresh, 0))}",
-                 f" · already in the cache: {n(pv.cached_limited)} → to compute: {n(max(fresh, 0))}")
+        txt += t(f" · davon schon gerechnet: {n(pv.cached_limited)} · neu: {n(max(fresh, 0))}",
+                 f" · already calculated: {n(pv.cached_limited)} · new: {n(max(fresh, 0))}")
         if sec_per_pos and fresh > 0:
             mins = round(fresh * sec_per_pos / 60)
             txt += t(f" · geschätzt ca. {mins} Min. (nach dem letzten Lauf)", f" · about {mins} min (based on the last run)")
@@ -911,12 +946,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         reine Rechnung (ohne Widgets), die auch im Hintergrund laufen darf."""
         from opening_trainer.analysis_cache import AnalysisCache
         cache_path = self.win.analysis_cache_path if self._thread is None else None
-        depth = int(self.win.engine_settings.profile(self.profile.currentData()).depth)
+        prof = self.win.engine_settings.profile(self.profile.currentData())
         args = (trees, self.color.currentData(), self.history.isChecked(), self.max_plies())
 
         def job():
             cache = AnalysisCache.load(cache_path) if cache_path is not None else None
-            return th.plan_preview(*args, cache=cache, depth=depth)
+            return th.plan_preview(*args, cache=cache, depth=int(prof.depth),
+                                   multipv=int(prof.multipv), clear_hash=bool(prof.clear_hash))
         return job
 
     def update_preview_later(self) -> None:
@@ -977,11 +1013,19 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.big_num.setText(num_(n_))
             note_ = t(f"{num_(pv.cached_limited)} davon sind schon gerechnet, {num_(fresh_)} kommen neu dazu.",
                       f"{num_(pv.cached_limited)} of them are already calculated, {num_(fresh_)} are new.")
-            if spp and fresh_ > 0:
-                note_ += t(f" Geschätzt ca. {round(fresh_ * spp / 60)} Min.", f" About {round(fresh_ * spp / 60)} min.")
+            if fresh_ > 0:
+                note_ += " " + self.duration_text(fresh_ * (spp or SEC_PER_POSITION))
+            later_ = pv.total_unlimited - n_
+            if later_ > 0:
+                mv_ = (pv.max_plies + 1) // 2
+                note_ += "\n" + t(f"{num_(later_)} Stellungen nach Zug {mv_} werden nicht geprüft.",
+                                  f"{num_(later_)} positions after move {mv_} are not checked.")
+            if self.profile.currentData() == "schnell":
+                note_ += "\n" + t("Profil »Schnell«: kleinere Ungenauigkeiten bleiben unbemerkt.",
+                                  "Profile »Quick«: smaller inaccuracies go unnoticed.")
             self.cache_note.setText(note_)
             side_ = t("Weiß", "White") if self.color.currentData() == chess.WHITE else t("Schwarz", "Black")
-            lim_ = (t(f", bis {pv.max_plies} Halbzüge", f", up to {pv.max_plies} plies")
+            lim_ = (t(f", bis Zug {(pv.max_plies + 1) // 2}", f", up to move {(pv.max_plies + 1) // 2}")
                     if pv.max_plies is not None else t(", ganze Linien", ", whole lines"))
             self.s1_sub.setText(t(f"{n_} Stellungen aus deinem {side_}-Repertoire{lim_}",
                                   f"{n_} positions from your {side_} repertoire{lim_}"))
@@ -992,6 +1036,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._preview_timer.start()
         ok, text = self.release_status(self.selected_trees())
         self.release.setText(text + self.win._engine_fallback_note())
+        from qt_app.main_window import UI_THEMES
+        link = UI_THEMES[getattr(self.win, "_ui_theme", "light")]["accent"]
+        miss = self.missing_text().replace("<a ", f'<a style="text-decoration:none; color:{link};" ')
+        self.missing_lbl.setText(miss)
+        self.missing_lbl.setVisible(bool(miss))
         self.release.setProperty("tone", "ok" if ok else "bad")
         self.release.style().unpolish(self.release)
         self.release.style().polish(self.release)
@@ -1078,7 +1127,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
 
     def _sync_depth(self) -> None:
         """Umschalter »Bis N Halbzüge | Ganze Linien« folgt Zahlenfeld und Haken."""
-        self.depth.setLabel(0, t(f"Bis {self.ply_spin.value()} Halbzüge", f"Up to {self.ply_spin.value()} plies"))
+        n = self.ply_spin.value()
+        self.depth.setLabel(0, t(f"Bis Zug {(n + 1) // 2}", f"Up to move {(n + 1) // 2}"))
         self.depth.setCurrentIndex(1 if self.ply_unlimited.isChecked() else 0)
 
     def _toggle_fine1(self) -> None:
@@ -1112,7 +1162,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         line_ = self.fontMetrics().lineSpacing()
         self.cache_note.setMinimumHeight(line_ * 3 + 6)       # Zeilenumbruch in fester Kartenbreite: Platz reservieren
         self.release.setMinimumHeight(line_ * 2 + 6)
-        for w in (self.big_num, self.big_cap, self.cache_note, self.release, self.stale_lbl):
+        self.missing_lbl = QtWidgets.QLabel("")
+        self.missing_lbl.setObjectName("propwarn")
+        self.missing_lbl.setTextFormat(QtCore.Qt.RichText)
+        self.missing_lbl.setWordWrap(True)
+        self.missing_lbl.hide()
+        self.missing_lbl.linkActivated.connect(self._fix_missing)
+        for w in (self.big_num, self.big_cap, self.cache_note, self.release, self.missing_lbl, self.stale_lbl):
             cl.addWidget(w)
         cl.addSpacing(6)
         cl.addWidget(self.start_btn)
@@ -1332,16 +1388,16 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 QtCore.QTimer.singleShot(1500, self._check_findings)     # gleich nach der Analyse prüfen
                 self.sel_box.setVisible(not done1)
         else:
-            self.s3_sub.setText(t("Hier erscheinen Brett, Filter und Vorschläge, sobald es Befunde gibt.",
-                                  "Board, filters and suggestions appear here once there are findings."))
+            self.s3_sub.setText(t("Erscheint nach der Analyse. Jeder Befund wird dann einzeln nachgeprüft, etwa 1 Minute je Befund.",
+                                  "Appears after the analysis. Each finding is then double-checked, about 1 minute each."))
         # Schritt 2 und 3 klappen erst auf, wenn sie dran sind (wie im Entwurf)
         self.box2.setVisible(done1)
         self.s2_sub.setVisible(states[1] != "done")
         self.s2_sub.setText(t("Freiwillig, für Schritt 3 nicht nötig. Zeigt zusätzlich, welche häufigen Gegnerzüge dir fehlen.",
                               "Optional, not needed for step 3. Also shows which common opponent moves you are missing.")
                             if done1 else
-                            t("Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
-                              "Shows what masters played in the same positions. Possible once the analysis is done."))
+                            t("Freiwillig. Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
+                              "Optional. Shows what masters played in the same positions. Possible once the analysis is done."))
         self.box3.setVisible(have)
         self.rev_go_btn.setVisible(have)
         self._sync_s1()
@@ -1525,10 +1581,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         dlg.setWindowTitle(t("Prüfschwellen", "Thresholds"))
         lay = QtWidgets.QFormLayout(dlg)
         lay.addRow(QtWidgets.QLabel(t(
-            "Die Schwellen ordnen nur die Durchsicht — sie lehnen keine Variante ab.\n"
+            "Die Schwellen ordnen nur die Durchsicht. Befunde ab 0,30 Bauern (30 cp) siehst du immer.\n"
             "Zugqualität: Verlust gegenüber dem besten Enginezug (cp).\n"
             "Stellungsqualität: Nachteil der Repertoirefarbe (cp).",
-            "Thresholds only order the review — they reject no variation.\n"
+            "Thresholds only order the review. Findings from 0.30 pawns (30 cp) are always shown.\n"
             "Move quality: loss against the best engine move (cp).\n"
             "Position quality: disadvantage of the repertoire colour (cp).")))
         spins = {}

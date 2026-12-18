@@ -53,6 +53,24 @@ DEFAULT_PROFILES: dict[str, AnalysisProfile] = {
 }
 
 
+# Was eine Theorieanalyse mindestens braucht. Flacher übersieht sie Ungenauigkeiten (gemessen 2026-12-19:
+# Tiefe 16 fand 22 von 29 Befunden ab 0,30), ohne dass man es dem Ergebnis ansieht. Nur »Schnell« darf darunter.
+MIN_DEPTH = 22
+MIN_MULTIPV = 3
+
+
+def minimum(key: str, field_: str) -> int | None:
+    """Untergrenze eines Profilwerts — None = keine."""
+    return None if key == "schnell" else {"depth": MIN_DEPTH, "multipv": MIN_MULTIPV}.get(field_)
+
+
+def sound(p: AnalysisProfile) -> AnalysisProfile:
+    """Gespeichertes Profil auf die Untergrenzen heben."""
+    if p.key == "schnell":
+        return p
+    return replace(p, depth=max(p.depth, MIN_DEPTH), multipv=max(p.multipv, MIN_MULTIPV))
+
+
 @dataclass(frozen=True)
 class OptionSpec:
     type: str
@@ -197,11 +215,11 @@ class EngineSettings:
                     continue
                 try:
                     t = d.get("time_limit_s")
-                    s.profiles[key] = AnalysisProfile(
+                    s.profiles[key] = sound(AnalysisProfile(
                         key=key, depth=int(d["depth"]), multipv=int(d["multipv"]),
                         threads=int(d["threads"]), hash_mb=int(d["hash_mb"]),
                         time_limit_s=float(t) if t not in (None, "") else None,
-                        clear_hash=bool(d.get("clear_hash", DEFAULT_PROFILES[key].clear_hash)))
+                        clear_hash=bool(d.get("clear_hash", DEFAULT_PROFILES[key].clear_hash))))
                 except (KeyError, TypeError, ValueError):
                     continue                              # kaputtes Profil -> Standard bleibt
         return s

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import asdict
 from functools import lru_cache
 
 import chess
@@ -40,6 +41,13 @@ class FindingChecker(QtCore.QObject):
         return self.center._data_dir() / fc.FILE_NAME
 
     def result(self, fen: str, old_uci: str) -> dict | None:
+        x = self.store.items.get(self.key(fen, old_uci))
+        if x is not None and x.get("games") is None:            # ohne Meisterdaten geprüft
+            token = bool(getattr(self.center.win, "_lichess_token", "") or self.center.masters_override)
+            if token and not x.get("had_token"):
+                return None                                     # Token ist jetzt da: gleich nachholen
+            if not token and x.get("settings") == asdict(self.settings):
+                return x                                        # ohne Token brächte Nachrechnen nichts Neues
         return self.store.get(_epd(fen), old_uci, self.settings)
 
     def want(self, jobs=None) -> None:
@@ -80,12 +88,14 @@ class FindingChecker(QtCore.QObject):
         self.running, self.step = self.key(fen, old), 0
         s, center, color = self.settings, self.center, chess.Board(fen).turn
 
+        token = bool(getattr(center.win, "_lichess_token", "") or center.masters_override)
+
         def job(should_stop, progress):
             masters, store_fresh = center._masters_fn()      # hier, nicht im Fenster: lädt eine große Datei
             eng, adapter, close = center.open_engine(color)
             self._engine = eng
             try:
-                return fc.check(fen, old, cands, adapter, masters, s, should_stop, progress)
+                return {**fc.check(fen, old, cands, adapter, masters, s, should_stop, progress), "had_token": token}
             finally:
                 self._engine = None
                 store_fresh()

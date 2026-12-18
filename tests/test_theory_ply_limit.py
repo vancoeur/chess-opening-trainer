@@ -97,9 +97,10 @@ def test_preview_counts_with_and_without_limit_and_cache():
     cache = AnalysisCache()
     cache.put_analysis("eng", 12, lim.tasks[0].key, {"complete": True})
     cache.put_analysis("eng", 12, lim.tasks[1].key, {"complete": True})
-    cache.put_analysis("eng", 99, lim.tasks[2].key, {"complete": True})   # andere Tiefe: zählt nicht
+    cache.put_analysis("eng", 99, lim.tasks[2].key, {"complete": True})   # tiefer: zählt auch
+    cache.put_analysis("eng", 11, lim.tasks[3].key, {"complete": True})   # flacher: zählt nicht
     pv = th.plan_preview(trees, chess.WHITE, False, 4, cache=cache, depth=12)
-    assert (pv.total_unlimited, pv.total_limited, pv.cached_limited) == (full.total, lim.total, 2)
+    assert (pv.total_unlimited, pv.total_limited, pv.cached_limited) == (full.total, lim.total, 3)
     assert th.plan_preview(trees, chess.WHITE, False, None).total_limited == full.total
 
 

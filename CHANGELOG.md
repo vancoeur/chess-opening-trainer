@@ -16,6 +16,10 @@ The interface is bilingual (English/German); version numbers follow
 - Adopting, noting or undoing a proposal and the repertoire editor never overwrite comments or marks that were added
   to the PGN file outside the app.
 - After the Stockfish analysis the findings are the next step right away; comparing with master practice is optional.
+- Theory analysis: the result no longer depends on settings. The search depth cannot be set too low, deeper earlier
+  results are always reused, changed thresholds never hide a finding, and scrolling no longer changes a value.
+- Theory analysis: the page says how long a run takes, which later moves are not checked, and what is missing
+  (chapters without a colour, access to master games), each with a link that fixes it. Clearer labels.
 - Findings: the continuation after the other move is shown for up to 10 moves and can be played through on the board.
 - A move that is listed twice in a PGN chapter keeps both comments when the chapter is written back.
 
