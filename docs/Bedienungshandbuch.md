@@ -418,6 +418,8 @@ Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
 - **Lichess-Token** (freiwillig, für Schritt ②): Ohne ihn prüft Stockfish allein und schlägt andere Züge ab 0,75 Bauern Unterschied vor. Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
 - **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *bis zu welchem Zug*. Mehr musst du nicht einstellen: Die Rechentiefe ist ab Werk richtig und lässt sich nicht zu niedrig stellen. Höhere Werte und andere Suchprofile stehen unter **Feineinstellungen → Weitere Einstellungen**.
 - **Was fehlt, steht im Kasten rechts:** Kapitel ohne Farbe, der Zugang zu Meisterpartien und wie viele spätere Züge ungeprüft bleiben.
+- **Kapitel ohne Farbe:** Wählst du sie einzeln oder als Datei, fragt die App vor dem Start, welche Farbe du spielst.
+- **Der Haken gilt nur für das, was oben gewählt ist.** Wählst du etwas anderes oder änderst du dein Repertoire, verschwindet er, und die Seite sagt, wozu die Ergebnisse gehören. Nach einem Abbruch steht dort, wie viele Stellungen noch ungeprüft sind.
 
 ### 16.2 Die drei Arbeitsschritte
 

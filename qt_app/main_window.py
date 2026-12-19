@@ -3023,7 +3023,8 @@ class MainWindow(QtWidgets.QMainWindow):
         abgesichert, damit eine fehlschlagende die Datenänderung nicht sabotiert."""
         for fn in (self._refresh_library, self._reptree_refresh_families,
                    self._refresh_repertoire_tree, self._refresh_home,
-                   self._refresh_due_overview, lambda: self.sources_page.refresh()):
+                   self._refresh_due_overview, lambda: self.sources_page.refresh(),
+                   lambda: self.theory_page.refresh_selection() if self.stack.currentIndex() == 14 else None):
             try:
                 fn()
             except Exception:  # noqa: BLE001 — Anzeige-Auffrischung darf die Operation nie brechen
@@ -5623,6 +5624,7 @@ class MainWindow(QtWidgets.QMainWindow):
             from qt_app.engine import set_custom_stockfish
             set_custom_stockfish(settings.stockfish_path)
             dlg.accept()
+            self.theory_page.settings_changed()
 
         browse.clicked.connect(on_browse)
         probe_btn.clicked.connect(apply_caps)

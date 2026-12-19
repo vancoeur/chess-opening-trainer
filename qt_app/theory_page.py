@@ -8,6 +8,8 @@ wird NICHTS verändert.
 """
 from __future__ import annotations
 
+import threading
+
 import chess
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -19,7 +21,7 @@ from opening_trainer.engine_config import PROFILE_ORDER
 from qt_app.board_view import BoardView
 from qt_app.board_panel import BoardPanel
 from qt_app.findings_view import FindingsFlow
-from qt_app.ui_blocks import ElidedLabel, SegCombo, SegSwitch, ThinProgress
+from qt_app.ui_blocks import ElidedLabel, SegCombo, SegSwitch, ThinProgress, WrapLabel
 from qt_app import ui_style
 from qt_app.i18n import t
 from qt_app.theory_db_ui import VIEW_DB, DbPanelMixin
@@ -654,6 +656,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         props_row.addWidget(self.rev_props_btn)
         props_row.addStretch(1)
         res.addLayout(props_row)
+        self.table_note = WrapLabel()                 # gehört die Tabelle zur Auswahl, ist sie vollständig?
+        self.table_note.setObjectName("propwarn")
+        self.table_note.hide()
+        res.addWidget(self.table_note)
         split = QtWidgets.QHBoxLayout()
         self.table = QtWidgets.QTableWidget()
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
@@ -698,8 +704,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self.color.currentIndexChanged.connect(self._update_release)
         self.ply_spin.valueChanged.connect(self._on_ply_changed)
         self.ply_unlimited.toggled.connect(self._on_ply_changed)
-        self.history.toggled.connect(lambda _b: self._preview_timer.start())
-        self.profile.currentIndexChanged.connect(lambda _i: self._preview_timer.start())
+        self.history.toggled.connect(lambda _b: (self._preview_timer.start(), self._color_steps()))
+        self.profile.currentIndexChanged.connect(lambda _i: (self._preview_timer.start(), self._color_steps()))
         self.chapters.itemChanged.connect(lambda _i: self._update_release())
         self.view.currentIndexChanged.connect(self.fill_table)
         self.view.currentIndexChanged.connect(lambda _i: self._color_steps())
@@ -740,6 +746,12 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             "The file can only be chosen when the scope above is »One PGN file« or »Single chapters«."))
         self.file_hint.setVisible(False)
         self.chapters.setVisible(scope == SCOPE_CHAPTERS)
+        items = [self.chapters.item(i) for i in range(self.chapters.count())]
+        ticked = {it.data(QtCore.Qt.UserRole): it.data(QtCore.Qt.UserRole + 1) for it in items
+                  if it.checkState() == QtCore.Qt.Checked}
+        # neu geladene Kapitel haben eine neue interne Nummer: dann über Datei und Namen wiederfinden
+        lost = {tuple(k) for i, k in ticked.items() if k and i not in {tr.id for tr in trees}}
+        self._files_memo = self._content_memo = None                     # das Repertoire kann sich inzwischen geändert haben
         self.chapters.blockSignals(True)
         self.chapters.clear()
         if scope == SCOPE_CHAPTERS:
@@ -751,12 +763,16 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 it.setToolTip(tr.name or "")
                 it.setData(QtCore.Qt.UserRole, tr.id)
                 it.setFlags(it.flags() | QtCore.Qt.ItemIsUserCheckable)
-                it.setCheckState(QtCore.Qt.Unchecked)
+                key = (self.source_of(tr) or "", tr.name or "")
+                it.setData(QtCore.Qt.UserRole + 1, key)
+                it.setCheckState(QtCore.Qt.Checked if tr.id in ticked or key in lost else QtCore.Qt.Unchecked)
                 self.chapters.addItem(it)
         self.chapters.blockSignals(False)
         if scope == SCOPE_FILE:                 # Farbe aus der Datei vorschlagen
             sides = [tr.side for tr in trees if self.source_of(tr) == self.file.currentData()]
-            if sides:
+            # nur bei neuer Datei: beim bloßen Wiederkommen bleibt deine Farbe
+            hint, self._colour_hint = getattr(self, "_colour_hint", None), (self.file.currentData(), tuple(sides))
+            if sides and hint != self._colour_hint:
                 dominant = max(set(sides), key=sides.count)
                 if dominant in ("white", "black"):
                     self.color.setCurrentIndex(0 if dominant == "white" else 1)
@@ -887,6 +903,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
     def missing_text(self) -> str:
         """Was dem Ergebnis fehlt, ohne dass man es ihm ansieht — je mit dem Weg, es zu beheben."""
         out = []
+        n = self._no_colour()
+        if n and self.scope.currentData() != SCOPE_ALL:
+            out.append(t(f"{n} Kapitel haben keine Farbe. " if n > 1 else "1 Kapitel hat keine Farbe. ",
+                         f"{n} chapters have no colour. " if n > 1 else "1 chapter has no colour. ")
+                       + t("Beim Start fragt die App, welche Farbe du spielst.",
+                           "When you start, the app asks which colour you play.")
+                       + f' <a href="colour">{t("Farbe zuordnen", "Assign colour")}</a>')
         n = sum(tr.side not in ("white", "black") for tr in self.win.tree_store.all())
         if n and self.scope.currentData() == SCOPE_ALL:
             out.append(t(f"{n} Kapitel haben keine Farbe und fehlen hier.", f"{n} chapters have no colour and are left out."
@@ -901,6 +924,37 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                          "Stockfish alone does the checking. You can add master games from Lichess.")
                        + f' <a href="token">{t("Kostenlos einrichten", "Set up for free")}</a>')
         return "<br>".join(out)
+
+    def _no_colour(self) -> int:
+        """Gewählte Kapitel ohne zugeordnete Farbe."""
+        return sum(tr.side not in ("white", "black") for tr in self._chosen_trees())
+
+    def _ask_colour(self, n: int) -> None:
+        """Ohne Farbe ist unklar, welche Züge deine sind: erst fragen, dann rechnen."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle(t("Welche Farbe spielst du?", "Which colour do you play?"))
+        box.setText(t(f"{n} gewählte Kapitel haben keine Farbe." if n > 1 else "1 gewähltes Kapitel hat keine Farbe.",
+                      f"{n} chosen chapters have no colour." if n > 1 else "1 chosen chapter has no colour.") + "\n" +
+                    t("Welche Farbe spielst du darin? Nur die Züge dieser Farbe werden als deine geprüft.",
+                      "Which colour do you play in them? Only the moves of that colour are checked as yours.")
+                    + (t(" Gewählte Kapitel der anderen Farbe werden dann nicht geprüft.",
+                         " Chosen chapters of the other colour are then not checked.")
+                       if n < len(self._chosen_trees()) else ""))
+        white = box.addButton(t("Weiß", "White"), QtWidgets.QMessageBox.AcceptRole)
+        black = box.addButton(t("Schwarz", "Black"), QtWidgets.QMessageBox.AcceptRole)
+        cancel = box.addButton(t("Abbrechen", "Cancel"), QtWidgets.QMessageBox.RejectRole)
+        box.setEscapeButton(cancel)
+        box.setDefaultButton(cancel)             # die Eingabetaste darf keine Farbe raten
+
+        def answer(btn) -> None:
+            if btn in (white, black):
+                self.color.setCurrentIndex(0 if btn is white else 1)
+                self.start(colour_known=True)
+        box.buttonClicked.connect(answer)
+        self._colour_box = box
+        self._colour_btns = (white, black)
+        box.open()
 
     def _fix_missing(self, what: str) -> None:
         if what == "colour":
@@ -936,16 +990,93 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._color_steps()                     # ① verliert den Haken, wenn die Liste nicht mehr passt
 
     def stale_text(self) -> str:
-        """Hinweis, wenn die Ergebnisse aus einem Lauf mit anderer Halbzug-Grenze stammen."""
-        if self.report is None or self._thread is not None or self.report.max_plies == self.max_plies():
+        """Hinweis, wenn die Ergebnisse nicht zu dem gehören, was oben gewählt ist (Farbe, Datei, Kapitel,
+        Grenze, Zugverlauf, Tiefe) — sonst stünde neben der neuen Auswahl ein Haken für etwas anderes."""
+        rep = self.report
+        if rep is None or self._thread is not None:
             return ""
-        def name(n):
-            return t("ohne Grenze", "no limit") if n is None else t(f"Grenze {n}", f"limit {n}")
-        old, new = name(self.report.max_plies), name(self.max_plies())
-        return t(f"⚠ Die Ergebnisse unten stammen noch aus dem Lauf mit {old}. Für die neue Einstellung "
-                 f"({new}) bitte ① neu starten.",
-                 f"⚠ The results below still come from the run with {old}. For the new setting ({new}) "
-                 "please start ① again.")
+        trees = self.selected_trees()
+        files = {str(e.get("file", "")) for e in rep.sources or () if isinstance(e, dict)}
+        prof, now = rep.profile or {}, self._profile()
+        other = rep.chapters and (rep.color != self.color.currentData()
+                                  or sorted(rep.chapters) != sorted(tr.name for tr in trees)
+                                  or (files and files != {self.source_of(tr) for tr in trees if self.source_of(tr)}))
+        was = getattr(rep, "content", None)           # nur bei Läufen dieser Sitzung bekannt
+        changed = not other and was is not None and rep.max_plies == self.max_plies() and was != self._content(trees)
+        limit = rep.max_plies != self.max_plies()
+        history = bool(rep.history) != self.history.isChecked()
+        depth = bool(prof) and (prof.get("depth"), prof.get("multipv")) != (now.depth, now.multipv)
+        if not (other or limit or history or depth):
+            if was is None and self._files_changed(rep):
+                return t("⚠ Die PGN-Datei wurde seit diesem Bericht geändert. Für den jetzigen Stand bitte die "
+                         "Analyse noch einmal starten.",
+                         "⚠ The PGN file has been changed since this report. For its current state, please start the "
+                         "analysis again.")
+            return t("⚠ Dein Repertoire hat sich seit dieser Analyse geändert. Für den jetzigen Stand bitte die "
+                     "Analyse noch einmal starten.",
+                     "⚠ Your repertoire has changed since this analysis. For its current state, please start the "
+                     "analysis again.") if changed else ""
+        parts = []
+        if rep.chapters:
+            parts.append(t("Weiß", "White") if rep.color == chess.WHITE else t("Schwarz", "Black"))
+            n = len(rep.chapters)
+            if len(files) == 1:
+                parts.append(next(iter(files)))
+            if n == 1:
+                parts.append(f"»{rep.chapters[0]}«" if t("d", "e") == "d" else f"“{rep.chapters[0]}”")
+            else:
+                parts.append(t(f"{n} Kapitel", f"{n} chapters"))
+
+        def name(x):
+            return t("ohne Grenze", "no limit") if x is None else t(f"Grenze {x} Halbzüge", f"limit {x} half-moves")
+        parts.append(name(rep.max_plies) + (t(f" (jetzt: {name(self.max_plies())})", f" (now: {name(self.max_plies())})")
+                                            if limit else ""))
+        if history:
+            parts.append(t("mit Zugverlauf", "with move history") if rep.history else
+                         t("ohne Zugverlauf", "without move history"))
+        if depth:
+            parts.append(t(f"Tiefe {prof.get('depth')}, {prof.get('multipv')} Züge je Stellung",
+                           f"depth {prof.get('depth')}, {prof.get('multipv')} moves per position"))
+        what = ", ".join(parts)
+        return t(f"⚠ Die Ergebnisse gehören zu einer anderen Auswahl: {what}. "
+                 "Für die jetzige Auswahl bitte die Analyse starten.",
+                 f"⚠ The results belong to a different selection: {what}. "
+                 "For the current selection, please start the analysis.")
+
+    def _files_changed(self, rep) -> bool:
+        """Geöffneter Bericht: passen die PGN-Dateien noch zu den Prüfsummen von damals?"""
+        memo = getattr(self, "_files_memo", None)
+        if memo is None or memo[0] is not rep:
+            old = {e.get("file"): e.get("sha256") for e in rep.sources or () if isinstance(e, dict) and e.get("sha256")}
+            now = {e["file"]: e.get("sha256") for e in tx.source_entries(
+                p for f, p in self.source_paths().items() if f in old)} if old else {}
+            memo = self._files_memo = (rep, any(now.get(f, s) != s for f, s in old.items()))
+        return memo[1]
+
+    def _content(self, trees) -> tuple:
+        memo, key = getattr(self, "_content_memo", None), (tuple(tr.id for tr in trees), self.max_plies())
+        if memo is None or memo[0] != key:
+            memo = self._content_memo = (key, th.content_key(trees, self.max_plies()))
+        return memo[1]
+
+    def settings_changed(self) -> None:
+        """Engine-Einstellungen gespeichert, während diese Seite offen ist."""
+        self._preview_timer.start()
+        self._color_steps()
+
+    def unchecked_text(self) -> str:
+        """Nach einem Abbruch o. Ä.: wie viel noch ungeprüft ist. Leer, wenn alles gerechnet wurde."""
+        rep = self.report
+        if rep is None or rep.state == th.STATE_DONE:
+            return ""
+        p = rep.progress
+
+        def n(x: int) -> str:
+            return f"{x:,}".replace(",", " " if t("d", "e") == "d" else ",")
+        return t(f"⚠ Die Analyse ist nicht fertig: {n(p.done)} von {n(p.total)} Stellungen sind geprüft, "
+                 f"{n(max(p.total - p.done, 0))} noch nicht.",
+                 f"⚠ The analysis is not finished: {n(p.done)} of {n(p.total)} positions are checked, "
+                 f"{n(max(p.total - p.done, 0))} are not.")
 
     def preview_text(self, pv: "th.PlanPreview", sec_per_pos: float | None = None) -> str:
         def n(x: int) -> str:
@@ -970,18 +1101,56 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         from opening_trainer.analysis_cache import AnalysisCache
         cache_path = self.win.analysis_cache_path if self._thread is None else None
         prof = self._profile()
-        args = (trees, self.color.currentData(), self.history.isChecked(), self.max_plies())
+        history = self.history.isChecked()
+        args = (trees, self.color.currentData(), history, self.max_plies())
 
         def job():
             cache = AnalysisCache.load(cache_path) if cache_path is not None else None
+            ids = self._cache_ids(prof, history) if cache is not None and cache.entries else None
             return th.plan_preview(*args, cache=cache, depth=int(prof.depth),
-                                   multipv=int(prof.multipv), clear_hash=bool(prof.clear_hash))
+                                   multipv=int(prof.multipv), clear_hash=bool(prof.clear_hash), engine_ids=ids)
         return job
+
+    _engine_lock = threading.Lock()
+    _engine_seen: dict = {}              # (Datei, Änderungszeit) -> Kenndaten; Stockfish dafür nur einmal kurz starten
+
+    @classmethod
+    def _cache_ids(cls, prof, history: bool) -> set | None:
+        """Unter welchen Kennungen der Lauf nach fertigen Rechnungen sucht — die Vorschau zählt genau diese."""
+        from types import SimpleNamespace
+        import chess.engine
+        from opening_trainer.engine_analysis import CACHE_SPEED, engine_fingerprint
+        from qt_app.engine import find_stockfish
+        try:
+            sf = find_stockfish()
+            key = (str(sf), sf.stat().st_mtime_ns)
+            with cls._engine_lock:
+                if key not in cls._engine_seen:
+                    cls._engine_seen[key] = None            # scheitert der Start, nicht jedes Mal neu warten
+                    eng = chess.engine.SimpleEngine.popen_uci(str(sf))
+                    try:
+                        cls._engine_seen[key] = SimpleNamespace(
+                            id=dict(eng.id), options=dict(eng.options),
+                            protocol=SimpleNamespace(config=dict(eng.protocol.config)))
+                        eng.quit()
+                    finally:
+                        eng.close()
+            seen = cls._engine_seen[key]
+            if seen is None:
+                return None
+            speeds = (prof.engine_options(),) if prof.clear_hash else (CACHE_SPEED, prof.engine_options())
+            return {engine_fingerprint(seen, str(sf), prof.multipv, prof.clear_hash, history, speed) for speed in speeds}
+        except Exception:  # noqa: BLE001 — Vorschau ist nur Zugabe: dann ohne Kennung zählen
+            return None
+
+    def _preview_key(self, trees) -> tuple:
+        return (self.scope.currentData(), self.color.currentData(), self.history.isChecked(),
+                self.max_plies(), self._profile(), self.win.engine_settings.stockfish_path,
+                tuple((tr.id, len(tr.nodes)) for tr in trees))
 
     def update_preview_later(self) -> None:
         """Wie ``update_preview``, aber die Rechnung (mehrere Sekunden bei großem Repertoire)
         läuft nebenher: die Seite ist sofort bedienbar."""
-        import threading
         try:
             trees = self.selected_trees()
             if not trees:
@@ -989,12 +1158,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             job = self._preview_job(trees)
         except Exception:  # noqa: BLE001 — Vorschau ist nur Zugabe
             return
-        key = (self.scope.currentData(), self.color.currentData(), self.history.isChecked(),
-               self.max_plies(), tuple((tr.id, len(tr.nodes)) for tr in trees))
+        key = self._preview_key(trees)
         if getattr(self, "_later_key", None) == key:
             return
         self._later_key = key
         self.big_num.setText("…")
+        self.cache_note.setText("")              # die alten Zahlen gehören zur vorigen Auswahl
+        self.s1_sub.setText("")
 
         def run():
             try:
@@ -1008,9 +1178,13 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     def _on_preview_ready(self, key, pv) -> None:
-        if pv is None or key != getattr(self, "_later_key", None):
+        if key != getattr(self, "_later_key", None):
             return
         self._later_key = None
+        if key != self._preview_key(self.selected_trees()):      # inzwischen anders gewählt: neu zählen
+            return self.update_preview_later()
+        if pv is None:
+            return
         self.update_preview(ready=pv)
 
     def update_preview(self, ready=None) -> None:
@@ -1393,8 +1567,10 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         if have:
             try:
                 n_open, n_wait = self.flow.n_proposals()
+                found = bool(self.flow._collect())       # nicht ``items``: die gehören evtl. noch zum Lauf davor
             except Exception:  # noqa: BLE001 — nur Anzeige
                 n_open = n_wait = 0
+                found = bool(self.flow.items)
             if n_wait:
                 self.s3_sub.setText(t(f"{n_open} geprüfte Vorschläge, {n_wait} Befunde noch zu prüfen.",
                                       f"{n_open} checked proposals, {n_wait} findings still to be checked."))
@@ -1402,8 +1578,11 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
                 self.s3_sub.setText(t(f"{n_open} Befunde warten auf deine Entscheidung." if n_open > 1 else "1 Befund wartet auf deine Entscheidung.",
                                       f"{n_open} findings are waiting for your decision." if n_open > 1 else "1 finding is waiting for your decision.") if n_open else
                                 t("Kein anderer Zug hat die Prüfung bestanden — Einzelheiten unter »Zur Info«.",
-                                  "No other move passed the check — details under »For info«.") if self.flow.items else
+                                  "No other move passed the check — details under »For info«.") if found else
                                 t("Keine eigenen Züge zu prüfen — Gegnerzüge und Variantenenden stehen in der Tabelle.", "No own moves to review — opponent moves and variation ends are in the table."))
+            notes = [x for x in (self.stale_text(), self.unchecked_text()) if x]
+            if notes:
+                self.s3_sub.setText("\n".join(notes + ([self.s3_sub.text()] if found else [])))
             if getattr(self, "_sel_auto", None) != id(self.report):
                 self._sel_auto = id(self.report)
                 QtCore.QTimer.singleShot(1500, self._check_findings)     # gleich nach der Analyse prüfen
@@ -1412,11 +1591,12 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             self.s3_sub.setText(t("Erscheint nach der Analyse. Jeder Befund wird dann einzeln nachgeprüft, etwa 1 Minute je Befund.",
                                   "Appears after the analysis. Each finding is then double-checked, about 1 minute each."))
         # Schritt 2 und 3 klappen erst auf, wenn sie dran sind (wie im Entwurf)
-        self.box2.setVisible(done1)
+        can2 = done1 or (have and self.report.state == th.STATE_DONE)      # auch zu einer früheren Auswahl
+        self.box2.setVisible(can2)
         self.s2_sub.setVisible(states[1] != "done")
         self.s2_sub.setText(t("Freiwillig, für Schritt 3 nicht nötig. Zeigt zusätzlich, welche häufigen Gegnerzüge dir fehlen.",
                               "Optional, not needed for step 3. Also shows which common opponent moves you are missing.")
-                            if done1 else
+                            if can2 else
                             t("Freiwillig. Zeigt, was Meister in denselben Stellungen gespielt haben. Möglich, sobald die Analyse fertig ist.",
                               "Optional. Shows what masters played in the same positions. Possible once the analysis is done."))
         self.box3.setVisible(have)
@@ -1456,6 +1636,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         stale = self.stale_text()
         self.stale_lbl.setText(stale)
         self.stale_lbl.setVisible(bool(stale))
+        note = "\n".join(x for x in (stale, self.unchecked_text()) if x)
+        self.table_note.setText(note)
+        self.table_note.setVisible(bool(note))
         labels = ((self.start_btn, ("Analyse starten", "Start analysis")),
                   (self.db_btn, ("Neu abfragen", "Query again")
                    if getattr(self.report, "database", None) is not None else ("Abfragen", "Query")),
@@ -1614,7 +1797,8 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             for f, name in (("investigate", t("untersuchen ab", "investigate from")),
                             ("high", t("hoch ab", "high from")), ("urgent", t("dringend ab", "urgent from"))):
                 sp = QtWidgets.QSpinBox()
-                sp.setRange(0, 5000)
+                # »untersuchen« höchstens der Standardwert: ab dort ist alles ein Befund
+                sp.setRange(0, 5000 if f != "investigate" else type(obj)().investigate)
                 sp.setSuffix(" cp")
                 sp.setValue(getattr(obj, f))
                 spins[(grp, f)] = sp
@@ -1700,7 +1884,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
             if msg == "cancelled" else t("Referenzanalyse fehlgeschlagen: ", "Reference analysis failed: ") + msg))
 
     # ---------- Lauf ----------
-    def start(self) -> None:
+    def start(self, _checked: bool = False, colour_known: bool = False) -> None:
         if self._thread is not None:
             return
         trees = self.selected_trees()
@@ -1708,6 +1892,9 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         if not ok:                               # Pflicht-Tor, auch wenn der Knopf umgangen wird
             self.release.setText(text)
             return
+        n = self._no_colour()
+        if n and not colour_known:               # nie raten: sonst würden Gegnerzüge als deine geprüft
+            return self._ask_colour(n)
         profile = self._profile()
         plan = th.build_plan(trees, self.color.currentData(), self.history.isChecked(),
                              max_plies=self.max_plies())
@@ -1720,6 +1907,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._clock.start()
         self._make_room()
         self._thread = QtCore.QThread(self)
+        self._pending_content = th.content_key(trees, self.max_plies())
         self._pending_meta = {"sources": tx.source_entries(self.source_paths(trees).values()),
                               "pgn_validation": {"released": True, "strict": True, "text": text}}
         self._worker = TheoryWorker(plan, profile, self.win.analysis_cache_path, self.compare.isChecked(),
@@ -1801,6 +1989,7 @@ class TheoryPage(RevisionPanelMixin, DbPanelMixin, QtWidgets.QWidget):
         self._teardown()
         report.sources = list(self._pending_meta.get("sources", []))
         report.pgn_validation = dict(self._pending_meta.get("pgn_validation", {}))
+        report.content = getattr(self, "_pending_content", None)
         self.report = report
         self.attach_rev_state()
         self._running_progress = report.progress

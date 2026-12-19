@@ -23,6 +23,13 @@ The interface is bilingual (English/German); version numbers follow
 - Theory analysis works with every setting and without any setup: all profiles calculate deeply enough (»Quick« is now
   »Gentle«: just as accurate, fewer cores), a time limit cuts no position short, the file decides the colour, and
   without a Lichess token Stockfish alone proposes clear improvements (from 0.75 pawns).
+- Theory analysis: the tick and the results are only shown as current for the selection they belong to. After another
+  colour, file, chapter, limit or depth, or a change to the repertoire, the page, the findings and the table say so.
+- Theory analysis: after a stopped run the page says how many positions are still unchecked instead of an all-clear.
+- Theory analysis: chapters without a colour are never guessed; the app asks which colour you play before it starts.
+- Theory analysis: results already calculated are reused whatever the number of cores or memory, and the preview counts
+  exactly what the run will reuse. Extreme thresholds no longer empty the table or skip the control search.
+- Findings without master data no longer mention »0 master games«; the finding is shown as open.
 - Findings: the continuation after the other move is shown for up to 10 moves and can be played through on the board.
 - A move that is listed twice in a PGN chapter keeps both comments when the chapter is written back.
 

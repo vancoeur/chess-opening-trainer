@@ -63,9 +63,10 @@ def _win(tmp_path, monkeypatch):
 
 def _finding(win, pgn, monkeypatch):
     tp = win.theory_page
-    tp.report = SimpleNamespace(positions=[{"position_key": "k1", "occurrences": [
-        {"chapter": "Pirc A6a", "path": "p", "history_uci": PATH}]}], database=None, own=[],
-                                max_plies=tp.max_plies())
+    from opening_trainer import theory as th
+    tp.report = th.TheoryReport(th.STATE_DONE, th.Progress(total=1, done=1, state=th.STATE_DONE), positions=[
+        {"position_key": "k1", "occurrences": [{"chapter": "Pirc A6a", "path": "p", "history_uci": PATH}]}],
+        max_plies=tp.max_plies())
     monkeypatch.setattr(tp, "_source_and_chapter", lambda ch, h: (pgn, pgn.name, 0, ""))
     r = SimpleNamespace(fen=pr.board_after(PATH).fen(), move_uci="e8g8", best_uci="b8c6", position_key="k1",
                         chapter="Pirc A6a")

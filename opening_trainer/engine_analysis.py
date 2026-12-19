@@ -199,14 +199,20 @@ def binary_identity(path: str | Path) -> str | None:
     return _identity_memo[memo_key]
 
 
+# Gespeicherte Theorieanalysen gelten unabhängig von Kernen und Speicher: gleiche Tiefe, gleicher Stockfish,
+# die Werte schwanken höchstens so wie bei jedem erneuten Lauf mit mehreren Kernen (»Referenz« ausgenommen). Abgelegt wird unter diesen festen Werten (= Standardprofil, NICHT ändern:
+# sonst findet die App die schon vorhandenen Rechnungen nicht mehr).
+CACHE_SPEED = {"Threads": 4, "Hash": 256}
+
+
 def engine_fingerprint(engine, path: str | None = None, multipv: int = 1,
-                       clear_hash: bool = False, history: bool = False) -> str:
+                       clear_hash: bool = False, history: bool = False, speed: dict | None = None) -> str:
     """Kurzer, stabiler Schlüssel für »dieselbe Engine unter denselben Bedingungen«.
 
     Enthält: Name/Autor, Kennung der Binärdatei (``binary_identity``, falls Pfad bekannt), die
     verwendeten neuronalen Netze (eingebettet bzw. SHA-256 externer Dateien),
     alle ergebnisrelevanten UCI-Optionen, MultiPV, »Hash leeren« und die
-    Analyseart (stellungs-/historienbezogen)."""
+    Analyseart (stellungs-/historienbezogen). ``speed`` ersetzt Kerne/Speicher (``CACHE_SPEED``)."""
     parts = [str(engine.id.get("name", "")), str(engine.id.get("author", ""))]
     if path:
         sha = binary_identity(path)
@@ -220,6 +226,7 @@ def engine_fingerprint(engine, path: str | None = None, multipv: int = 1,
             config = {k: o.default for k, o in engine.options.items()}
         except AttributeError:
             config = {}
+    config.update({k: v for k, v in (speed or {}).items() if k in config})
     relevant = sorted((k, str(v)) for k, v in config.items()
                       if k not in _IRRELEVANT_OPTIONS and k != "MultiPV")
     parts.append(f"mpv:{int(multipv)}|clear:{int(bool(clear_hash))}|hist:{int(bool(history))}")

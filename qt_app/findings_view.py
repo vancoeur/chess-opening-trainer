@@ -387,6 +387,10 @@ class FindingsFlow(QtWidgets.QWidget):
     def _progress_text(self) -> str:
         c = self._center()
         n = sum(self._state(r) == "wartet" for r in self.items)
+        notes = [x for x in (self.page.stale_text(), self.page.unchecked_text()) if x]
+        return "\n".join(notes + [self._check_text(c, n)])
+
+    def _check_text(self, c, n: int) -> str:
         plies = getattr(self.page.report, "max_plies", None)
         limit = t(f"Geprüft werden nur deine Züge bis Zug {(plies + 1) // 2}.",
                   f"Only your moves up to move {(plies + 1) // 2} are checked.") if plies else ""
@@ -428,6 +432,9 @@ class FindingsFlow(QtWidgets.QWidget):
                      + f" Vorgeschlagen wird erst ab {need}.",
                      (f"Your {old} is well tested, {new} only {gap} better." if own else f"{new} is only {gap} better.")
                      + f" Proposals start at {need}.")
+        if why == fc.R_MATERIAL and res.get("games") is None:
+            return t(f"{new} ist {gap} besser, kostet aber Material. Geprüft wurde ohne Meisterpartien, deshalb bleibt es offen.",
+                     f"{new} is {gap} better but costs material. It was checked without master games, so it stays open.")
         if why == fc.R_MATERIAL:
             return t(f"{new} kostet Material und ist kaum erprobt (Meisterpartien: {n}).",
                      f"{new} costs material and is hardly tested (master games: {n}).")
@@ -481,7 +488,7 @@ class FindingsFlow(QtWidgets.QWidget):
         def lead(x):
             return t("Matt", "mate") if abs(x) >= 5000 else _num(x / 100)
         out = [t(f"Zweimal gemessen: {lead(a)} und {lead(b)} besser", f"Measured twice: {lead(a)} and {lead(b)} better"),
-               t("Meisterpartien: keine Daten", "Master games: no data") if g is None else
+               t("Meisterpartien: nicht einbezogen", "Master games: not included") if g is None else
                t(f"Meisterpartien: {g.get(new, 0)}, dein Zug {g.get(old, 0)}",
                  f"Master games: {g.get(new, 0)}, your move {g.get(old, 0)}")]
         from qt_app.proposals_ui import material_text
@@ -630,6 +637,10 @@ class FindingsFlow(QtWidgets.QWidget):
                                if self.items and self.seg.currentIndex() == 0 else
                                t("Nichts in dieser Liste.", "Nothing in this list.")
                                if self.items else
+                               self.page.unchecked_text() + "\n" +
+                               t("Bisher kein eigener Zug, zu dem Stockfish einen besseren findet.",
+                                 "So far no own move that Stockfish improves on.")
+                               if self.page.unchecked_text() else
                                t("Keine eigenen Züge, die Stockfish besser findet.\n"
                                  "Fehlende Gegnerzüge und Variantenenden stehen in der Tabelle (»Alle Befunde als Tabelle«).",
                                  "No own moves that Stockfish finds better.\n"
@@ -666,6 +677,8 @@ class FindingsFlow(QtWidgets.QWidget):
             t(f"Vorschlag: {best} statt {mine}", f"Proposal: {best} instead of {mine}") if state == fc.PASS else
             t(f"{best} statt {mine}", f"{best} instead of {mine}") if state == "decided" else
             t("Noch nicht prüfbar", "Cannot be checked yet") if why == fc.R_NODATA else
+            t(f"Offen: {mine} oder {best}", f"Open: {mine} or {best}")
+            if why == fc.R_MATERIAL and res.get("games") is None else
             t(f"Dein {mine} kann bleiben", f"Your {mine} can stay"))
         from qt_app.proposals_ui import sign_note
         reason = self._reason(r, res) if state == "info" else ""
@@ -728,6 +741,8 @@ class FindingsFlow(QtWidgets.QWidget):
             self.take_btn.setText(t("Gespeicherten Vorschlag ansehen", "View saved proposal"))
         self.take_btn.setEnabled(saved is not None or (self._is_open(r) and not self._teaching(r) and state != "wartet"))
         main = self.take_btn if state in (fc.PASS, "fehler") or saved is not None else self.keep_btn      # der blaue Knopf = die Empfehlung
+        if main is self.keep_btn and state == "info" and why == fc.R_MATERIAL and res.get("games") is None:
+            main = None                               # offen heißt offen: keine Empfehlung
         for b_ in (self.take_btn, self.keep_btn):
             want = "primary" if b_ is main else ""
             if b_.objectName() != want:
@@ -763,6 +778,8 @@ class FindingsFlow(QtWidgets.QWidget):
     def _master_games(self, r):
         """{zug: Meisterpartien} aus der Datenbank-Abfrage der Theorieanalyse (falls vorhanden)."""
         db = getattr(self.page.report, "database", None)
+        if getattr(db, "source", "masters") != "masters":
+            return None                               # Partien von Vereinsspielern sind keine Meisterpartien
         res = db.results.get(r.position_key) if db is not None else None
         if res is None or getattr(res, "status", "") != "ok":
             return None

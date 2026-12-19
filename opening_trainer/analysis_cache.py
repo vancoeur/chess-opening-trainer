@@ -42,13 +42,15 @@ def _clean_eval(raw) -> dict | None:
         return None
 
 
-def cached_position_keys(cache, depth: int, multipv: int | None = None, clear_hash: bool | None = None) -> set:
-    """Stellungsschlüssel mit vollständiger Analyse bei dieser Tiefe oder tiefer (egal welche
-    Engine-Kennung — reine Vorschau; der Lauf selbst prüft die Kennung genau)."""
+def cached_position_keys(cache, depth: int, multipv: int | None = None, clear_hash: bool | None = None,
+                         engine_ids=None) -> set:
+    """Stellungsschlüssel mit vollständiger Analyse bei dieser Tiefe oder tiefer. ``engine_ids`` =
+    Kennungen, unter denen der Lauf sucht (None = unbekannt, dann zählt jede)."""
     out = set()
     for k, entry in cache.entries.items():
         parts = k.split(_SEP, 2)
-        if len(parts) == 3 and parts[1].isdigit() and int(parts[1]) >= int(depth):
+        if len(parts) == 3 and parts[1].isdigit() and int(parts[1]) >= int(depth) \
+                and (engine_ids is None or parts[0] in engine_ids):
             a = entry.get("analysis") if isinstance(entry, dict) else None
             if isinstance(a, dict) and a.get("complete") \
                     and (multipv is None or a.get("multipv", multipv) == multipv) \
