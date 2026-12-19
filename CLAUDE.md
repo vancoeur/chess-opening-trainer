@@ -107,6 +107,15 @@ kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 - Längere Texte/Beiträge als **Datei** liefern (Kopieren aus dem Chat ist für ihn hakelig).
 
 ## Fortlaufender Stand
+**Stand 2026-12-19 Sitzungsende:** `/Applications` = Bundle aus `29f42b7` (Selbsttest ok, Signatur ok; Sicherungen
+`~/Documents/OpeningTrainer-Produktionssicherung_2026-12-19_vor_*`). Zweig `claude/opening-trainer-work-items-5e0908`, NICHT auf main/GitHub
+(beide `5307259`; Hochladen nur mit Achims OK). Heute: sechs schwere Mängel der Theorieanalyse (`e3cfd83`), »Done« blockiert (`8428a5f`),
+Stockfish-Pfad wird vor dem Speichern geprüft (`29f42b7`); 1.279 Tests grün. PGN: zwei Modern-Kapitel aus der Pirc-Datei nach
+`Schwarz - Moderne Verteidigung gegen 1.e4.pgn` verschoben (Farbe hängt am Dateinamen in `opening_sides.json` → mitziehen).
+Offen: Mängel 7–19 (`~/Documents/OpeningTrainer-Befunde_2026-12-19_Redteam/`), F2–F5 (`Pruefer_A_bericht4.md`).
+**Als Nächstes:** Prüfsystem gegen Nachlässigkeiten (Achims Auftrag). Entwurf + Klick-Roboter:
+`~/Documents/OpeningTrainer-Befunde_2026-12-19_Pruefsystem/` → Redteam → Achims OK → bauen. Bis dahin keine Programmänderungen.
+
 **Stand 2026-12-10 (2):** main = GitHub = `4e47416` + diese Notiz. `/Applications` = Bundle aus `4e47416` (Selbsttest ok, Signatur ok,
 Einstellungen-md5 unverändert; Sicherung `~/Documents/OpeningTrainer-Produktionssicherung_2026-12-10_vor_4e47416/`).
 »Heute fällig«: Zeilenzahlen = genau die Runde des Zeilenknopfs; jede Stellung zählt/wird abgefragt in genau EINER Zeile
