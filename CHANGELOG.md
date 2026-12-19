@@ -9,6 +9,8 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- »Edit profile …« in the Accuracy window opens the engine settings in front of it; before, they opened behind it and
+  »Done« seemed dead.
 - Theory analysis: another move is only proposed after a reproducible check (each move calculated on its own and
   measured twice, master practice, material). Everything else is listed under »For info« with the reason.
 - A move that still leaves you clearly better is no longer called a mistake, only »good, … even stronger«; a proposal

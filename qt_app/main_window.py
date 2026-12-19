@@ -5525,7 +5525,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Dialog: Stockfish-Pfad + Identität + drei bearbeitbare Analyseprofile.
         Grenzen der Eingabefelder kommen aus den UCI-Optionen der Engine."""
         from opening_trainer.engine_config import PROFILE_ORDER, minimum
-        dlg = QtWidgets.QDialog(self)
+        # an das gerade offene Fenster hängen (»Genauigkeit«) — sonst öffnet es sich dahinter und blockiert es
+        dlg = QtWidgets.QDialog(QtWidgets.QApplication.activeModalWidget() or self)
         dlg.setWindowTitle(t("Engine-Einstellungen", "Engine settings"))
         lay = QtWidgets.QVBoxLayout(dlg)
         intro = QtWidgets.QLabel(t(
@@ -5636,7 +5637,11 @@ class MainWindow(QtWidgets.QMainWindow):
         fill(self.engine_settings.profiles)
         self._eng_dialog = dlg
         self._eng_save = on_save
-        dlg.open()
+        if dlg.parent() is self:
+            dlg.open()
+        else:                          # eigenes Fenster mittig davor; angehängt ragte es unten aus dem Bildschirm
+            dlg.setWindowModality(QtCore.Qt.ApplicationModal)
+            dlg.show()
 
     def _engine_settings_from_dialog(self):
         """Werte aus dem Dialog lesen und gegen die Engine prüfen.

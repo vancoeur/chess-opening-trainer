@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import chess  # noqa: E402
 import pytest  # noqa: E402
-from PySide6 import QtCore  # noqa: E402
+from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 from opening_trainer import engine_config as ec  # noqa: E402
 from opening_trainer import finding_check as fc  # noqa: E402
@@ -367,3 +367,22 @@ def test_opened_report_notices_a_changed_file(tmp_path, monkeypatch):
         fh.write("\n")
     page.refresh_selection()
     assert page.step_states()[0] == "next" and "file has been changed" in page.stale_lbl.text()
+
+
+def test_engine_settings_open_in_front_of_the_accuracy_window(tmp_path, monkeypatch):
+    win, page, _ = _win(tmp_path, monkeypatch)
+    seen = {}
+
+    def inside():
+        win._show_engine_settings()
+        seen["parent"] = win._eng_dialog.parent()
+        win._eng_dialog.reject()
+        next(b for b in page.acc_dialog.findChildren(QtWidgets.QPushButton) if b.text() in ("Done", "Fertig")).click()
+
+    QtCore.QTimer.singleShot(0, inside)
+    QtCore.QTimer.singleShot(20000, page.acc_dialog.reject)      # Notbremse: nie hängen bleiben
+    assert page.acc_dialog.exec() == QtWidgets.QDialog.Accepted
+    assert seen["parent"] is page.acc_dialog
+    win._show_engine_settings()                     # aus dem Menü: wie bisher am Hauptfenster
+    assert win._eng_dialog.parent() is win
+    win._eng_dialog.reject()
