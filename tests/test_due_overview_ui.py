@@ -43,7 +43,7 @@ def test_overview_lists_openings_and_forecast(tmp_path, monkeypatch):
     win._open_due_overview()
     assert win.stack.currentIndex() == 11
     ftext = win.due_overview_forecast.text()
-    assert "today" in ftext and "next seven days" in ftext
+    assert "today" in ftext and "next eight days" in ftext
     # zwei Eröffnungen als Zeilen (mit Knopf-Widgets)
     rows = [win.due_overview_list.item(i) for i in range(win.due_overview_list.count())]
     widgets = [win.due_overview_list.itemWidget(it) for it in rows]

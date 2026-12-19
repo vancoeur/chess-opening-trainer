@@ -147,6 +147,7 @@ QListWidget#findlist::item:selected {{ background: {t['sel']}; }}
 QPushButton#linkbtn {{ background: transparent; border: none; color: {t['accent']}; padding: 4px 0; {qss("knopf")} }}
 QPushButton#linkbtn:hover {{ text-decoration: underline; }}
 QFrame#rule {{ background: {t['border']}; border: none; }}
+QFrame#warnframe {{ border: 1px solid {t['warn']}; border-radius: 10px; padding: 4px 8px; }}
 QPushButton#seg2 {{ background: transparent; border: none; border-radius: 10px; padding: 8px 18px; {qss("knopf")} }}
 QLabel#bignum2 {{ {qss('hinweistitel')} color: {t['text']}; }}
 QLabel#linklabel {{ color: {t['accent']}; {qss('klein_fett')} }}
@@ -1890,6 +1891,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_back_btn = QtWidgets.QPushButton(t("Runde beenden", "End round"))
         self.drill_back_btn.setObjectName("more")
         self.drill_back_btn.clicked.connect(self._go_back)   # zur vorigen Seite
+        self.drill_back_btn.setToolTip(t("Taste Escape", "Key Escape"))
         top.addWidget(self.drill_back_btn)
         self.drill_progress_lbl = QtWidgets.QLabel("")
         self.drill_progress_lbl.setObjectName("progresstext")
@@ -2061,6 +2063,7 @@ class MainWindow(QtWidgets.QMainWindow):
                            ("Return", self._drill_enter_key), ("Enter", self._drill_enter_key),
                            ("Space", self._drill_continue)):
             self._page_shortcut(page, keys, slot)
+        self._page_shortcut(page, "Escape", self._go_back)
 
         # Reihenfolge wie im Entwurf: Kopf · Titel + Hinweis · Knöpfe · Zugfolge · Häkchen
         while side.count():
@@ -2388,7 +2391,7 @@ class MainWindow(QtWidgets.QMainWindow):
         right.addWidget(self.home_mastery)
         right.addSpacing(14)
         self._home_mastery_labels = []
-        for dot, caption in (("#1e6b43", t("sitzen", "solid")), ("#d8a657", t("wackeln", "shaky")),
+        for dot, caption in (("#779556", t("sitzen", "solid")), ("#d8a657", t("wackeln", "shaky")),
                              ("#c9ced6", t("sind neu", "are new"))):
             line = QtWidgets.QHBoxLayout()
             line.setSpacing(8)
@@ -2659,9 +2662,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return f"{x:,}".replace(",", "." if t("d", "e") == "d" else ",")
         self.due_overview_forecast.setText(t(
             f"Wiederholungen: <b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> heute, "
-            f"{_num(week_cum)} in den nächsten sieben Tagen. {_num(fc['new'])} Stellungen noch nie geübt.",
+            f"{_num(week_cum)} in den nächsten acht Tagen. {_num(fc['new'])} Stellungen noch nie geübt.",
             f"Reviews: <b style='color:{UI_THEMES[self._ui_theme]['text']}'>{_num(fc['today'])}</b> today, "
-            f"{_num(week_cum)} in the next seven days. {_num(fc['new'])} positions never trained."))
+            f"{_num(week_cum)} in the next eight days. {_num(fc['new'])} positions never trained."))
 
         from opening_trainer.position_schedule_store import NEW_PER_DAY
         white, black = allowance["white"], allowance["black"]
@@ -3379,12 +3382,11 @@ class MainWindow(QtWidgets.QMainWindow):
         outer.setContentsMargins(44, 36, 44, 30)
         outer.setSpacing(18)
 
-        self.home_sub = QtWidgets.QLabel("")          # nur noch als Anker (Entwurf hat keinen Titel)
-        self.home_sub.hide()
 
         # Hinweis, wenn beim Einlesen etwas NICHT (vollständig) übernommen wurde —
         # nichts soll beim automatischen Abgleich kommentarlos wegfallen.
         self.home_pgn_warn = QtWidgets.QFrame()
+        self.home_pgn_warn.setObjectName("warnframe")
         warn = QtWidgets.QHBoxLayout(self.home_pgn_warn)
         warn.setContentsMargins(0, 0, 0, 0)
         self.home_pgn_warn_label = self._plain_label("")
@@ -3396,6 +3398,13 @@ class MainWindow(QtWidgets.QMainWindow):
         warn.addWidget(warn_btn, 0)
         self.home_pgn_warn.setVisible(False)
         outer.addWidget(self.home_pgn_warn)
+
+        self.home_start_btn = QtWidgets.QPushButton("")
+        self.home_start_btn.setObjectName("primary")
+        self.home_start_btn.setCursor(QtCore.Qt.PointingHandCursor)
+        self.home_start_btn.clicked.connect(self._open_due_overview)
+        self.home_start_btn.setVisible(False)
+        outer.addWidget(self.home_start_btn)
 
         # --- mit Repertoire: die nächste Lücke (Aufbauen; Wiederholen liegt auf »Heute fällig«) ---
         self.home_gap = QtWidgets.QWidget()
@@ -3452,7 +3461,7 @@ class MainWindow(QtWidgets.QMainWindow):
         gl.addLayout(col, 1)
         self.home_gap_board = BoardView(square_size=58, margin=0)
         self.home_gap_board.set_preferred_square(58)
-        self.home_gap_board.setFixedSize(58 * 8, 58 * 8)
+        self.home_gap_board.setMaximumSize(58 * 8, 58 * 8)
         self.home_gap_board.set_rounded(True)
         gl.addWidget(self.home_gap_board, 0, QtCore.Qt.AlignTop)
         outer.addWidget(self.home_gap, 1)
@@ -3524,7 +3533,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 + self._pgn_issue_summary() + ".")
         self.home_pgn_warn.setVisible(bool(self._pgn_issues))
         due_items = self._due_items()
-        self._set_due_badge(len(due_items) + len(self._pending_recall_items(skip=due_items)))
+        recall_items = self._pending_recall_items(skip=due_items)
+        due_total = len(due_items) + len(recall_items)
+        self._set_due_badge(due_total)
+        self.home_start_btn.setText(t(f"Heute üben — {due_total} Stellungen",
+                                      f"Train today — {due_total} positions"))
+        self.home_start_btn.setVisible(bool(due_total))
         self.home_empty.setVisible(not has_rep)
         self.home_gap.setVisible(has_rep)
         if has_rep:
@@ -3563,13 +3577,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _show_home_gap(self) -> None:
         gaps = self._home_gaps
         for w in (self.home_gap_name, self.home_gap_line, self.home_gap_board,
-                  self.home_gap_add_btn, self.home_gap_next_btn):
+                  self.home_gap_add_btn, self.home_gap_next_btn, self.home_gap_more):
             w.setVisible(bool(gaps))
         if not gaps:
             self.home_gap_eyebrow.setText(t("Dein Repertoire", "Your repertoire"))
             self.home_gap_headline.setText(t("Keine Lücken: Jede Linie endet mit deinem Zug.",
                                              "No gaps: every line ends with your move."))
-            self.home_gap_more.setText("")
+            self.home_gap_more.setText(t("Jetzt üben? → Heute fällig in der Seitenleiste.",
+                                         "Ready to train? → Due today in the sidebar."))
+            self.home_gap_more.setVisible(True)
             return
         self._home_gap_i %= len(gaps)
         tree_id, node_id, line = gaps[self._home_gap_i]
@@ -3594,9 +3610,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_gap_board.set_flipped(board.turn == chess.BLACK)
         self.home_gap_board.set_board(board, (last.from_square, last.to_square) if last else None)
         rest = len(gaps) - 1
+        pos = self._home_gap_i + 1
         self.home_gap_next_btn.setVisible(rest > 0)
-        self.home_gap_more.setText(t(f"Weitere Lücken: {rest}. Die frühen kommen zuerst.",
-                                     f"{rest} more gaps. Early ones come first.") if rest else "")
+        self.home_gap_more.setText(t(f"Lücke {pos} von {len(gaps)}. Die frühen kommen zuerst.",
+                                     f"Gap {pos} of {len(gaps)}. Early ones come first.") if len(gaps) > 1 else "")
 
     def _home_gap_next(self) -> None:
         self._home_gap_i += 1
@@ -3618,21 +3635,18 @@ class MainWindow(QtWidgets.QMainWindow):
             for k in fc:
                 fc[k] += f[k]
         has_rep = bool(self.tree_store.all())
-        due_items = self._due_items()
-        recall_n = len(self._pending_recall_items(skip=due_items))
-        total = len(due_items) + recall_n
-        # »diese Woche« KUMULATIV (fällig in 7 Tagen, inkl. heute/morgen) — die
+        # »diese Woche« KUMULATIV (fällig in 8 Tagen, inkl. heute/morgen) — die
         # disjunkten Eimer von due_forecast bleiben unangetastet, nur die Anzeige
-        # summiert, weil »diese Woche« intuitiv »innerhalb 7 Tagen« heißt.
+        # summiert, weil »diese Woche« intuitiv »innerhalb 8 Tagen« heißt.
         week_cum = fc["today"] + fc["tomorrow"] + fc["week"]
-        # Knopf-Zahl selbsterklärend machen: fällige Wiederholungen + neue Stellungen.
-        due_part = min(fc["today"], total - recall_n)
-        new_part = total - recall_n - due_part
+        # _round_counts liefert die korrekte tageslimitierte Aufteilung.
+        due_part, new_part, recall_n = self._round_counts()
+        total = due_part + new_part + recall_n
         _rd = n_(due_part, "Wiederholung", "Wiederholungen", "review", "reviews")
         _nw = n_(new_part, "neue Stellung", "neue Stellungen", "new position", "new positions")
         if total and self._new_paused():
-            round_de = (f"{self._day().practised} hast du heute schon geübt. " if self._day().practised else "") + self._new_pause_hint()
-            round_en = f"\nToday's round: {_rd}. " + self._new_pause_hint()
+            round_de = (f"{self._day().practised} hast du heute schon geübt. " if self._day().practised else "") + f"Heutige Runde: {_rd}. " + self._new_pause_hint()
+            round_en = (f"Already practised today: {self._day().practised}. " if self._day().practised else "") + f"Today's round: {_rd}. " + self._new_pause_hint()
         else:
             round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
             round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
@@ -3680,6 +3694,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.home_weak_label.setText(t(blitz_de, blitz_en))
         self.home_weak_btn.setText(t("Schwächen üben", "Drill weak spots"))
         self.home_weak_label.setVisible(has_rep)
+        due_items = self._due_items()
         self._refresh_next_position(has_rep, due_items)
         self.home_headline.setVisible(has_rep)
         self.home_forecast.setVisible(has_rep)
@@ -6119,6 +6134,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self._nav_buttons: dict[int, QtWidgets.QPushButton] = {}
 
         self._nav_icon_keys: dict = {}
+        _shortcut_tips: dict[int, tuple[str, str]] = {
+            12: ("Kürzel ⌘1", "Shortcut ⌘1"),
+            11: ("Kürzel ⌘D", "Shortcut ⌘D"),
+            10: ("Kürzel ⌘T", "Shortcut ⌘T"),
+            13: ("Kürzel ⌘R", "Shortcut ⌘R"),
+            1:  ("Kürzel ⌘2", "Shortcut ⌘2"),
+            9:  ("Kürzel ⌘E", "Shortcut ⌘E"),
+            5:  ("Kürzel ⌘4", "Shortcut ⌘4"),
+            2:  ("Kürzel ⌘3", "Shortcut ⌘3"),
+            7:  ("Kürzel ⌘5", "Shortcut ⌘5"),
+            3:  ("Kürzel ⌘6", "Shortcut ⌘6"),
+        }
 
         def item(label: str, opener, target, icon: str = "") -> None:
             b = QtWidgets.QPushButton(self._amp(label))
@@ -6136,6 +6163,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 b.setIconSize(QtCore.QSize(18, 18))
                 self._nav_icon_keys[b] = icon
             b.setCursor(QtCore.Qt.PointingHandCursor)
+            _tip = _shortcut_tips.get(target)
+            if _tip:
+                b.setToolTip(t(*_tip))
             b.clicked.connect(lambda _=False, o=opener: o())
             if target is not None:               # None = Aktion ohne eigene Seite
                 self._nav_buttons[target] = b
@@ -6400,7 +6430,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 kind = getattr(self, "_due_kind", "due")
                 return {"due": 11, "weak": 12}.get(kind, NAV_NONE)   # gezielt: kein Eintrag
             return 10                        # Frei durchspielen
-        return {8: 7, 0: 12, 16: 1, 17: 15, 18: 14, 19: 11}.get(page, page)
+        return {8: 7, 0: 12, 16: 15, 17: 15, 18: 14, 19: 11}.get(page, page)
 
     def _update_nav_active(self, page: int) -> None:
         if page == 10 and hasattr(self, "drill_top"):
