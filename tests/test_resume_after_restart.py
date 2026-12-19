@@ -52,7 +52,7 @@ def test_learned_then_quit_recall_comes_back_after_restart(tmp_path, monkeypatch
     win2 = _win(data, tmp_path, monkeypatch)             # Neustart, selber Tag
     win2._refresh_due_overview()
     txt = win2.home_forecast.text()
-    assert "Plus 3 just-learned moves to check once more." in txt
+    assert "3 just-learned moves to check once more." in txt
     assert "Already practised today: 3." in txt
     assert "3" in win2.home_headline.text()
     win2._drill_learn_new = True

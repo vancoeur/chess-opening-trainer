@@ -2290,6 +2290,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_board.set_rounded(True)
         bx.addWidget(self.home_board)
         self.home_board_cap = QtWidgets.QLabel("")
+        self.home_board_cap.setObjectName("hint")
         self.home_board_cap.setWordWrap(True)
         bx.addWidget(self.home_board_cap)
         bx.addStretch(1)
@@ -2416,6 +2417,8 @@ class MainWindow(QtWidgets.QMainWindow):
         right.addStretch(1)
         self.home_stats.setFixedWidth(42 * 8)
         columns.addWidget(self.home_stats, 0, QtCore.Qt.AlignTop)
+        self._page_shortcut(page, "Return", lambda: self.due_overview_all_btn.click()
+                            if self.due_overview_all_btn.isEnabled() else None)
         self._due_page = page
         page.installEventFilter(self)
         return page
@@ -2508,7 +2511,7 @@ class MainWindow(QtWidgets.QMainWindow):
             count.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
             rl.addWidget(count)
             go = QtWidgets.QPushButton(t("Üben", "Train"))
-            go.setObjectName("tlink")
+            go.setObjectName("linkbtn")
             go.setCursor(QtCore.Qt.PointingHandCursor)
             go.setFixedSize(64, 28)
             go.clicked.connect(lambda _c=False, tr=tree: self._start_due_session(only_tree=tr))
@@ -2657,7 +2660,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         due_n, new_n, recall_n = self._round_counts(allowance=allowance)
         total = due_n + new_n + recall_n
-        week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 7 Tagen
+        week_cum = fc["today"] + fc["tomorrow"] + fc["week"]   # kumulativ: fällig in 8 Tagen (inkl. heute)
         def _num(x: int) -> str:
             return f"{x:,}".replace(",", "." if t("d", "e") == "d" else ",")
         self.due_overview_forecast.setText(t(
@@ -2691,15 +2694,27 @@ class MainWindow(QtWidgets.QMainWindow):
         short = [r for r in rows if r["due"] + r["recall"] + r["new"]]
         self._home_due_rows = sorted(short, key=lambda r: (-(r["due"] + r["recall"]), -r["new"], self._tname(r["tree"])))
         self._render_home_rows()
-        self.home_all_btn.setText(t(f"Alle {len(rows)} Eröffnungen zeigen", f"Show all {len(rows)} openings"))
+        _n = len(rows)
+        self.home_all_btn.setText(
+            t("Eine Eröffnung zeigen", "Show one opening") if _n == 1
+            else t(f"Alle {_n} Eröffnungen zeigen", f"Show all {_n} openings"))
         self.home_all_btn.setVisible(bool(rows))
         self.due_overview_all_btn.setToolTip(self._round_text(due_n, new_n, recall_n) if total else "")
         self.due_overview_all_btn.setEnabled(total > 0)
         n_due_rows = sum(1 for r in rows if r.get("due", 0) > 0)
-        self.due_count_lbl.setText(
-            n_(n_due_rows or len(rows), "Eröffnung", "Eröffnungen", "opening", "openings")
-            + t(" mit Fälligem", " with due positions"))
+        n_new_rows = sum(1 for r in rows if r.get("new", 0) > 0)
+        if n_due_rows:
+            self.due_count_lbl.setText(
+                n_(n_due_rows, "Eröffnung", "Eröffnungen", "opening", "openings")
+                + t(" mit Fälligem", " with due positions"))
+        elif n_new_rows:
+            self.due_count_lbl.setText(
+                n_(n_new_rows, "Eröffnung", "Eröffnungen", "opening", "openings")
+                + t(" mit Neuem", " with new positions"))
+        else:
+            self.due_count_lbl.setText("")
         self.due_table_head.setVisible(bool(rows))
+        self.due_rules_toggle.setVisible(bool(rows))
 
         self.due_overview_list.clear()
         if not rows:
@@ -3648,13 +3663,22 @@ class MainWindow(QtWidgets.QMainWindow):
             round_de = (f"{self._day().practised} hast du heute schon geübt. " if self._day().practised else "") + f"Heutige Runde: {_rd}. " + self._new_pause_hint()
             round_en = (f"Already practised today: {self._day().practised}. " if self._day().practised else "") + f"Today's round: {_rd}. " + self._new_pause_hint()
         else:
-            round_de = f"\nHeutige Runde: {_rd} + {_nw}." if total else ""
-            round_en = f"\nToday's round: {_rd} + {_nw}." if total else ""
+            if total and (due_part or new_part):
+                round_de = f"\nHeutige Runde: {_rd} + {_nw}."
+                round_en = f"\nToday's round: {_rd} + {_nw}."
+            else:
+                round_de = round_en = ""
         if recall_n:
-            round_de += (" Dazu 1 eben gelernter Zug zur Nachfrage." if recall_n == 1
-                         else f" Dazu {recall_n} eben gelernte Züge zur Nachfrage.")
-            round_en += (" Plus 1 just-learned move to check once more." if recall_n == 1
-                         else f" Plus {recall_n} just-learned moves to check once more.")
+            if due_part or new_part:
+                round_de += (" Dazu 1 eben gelernter Zug zur Nachfrage." if recall_n == 1
+                             else f" Dazu {recall_n} eben gelernte Züge zur Nachfrage.")
+                round_en += (" Plus 1 just-learned move to check once more." if recall_n == 1
+                             else f" Plus {recall_n} just-learned moves to check once more.")
+            else:
+                round_de = ("\n1 eben gelernter Zug zur Nachfrage." if recall_n == 1
+                            else f"\n{recall_n} eben gelernte Züge zur Nachfrage.")
+                round_en = ("\n1 just-learned move to check once more." if recall_n == 1
+                            else f"\n{recall_n} just-learned moves to check once more.")
         practised = self._day().practised
         if practised and not (total and self._new_paused()):
             round_de += f"\nHeute schon geübt: {practised}."
@@ -3673,8 +3697,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 if not is_instructional(tr.name):
                     fams.add((sn, self._tree_family(tr)))
         reps = len(fams)
-        positions = (len(build_user_position_index(self.tree_store.all(), chess.WHITE))
-                     + len(build_user_position_index(self.tree_store.all(), chess.BLACK)))
+        from opening_trainer.comments import is_instructional as _is_instr
+        _trainable = [tr for tr in self.tree_store.all() if not _is_instr(tr.name)]
+        positions = (len(build_user_position_index(_trainable, chess.WHITE))
+                     + len(build_user_position_index(_trainable, chess.BLACK)))
         for label, value in zip(self._home_stat_labels, (reps, positions, week_cum)):
             label.setText(str(value))
         self._refresh_home_mastery(reps, positions)
@@ -3709,9 +3735,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _refresh_home_mastery(self, reps: int, positions: int) -> None:
         from opening_trainer.tree_session import tree_progress_rows
+        from opening_trainer.comments import is_instructional as _is_instr
         rows = []
         for color, side_name in ((chess.WHITE, "white"), (chess.BLACK, "black")):
-            for r in tree_progress_rows(self.tree_store.by_side(side_name), color, self.stats_store):
+            trainable = [tr for tr in self.tree_store.by_side(side_name) if not _is_instr(tr.name)]
+            for r in tree_progress_rows(trainable, color, self.stats_store):
                 cov = r["positions_trained"] / r["positions_total"] if r["positions_total"] else 0.0
                 rows.append((r["attempts"], r["accuracy"], cov))
         c = summarize_mastery(rows)
