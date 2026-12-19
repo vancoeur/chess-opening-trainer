@@ -5566,6 +5566,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if field == "time_limit_s":
                     w.setDecimals(1)
                     w.setSingleStep(1.0)
+                w.setRange(0, 33554432)        # weit, bis die Engine ihre Grenzen nennt; sonst kappt Qt bei 99
                 grid.addWidget(w, r, c)
                 self._eng_fields[(key, field)] = w
         clear_row = len(self._PROFILE_FIELDS) + 1
@@ -5593,7 +5594,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._eng_fields[(key, "clear_hash")].setChecked(bool(p.clear_hash))
 
         def apply_caps() -> None:
-            caps, err = self._engine_probe(self._eng_path.text())
+            self._eng_probed = self._eng_path.text().strip()
+            caps, err = self._engine_probe(self._eng_probed)
             self._eng_caps = caps
             if caps is None:
                 self._eng_info.setText("✗ " + err)
@@ -5616,6 +5618,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 apply_caps()
 
         def on_save() -> None:
+            if self._eng_path.text().strip() != self._eng_probed:
+                apply_caps()                   # eingetippter Pfad: erst prüfen, dann speichern
             settings, hard, soft = self._engine_settings_from_dialog()
             if hard:
                 self._eng_warn.setText("✗ " + hard)

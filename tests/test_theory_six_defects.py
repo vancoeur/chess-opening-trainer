@@ -386,3 +386,39 @@ def test_engine_settings_open_in_front_of_the_accuracy_window(tmp_path, monkeypa
     win._show_engine_settings()                     # aus dem Menü: wie bisher am Hauptfenster
     assert win._eng_dialog.parent() is win
     win._eng_dialog.reject()
+
+
+def test_save_checks_the_typed_engine_path(tmp_path, monkeypatch):
+    from opening_trainer.engine_config import EngineCapabilities, OptionSpec
+    win, page, _ = _win(tmp_path, monkeypatch)
+    caps = EngineCapabilities("Stockfish 18", "x", "/sf", {
+        "Threads": OptionSpec("spin", 1, 1, 1024), "Hash": OptionSpec("spin", 16, 1, 99999),
+        "MultiPV": OptionSpec("spin", 1, 1, 256)})
+    real = win._engine_probe                        # nur »Feld leer« wird ersetzt, der falsche Pfad echt geprüft
+    monkeypatch.setattr(win, "_engine_probe", lambda p: real(p) if p.strip() else (caps, None))
+    win._show_engine_settings()
+    win._eng_path.setText("/gibtsnicht")
+    win._eng_save()
+    assert win._eng_dialog.isVisible() and win._eng_warn.text().startswith("✗")
+    assert "/gibtsnicht" in win._eng_info.text()
+    assert win.engine_settings.stockfish_path is None and not win.engine_settings_path.exists()
+    win._eng_path.setText(" ")                      # Feld leeren = mitgelieferte Engine, »Save« genügt
+    win._eng_save()
+    assert not win._eng_dialog.isVisible() and win.engine_settings.stockfish_path is None
+    assert win.engine_settings_path.exists()
+
+
+def test_a_stored_wrong_path_does_not_shrink_the_profiles(tmp_path, monkeypatch):
+    from opening_trainer.engine_config import EngineCapabilities, OptionSpec
+    win, page, _ = _win(tmp_path, monkeypatch)
+    caps = EngineCapabilities("Stockfish 18", "x", "/sf", {
+        "Threads": OptionSpec("spin", 1, 1, 1024), "Hash": OptionSpec("spin", 16, 1, 99999),
+        "MultiPV": OptionSpec("spin", 1, 1, 256)})
+    real = win._engine_probe
+    monkeypatch.setattr(win, "_engine_probe", lambda p: real(p) if p.strip() else (caps, None))
+    before = dict(win.engine_settings.profiles)
+    win.engine_settings.stockfish_path = "/gibtsnicht"      # so stand es schon in der Datei
+    win._show_engine_settings()
+    win._eng_path.setText("")
+    win._eng_save()
+    assert win.engine_settings.stockfish_path is None and win.engine_settings.profiles == before
