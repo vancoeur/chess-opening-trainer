@@ -246,6 +246,11 @@ Wiederholungs-Termine also nicht. Kommentare („💡 Idee") sind im Blitz ausge
 würden den Zug oft verraten. Wechselst du mitten in der Runde die Seite, ist die Runde
 beendet; „Neu" startet eine neue.
 
+**Frei durchspielen** (⌘T) lässt den Lernplan ebenfalls unberührt: Du spielst eine Eröffnung
+ohne Uhr durch, kein Wiederholungs-Termin ändert sich. Fehler erscheinen aber weiter unter
+„Trefferquote & Fehler". Gehst du kurz auf eine andere Seite, spielst du danach dieselbe
+Linie weiter.
+
 ---
 
 ## 5. Wie der Lernplan entscheidet (Spaced Repetition)
@@ -267,11 +272,13 @@ Hier siehst du dein Repertoire **nach Varianten gegliedert** — kein endloses
 Scrollen mehr.
 
 - **Zwei Auswahlfelder oben:** links die **Seite** (Weiß/Schwarz), rechts das **konkrete Repertoire** — „Alles" oder eine benannte Eröffnung (z. B. „Caro-Kann", „London-System"). So zeigst du gezielt **ein** Repertoire.
-- **Benannte Varianten, Züge „wie im Buch":** Oben stehen — fett, in der Akzentfarbe — die **Varianten-Namen** mit Anzahl Linien und ⚠ Lücken. Die Namen kommen aus einer eingebauten **ECO-Eröffnungsdatenbank** (z. B. „Advance Variation", „Panov Attack", „Two Knights Attack"). Klick auf einen Namen **klappt die Variante auf oder zu**. Die Züge stehen dann als fortlaufender Text wie in einem Schachbuch (z. B. *1.e4 c6 2.d4 d5 3.Nc3 dxe4*) — **eingerückt wird nur an echten Verzweigungen (⎇)**, seitliches Scrollen gibt es nie. **Fett** = deine eigenen Züge. Jeder Zug ist anklickbar und zeigt die Stellung auf dem Brett.
+- **Benannte Varianten, Züge „wie im Buch":** Die **Varianten-Namen** stehen fett in der Liste, nach **ECO-Code** geordnet, mit Anzahl Linien und ⚠ Lücken. Die Namen kommen aus einer eingebauten **ECO-Eröffnungsdatenbank** (z. B. „Advance Variation", „Panov Attack", „Two Knights Attack"). Klick auf einen Namen **klappt die Variante auf oder zu**. Die Züge stehen dann als fortlaufender Text wie in einem Schachbuch (z. B. *1.e4 c6 2.d4 d5 3.Nc3 dxe4*) — **eingerückt wird nur an echten Verzweigungen**, seitliches Scrollen gibt es nie. **Fett** = deine eigenen Züge. Jeder Zug ist anklickbar und zeigt die Stellung auf dem Brett.
 - **Wenn ECO keinen eindeutigen Namen findet** (typisch bei Aufbausystemen wie dem **London-System**, die in fremde Schubladen transponieren), nimmt die App stattdessen deinen **eigenen Kapitelnamen** aus der PGN (gesäubert) — nie ein falsches Etikett.
 - **Lehrmaterial** (Einführungen, Musterpartien, Mittelspiel-Pläne) wird in **einer** Sammelgruppe **„Lehrmaterial"** ganz unten gebündelt, nicht unter die Varianten gemischt.
-- **Lücken (⚠):** ein **„⚠ Lücke"** hinter einem Zug bedeutet — die Linie endet, **du bist am Zug, aber es ist keine Antwort hinterlegt**. Klick diesen Zug, dann springt der Knopf **„⚠ Im Editor ergänzen"** daneben genau dorthin.
-- **Üben — ein Knopf, der sich anpasst:** Der große Knopf unten übt immer **genau das, was du markiert hast**. Markierst du einen **Varianten-Namen**, heißt er **„▶ Diese Variante üben"**; markierst du einen **eigenen Zug**, wird daraus **„▶ Diese Stellung üben"** (ein Gegnerzug übt die ganze Variante); ohne Auswahl (oder bei „Alles") **„▶ Ganzes Repertoire üben"**. Schneller geht's mit **„▶ üben"** direkt neben jedem Varianten-Namen.
+- **Lücken (⚠):** ein **„⚠ Lücke"** hinter einem Zug bedeutet — die Linie endet, **du bist am Zug, aber es ist keine Antwort hinterlegt** — auch in keinem anderen Kapitel dieser Farbe. Matt und Patt zählen nicht. Klick diesen Zug, dann springt der Knopf **„⚠ Im Editor ergänzen"** daneben genau dorthin.
+- **Üben — der blaue Knopf passt sich an:** Er übt immer **genau das, was du markiert hast**. Bei einem **Varianten-Namen** heißt er **„Variante üben"**, bei einem **eigenen Zug** **„Stellung üben"** (ein Gegnerzug übt die ganze Variante). Schneller geht's mit **„Üben"** direkt neben jedem Varianten-Namen. Hat eine Variante mehr als 200 Stellungen, fragt die App vorher nach.
+- **Alles auf einmal:** Unter der Liste steht **„Ganzes Repertoire üben"**. Hast du rechts oben eine Eröffnung gewählt, heißt der Knopf z. B. **„Alles üben: gegen Sizilianisch"**. Hier gilt das Tageslimit für neue Stellungen.
+- **Deine Auswahl bleibt:** Nach dem Üben oder einem Seitenwechsel steht der Baum wieder dort, wo du warst.
 - **Notation:** Figuren stehen immer in **englischer Schreibweise** (N = Springer, B = Läufer, R = Turm, Q = Dame, K = König) — auch bei deutscher Oberfläche.
 
 > Der Repertoire-Baum ist zugleich deine **To-do-Liste**: Wo ein ⚠ steht, fehlt dir noch eine Antwort.

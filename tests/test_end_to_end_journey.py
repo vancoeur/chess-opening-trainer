@@ -76,8 +76,13 @@ def test_full_journey_loads_trains_edits_and_persists(tmp_path, monkeypatch):
     epd0 = tr.board.epd()
     u = sol.uci
     win._tree_drill_on_move(chess.parse_square(u[:2]), chess.parse_square(u[2:4]))
-    assert epd0 in win.position_schedule.cards                  # richtig -> eingeplant
+    assert epd0 not in win.position_schedule.cards              # frei = ohne Lernplan (Achim 2026-12-20)
+    win._run_position_session([(ital, ital.root_id, chess.WHITE)], "STELLUNG ÜBEN", kind="targeted")
+    win._tree_drill_on_move(chess.parse_square(u[:2]), chess.parse_square(u[2:4]))
+    assert epd0 in win.position_schedule.cards                  # Runde, richtig -> eingeplant
+    win._start_tree_drill(ital)
     tr = win._tree_trainer
+    win._tree_drill_on_move(chess.parse_square(u[:2]), chess.parse_square(u[2:4]))
     if not tr.is_finished() and tr.is_user_turn():
         wrong = next(m.uci() for m in tr.board.legal_moves
                      if m.uci() != tr.expected_solution().uci)

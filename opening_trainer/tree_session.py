@@ -44,6 +44,20 @@ def save_position_cache() -> None:
         _disk["dirty"] = False
 
 
+# Version der Lücken-Regel: Teil der Plattenschlüssel, damit alte Ergebnisse (ohne
+# Matt/Patt-Regel, ohne »anderswo beantwortet«) nicht weiterleben.
+GAP_SCHEMA = 2
+
+
+def _is_open_leaf(board, side, answered=None) -> bool:
+    """Blatt, an dem die Seite am Zug ist UND wirklich eine Antwort fehlt: nicht beendet
+    (Matt/Patt) und - falls ``answered`` (Menge von EPD) gegeben - nicht schon in einem
+    anderen Kapitel beantwortet."""
+    if board.turn != side or board.legal_moves.count() == 0:
+        return False
+    return answered is None or board.epd() not in answered
+
+
 def _tree_signature(tree) -> tuple:
     return (tree.side, tree.start_fen, tree.root_id,
             tuple((nid, n.move_uci, tuple(n.children_ids)) for nid, n in tree.nodes.items()))
@@ -199,7 +213,7 @@ def _format_line_sans(sans) -> str:
     return " ".join(parts)
 
 
-def _outline_nodes(tree, side, name_comments=()):
+def _outline_nodes(tree, side, name_comments=(), answered=None):
     """Verschachtelte Zugknoten EINES Baums (für die Varianten-Übersicht) plus
     Zähler (Blätter, Lücken). Jeder Knoten: ``label`` (»3.Nc3«/»3…Bf5«),
     ``move_uci``, ``fen_before``, ``is_user_move``, ``is_gap``, ``node_id``,
@@ -220,7 +234,7 @@ def _outline_nodes(tree, side, name_comments=()):
             board.push(mv)
             kids, kl, kg = build(child)
             is_leaf = not kids
-            is_gap = is_leaf and board.turn == side
+            is_gap = is_leaf and _is_open_leaf(board, side, answered)
             leaves += kl + (1 if is_leaf else 0)
             gaps += kg + (1 if is_gap else 0)
             board.pop()
@@ -304,7 +318,7 @@ def _common_prefix(lists):
 
 
 def variation_outline(trees, side, misc_label: str = "Study material",
-                      strip_family: bool = False) -> list[dict]:
+                      strip_family: bool = False, answered=None) -> list[dict]:
     """Gliedert die Bäume EINER Seite nach ihrem **ECO-Eröffnungsnamen** —
     die übersichtliche, namens-orientierte Alternative zur flachen ``overview_rows``.
 
@@ -351,7 +365,8 @@ def variation_outline(trees, side, misc_label: str = "Study material",
     for nm in order:
         sub = merge_side_trees(bucket[nm], side)      # gleichnamige Kapitel vereinen
         sub.name = nm                                 # Übe-Überschrift = Variantenname
-        nodes, leaves, gaps = _outline_nodes(sub, side, {(tr.name or "").strip() for tr in bucket[nm]} | {nm})
+        nodes, leaves, gaps = _outline_nodes(sub, side, {(tr.name or "").strip() for tr in bucket[nm]} | {nm},
+                                            answered=answered)
         if not nodes:
             continue
         sanlists = _leaf_sanlists(sub)
@@ -378,7 +393,7 @@ def merge_stats(trees, side) -> dict:
     return {"lines": n_lines, "branches": branches}
 
 
-def repertoire_gaps(trees, side) -> list[dict]:
+def repertoire_gaps(trees, side, answered=None) -> list[dict]:
     """Lücken der trainierten Seite: Linien-Enden (Blätter), an denen DIE SEITE
     am Zug ist (der Gegner zog zuletzt) — dort fehlt eine eigene Antwort, man
     fällt »aus dem Buch«. Reine Funktion; liefert pro Lücke
@@ -396,7 +411,7 @@ def repertoire_gaps(trees, side) -> list[dict]:
         def walk(node, sans):
             kids = tree.children_of(node.id)
             if not kids:
-                if node.id != tree.root_id and board.turn == side:
+                if node.id != tree.root_id and _is_open_leaf(board, side, answered):
                     out.append({"tree": tree, "node_id": node.id,
                                 "epd": board.epd(), "line": " ".join(sans)})
                 return

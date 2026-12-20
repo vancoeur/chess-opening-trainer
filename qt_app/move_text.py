@@ -112,6 +112,61 @@ class MoveTextView(QtWidgets.QTextBrowser):
     def selected_node_id(self):
         return self._selected[1] if self._selected else None
 
+    # ---------- Ansicht merken / wiederherstellen ----------
+    def _path_to(self, gi: int, node_id) -> tuple | None:
+        """UCI-Zugfolge zum Knoten (node_ids sind nach einem Neuaufbau nicht stabil)."""
+        def find(nodes, acc):
+            for n in nodes:
+                here = acc + (n["move_uci"],)
+                if n["node_id"] == node_id:
+                    return here
+                hit = find(n["children"], here)
+                if hit:
+                    return hit
+            return None
+        return find(self._groups[gi]["nodes"], ())
+
+    def view_state(self) -> dict:
+        """Aufgeklappte Gruppen (Namen), Auswahl (Gruppenname + UCI-Pfad) und Rollposition."""
+        names = [g.get("name") for g in self._groups]
+        sel = None
+        if self._selected is not None and self._selected[0] < len(names):
+            gi, nid = self._selected
+            sel = (names[gi], self._path_to(gi, nid) if nid is not None else None)
+        return {"expanded": [names[i] for i in sorted(self._expanded) if i < len(names)],
+                "selected": sel, "scroll": self.verticalScrollBar().value()}
+
+    def restore_view_state(self, state: dict):
+        """Stellt ``view_state`` nach set_groups wieder her, OHNE Signale auszulösen.
+        Liefert ("move", Gruppe, Knoten), ("group", Gruppe) oder None (nichts passte)."""
+        names = [g.get("name") for g in self._groups]
+        self._expanded = {i for i, nm in enumerate(names) if nm in set(state.get("expanded", []))}
+        result = None
+        sel = state.get("selected")
+        if sel and sel[0] in names:
+            gi = names.index(sel[0])
+            path = sel[1]
+            if path is None:
+                self._selected = (gi, None)
+                result = ("group", self._groups[gi])
+            else:
+                node, nodes = None, self._groups[gi]["nodes"]
+                for uci in path:
+                    node = next((n for n in nodes if n["move_uci"] == uci), None)
+                    if node is None:
+                        break
+                    nodes = node["children"]
+                if node is not None:
+                    self._selected = (gi, node["node_id"])
+                    self._expanded.add(gi)
+                    result = ("move", self._groups[gi], node)
+        self._render()
+        value = int(state.get("scroll", 0))
+        self.verticalScrollBar().setValue(value)
+        # erst nach dem Layout ist der Rollbereich groß genug
+        QtCore.QTimer.singleShot(0, self, lambda v=value: self.verticalScrollBar().setValue(v))
+        return result
+
     # ---------- Klicks ----------
     def activate_group(self, gi: int) -> None:
         if gi in self._expanded:

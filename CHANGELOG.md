@@ -9,6 +9,16 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- Free play no longer touches the learning plan; accuracy and mistakes are still recorded. A running line continues
+  after a visit to another page, and the opening list is sorted with every opening reachable.
+- Blitz: no more pause of about a second when the colour changes, clock and score stay in place, and the heading always
+  fits the situation. Other prepared moves are named with the solution.
+- Repertoire tree: »Train whole repertoire« is back (below the list; with an opening selected it trains all of it).
+  Variations are sorted by ECO code, and your selection stays after training or changing pages.
+- Repertoire tree: a line answered in another chapter, checkmate and stalemate are no longer shown as gaps; the total
+  matches the list, and »Add in editor« opens the chapter with the line you clicked.
+- Repertoire tree: the app asks before starting a round of more than 200 positions. Bogo-Indian and queen's pawn games
+  are separate openings; opening names are English in the English interface.
 - »Due today«: Return starts the round, or the opening whose »Train« button is selected with the keyboard.
 - While practising, the header counts the remaining lines (one line can contain several due positions); Escape ends the
   round. The sidebar shows the keyboard shortcuts.

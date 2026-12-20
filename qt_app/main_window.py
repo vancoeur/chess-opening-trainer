@@ -302,6 +302,10 @@ REPO_URL = "https://github.com/vancoeur/chess-opening-trainer"
 # der Rest für die nächste Runde.
 WEAK_SESSION_LIMIT = 15
 
+# Repertoire-Baum: eine Variante mit mehr Stellungen fragt vor dem Start nach (das Üben
+# selbst bleibt unbegrenzt).
+BIG_ROUND = 200
+
 # Länge eines Blitz-Sprints in Sekunden (Tempo-Auffrischung).
 BLITZ_SECONDS = 60
 BLITZ_RIGHT_MS = 450      # Blitz: so lange bleibt ein richtiger Zug grün stehen
@@ -356,6 +360,8 @@ _FAMILY_FROM_MOVES = {
     "Semi-Slawisch": "Slawisch",
     "Damengambit Abgelehnt": "Damengambit",
     "Damengambit Angenommen": "Damengambit",
+    "Damenbauernspiel": "Damengambit",       # Bibliotheks-Gruppen bleiben wie bisher
+    "Bogo-Indisch": "Damenindisch",
 }
 
 # Englische Anzeigenamen der Eröffnungsfamilien (für den Englisch-Modus).
@@ -661,6 +667,57 @@ class _CommentEdit(QtWidgets.QPlainTextEdit):
     def focusOutEvent(self, e) -> None:  # noqa: N802
         super().focusOutEvent(e)
         self.focusLost.emit()
+
+
+class _FitLabel(QtWidgets.QLabel):
+    """Umbrechendes Label (PlainText), dessen Mindesthöhe der Zeilenzahl folgt.
+
+    WARUM: Eine feste setMinimumHeight(30) verdrängt die Höhe-für-Breite des Layouts —
+    wurde der Text zweizeilig, blieb das Label 30 hoch und schnitt oben/unten ab.
+    Hier wird die Mindesthöhe bei Text-, Größen-, Schrift- und Stilwechsel auf
+    max(Grundhöhe, Höhe-für-Breite) gesetzt (nur wenn sie sich ändert → keine Schleife)."""
+
+    def __init__(self, text: str = "", min_height: int = 30) -> None:
+        super().__init__(text)
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)   # wie _plain_label: nie Markup rendern
+        self.setWordWrap(True)
+        self._base_height = min_height
+        self._fitting = False
+        self.setMinimumHeight(min_height)
+
+    def _fit(self) -> None:
+        if self._fitting:
+            return
+        need = self._base_height
+        self._fitting = True
+        try:
+            # Unsichtbar/noch nicht eingebaut: Breite ist ein Platzhalter -> nur die Grundhöhe.
+            if self.isVisible() and self.width() > 0 and self.hasHeightForWidth():
+                # Qt rechnet die gesetzte Mindesthöhe in heightForWidth ein: erst lösen, dann
+                # messen — sonst bliebe das Label nach einem langen Text für immer hoch.
+                self.setMinimumHeight(0)
+                need = max(need, self.heightForWidth(self.width()))
+            if self.minimumHeight() != need:
+                self.setMinimumHeight(need)
+        finally:
+            self._fitting = False
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self._fit()
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange):
+            self._fit()
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -1986,10 +2043,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_note.setWordWrap(True)
         self.tree_drill_note.setVisible(False)
         side.addWidget(self.tree_drill_note)
-        self.tree_drill_status = self._plain_label("")
+        self.tree_drill_status = _FitLabel("")       # PlainText + Umbruch + mitwachsende Mindesthöhe
         self.tree_drill_status.setObjectName("drillhint")
-        self.tree_drill_status.setWordWrap(True)
-        self.tree_drill_status.setMinimumHeight(30)
         side.addWidget(self.tree_drill_status)
         # Bleibende Feedback-Zeile (überdauert den Wechsel zur nächsten Stellung):
         # zeigt nach jeder Antwort, wann die Stellung wieder fällig wird.
@@ -2124,20 +2179,42 @@ class MainWindow(QtWidgets.QMainWindow):
     def _open_tree_drill(self) -> None:
         """Menü-Einstieg „Bäume üben": einen Baum wählen und drillen."""
         tree = self._drill_tree or self.editor_tree
+        # Von einer anderen Seite zurück zur noch laufenden freien Linie: nur die Seite zeigen,
+        # nicht von vorn beginnen (Klick auf der Übungsseite selbst verhält sich wie bisher).
+        # Wurde die Eröffnung inzwischen im Editor geändert, gilt die alte Linie nicht mehr.
+        from opening_trainer.tree_session import _tree_signature
+        tr0 = self._tree_trainer
+        if (self.stack.currentIndex() != 10 and tree is not None and tree is self._drill_tree
+                and not self._blitz and not self._blitz_ended and not self._due_session
+                and tr0 is not None and tr0.tree is tree
+                and self.tree_store.trees.get(tree.id) is tree
+                # VOR is_finished(): die aktuelle Stellung kann im Editor gelöscht worden sein.
+                and getattr(self, "_free_tree_sig", None) == _tree_signature(tree)
+                and not tr0.is_finished() and len(tr0.board.move_stack) > 0):
+            self.stack.setCurrentIndex(10)
+            self._update_nav_active(10)
+            return
         if tree is None or tree.id not in self.tree_store.trees:
             trees = self.tree_store.all()
             tree = None
             if len(trees) == 1:
                 tree = trees[0]
             elif trees:                       # nicht still einen Baum wählen: du suchst ihn aus
-                names = [self._tname(tr) for tr in trees]
+                from opening_trainer.opening_id import eco_sort_key
+                entries = [(self._tname_unique(tr) or t("(ohne Namen)", "(unnamed)"), tr) for tr in trees]
+                entries.sort(key=lambda e: eco_sort_key(e[0]))   # wie die Liste auf der Seite
+                seen: dict = {}
+                names = []
+                for label, _tr in entries:       # gleiche Beschriftungen unterscheiden: » (2)«, » (3)«
+                    seen[label] = seen.get(label, 0) + 1
+                    names.append(label if seen[label] == 1 else f"{label} ({seen[label]})")
                 pick, ok = QtWidgets.QInputDialog.getItem(
                     self, t("Frei durchspielen", "Free play"),
                     t("Welche Eröffnung möchtest du durchspielen?", "Which opening do you want to play through?"),
                     names, 0, False)
                 if not ok:
                     return
-                tree = trees[names.index(pick)]
+                tree = entries[names.index(pick)][1]
         if tree is None:
             QtWidgets.QMessageBox.information(
                 self, t("Keine Bäume", "No trees"),
@@ -2171,14 +2248,19 @@ class MainWindow(QtWidgets.QMainWindow):
         if tree.side not in ("white", "black"):
             self._tree_trainer = None
             self.tree_drill_board.set_board(chess.Board())
+            self._drill_tone("", t("Farbe fehlt", "No colour set"))
             self.tree_drill_status.setText(t(
                 "Diesem Baum fehlt die Seite. Setz sie im Editor auf Weiß oder Schwarz.",
                 "This tree has no side yet. Set it to White or Black in the editor."))
+            self._drill_update_context()        # leert Zugfolge + Idee der vorigen Eröffnung
+            self._drill_sync_eval()             # Balken passend, »Lösung zeigen« grau
             return
         from opening_trainer.position_training import PositionTrainer
         side = chess.WHITE if tree.side == "white" else chess.BLACK
         # Gegner wählt an Verzweigungen zufällig -> über mehrere Durchläufe werden
         # ALLE vorbereiteten Äste geübt. Im manuellen Modus spielt der Nutzer Weiß selbst.
+        from opening_trainer.tree_session import _tree_signature
+        self._free_tree_sig = _tree_signature(tree)     # siehe _open_tree_drill
         self._tree_trainer = PositionTrainer(
             tree, side, opponent_pick=random.choice, auto_opponent=not self._drill_manual,
             **self._transposition_book(side))
@@ -2895,6 +2977,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_tree.proposalRequested.connect(lambda pid: self._open_proposals_page(pid))
         self.reptree_tree.trainRequested.connect(self._reptree_train_group)
         col.addWidget(self.reptree_tree, 1)
+        # »Ganzes Repertoire üben« auch dann erreichbar, wenn eine Variante vorgewählt ist.
+        self.reptree_all_btn = QtWidgets.QPushButton(t("Ganzes Repertoire üben", "Train whole repertoire"))
+        self.reptree_all_btn.setObjectName("more")
+        self.reptree_all_btn.setEnabled(False)
+        self.reptree_all_btn.clicked.connect(lambda: self._reptree_train())
+        col.addWidget(self.reptree_all_btn, 0, QtCore.Qt.AlignLeft)
 
         holder = QtWidgets.QWidget()
         holder.setLayout(col)
@@ -2983,13 +3071,17 @@ class MainWindow(QtWidgets.QMainWindow):
         return sorted(fams, key=str.casefold)
 
     def _open_repertoire_tree(self) -> None:
-        # Voreinstellung: die Seite zeigen, für die ein Repertoire existiert.
-        self.reptree_side_combo.blockSignals(True)
-        if self.tree_store.by_side("black") and not self.tree_store.by_side("white"):
-            self.reptree_side_combo.setCurrentIndex(1)
-        elif self.tree_store.by_side("white"):
-            self.reptree_side_combo.setCurrentIndex(0)
-        self.reptree_side_combo.blockSignals(False)
+        # Voreinstellung nur beim ersten Öffnen (oder wenn die gezeigte Farbe kein Repertoire
+        # mehr hat): die Seite zeigen, für die ein Repertoire existiert. Danach bleibt die Wahl.
+        shown = self.reptree_side_combo.currentData()
+        if not getattr(self, "_reptree_opened", False) or not self.tree_store.by_side(shown):
+            self.reptree_side_combo.blockSignals(True)
+            if self.tree_store.by_side("black") and not self.tree_store.by_side("white"):
+                self.reptree_side_combo.setCurrentIndex(1)
+            elif self.tree_store.by_side("white"):
+                self.reptree_side_combo.setCurrentIndex(0)
+            self.reptree_side_combo.blockSignals(False)
+        self._reptree_opened = True
 
         def refresh():
             self._reptree_refresh_families()
@@ -3013,16 +3105,17 @@ class MainWindow(QtWidgets.QMainWindow):
         "Sizilianisch", "Französisch", "Caro-Kann", "Skandinavisch",
         "Aljechin-Verteidigung", "Pirc-Verteidigung", "Moderne Verteidigung",
         "Russische Verteidigung (Petrow)", "Philidor-Verteidigung", "Nimzo-Indisch",
-        "Königsindisch", "Damenindisch", "Grünfeld-Verteidigung", "Slawische Verteidigung",
+        "Königsindisch", "Damenindisch", "Bogo-Indisch", "Grünfeld-Verteidigung", "Slawische Verteidigung",
         "Semi-Slawisch", "Holländisch", "Benoni", "Benko-Gambit", "Indische Verteidigung",
     })
 
     def _reptree_family_label(self, fam: str, side_name: str) -> str:
         """Anzeigetext einer Familie: im WEISS-Repertoire bekommt eine Schwarz-
         Verteidigung ein »gegen« vorangestellt (du spielst dagegen)."""
+        # Englisch: nur die Anzeige wird übersetzt; die Auswahldaten (itemData) bleiben deutsch.
         if side_name == "white" and fam in self._DEFENSES:
-            return t(f"gegen {fam}", f"vs {fam}")
-        return fam
+            return t(f"gegen {fam}", f"vs {to_english(fam)}")
+        return t(fam, to_english(fam))
 
     def _reptree_refresh_families(self) -> None:
         """Füllt die Repertoire-Auswahl passend zur gewählten Seite: »Alles«
@@ -3072,7 +3165,23 @@ class MainWindow(QtWidgets.QMainWindow):
         return text
 
     def _refresh_repertoire_tree(self) -> None:
-        from opening_trainer.tree_session import repertoire_gaps, variation_outline
+        from opening_trainer.tree_session import (GAP_SCHEMA, _tree_signature, build_user_position_index,
+                                                  repertoire_gaps, variation_outline)
+        from opening_trainer.opening_id import eco_sort_key
+        side_name = self.reptree_side_combo.currentData()
+        fam_sel = self.reptree_family_combo.currentData()
+        # Ansicht merken (aufgeklappt, gewählter Zug, Rollposition), aber nur wenn Farbe,
+        # Familie und Sprache gleich geblieben sind — sonst beginnt sie wie bisher vorn.
+        state_id = (side_name, fam_sel, i18n.language())
+        snap = None
+        if getattr(self, "_reptree_state", None) == state_id and self.reptree_tree.group_count():
+            snap = self.reptree_tree.view_state()
+        self._reptree_state = state_id
+        self.reptree_all_btn.setText(
+            t("Ganzes Repertoire üben", "Train whole repertoire") if fam_sel is None else
+            t(f"Alles üben: {self._reptree_family_label(fam_sel, side_name)}",
+              f"Train all: {self._reptree_family_label(fam_sel, side_name)}"))
+        self.reptree_all_btn.setEnabled(False)
         self.reptree_tree.set_colors(self._reptree_colors())
         self.reptree_tree.set_groups([])
         self.reptree_gap_btn.setEnabled(False)
@@ -3080,10 +3189,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self._reptree_gap = None
         self._reptree_set_target("repertoire")     # Standard: ganzes Repertoire
         trees, color = self._reptree_selected_trees()
-        key = (color, self.reptree_family_combo.currentData() is not None, i18n.language(),
+        all_side = self.tree_store.by_side(side_name)
+        # Ob eine Antwort schon da ist, hängt von ALLEN Bäumen der Farbe ab (nicht nur der
+        # gewählten Familie) -> deren Signatur gehört in den Zwischenspeicher-Schlüssel.
+        key = (color, fam_sel is not None, i18n.language(), GAP_SCHEMA,
+               tuple((tr.id, _tree_signature(tr)) for tr in all_side),
                tuple((tr.id, tr.name, tr.side, tr.start_fen,
                       tuple((nid, n.move_uci, getattr(n, "comment", ""), tuple(n.children_ids))
                             for nid, n in tr.nodes.items())) for tr in trees))
+        answered_box: list = []
+
+        def answered() -> set:
+            if not answered_box:
+                # Lehrmaterial beantwortet nichts (es wird nicht täglich geübt) — wie die Startseite.
+                answered_box.append(set(build_user_position_index(self._trainable_trees(side_name), color)))
+            return answered_box[0]
         cache = self.__dict__.setdefault("_reptree_cache", {})
         slot = (color, self.reptree_family_combo.currentData())
         from opening_trainer import disk_cache
@@ -3091,7 +3211,7 @@ class MainWindow(QtWidgets.QMainWindow):
         disk_key = ""
         if fam_free := self.reptree_family_combo.currentData() is None:   # nur »Alles« (der teure Fall)
             import hashlib
-            disk_key = hashlib.blake2b(repr((key, APP_VERSION, _code_stamp())).encode("utf-8"),
+            disk_key = hashlib.blake2b(repr((key, GAP_SCHEMA, APP_VERSION, _code_stamp())).encode("utf-8"),
                                        digest_size=16).hexdigest()
         if slot not in cache or cache[slot][0] != key:
             stored = disk_cache.load(disk_name, disk_key) if fam_free else None
@@ -3104,7 +3224,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if any(g["tree"] is None for g in stored["gaps"]):
                     stored = None
             cache[slot] = ((key, stored["gaps"], stored["groups"]) if stored
-                           else (key, repertoire_gaps(trees, color), None))
+                           else (key, repertoire_gaps(trees, color, answered=answered()), None))
         self._reptree_gap_map = {g["epd"]: g for g in cache[slot][1]}
         # Ist eine einzelne Familie gewählt (nicht »Alles«)? Dann das Familien-
         # Präfix der Varianten-Namen weglassen (die Familie steht ja in der Auswahl).
@@ -3112,7 +3232,11 @@ class MainWindow(QtWidgets.QMainWindow):
         groups = cache[slot][2]
         if groups is None:
             groups = variation_outline(trees, color, misc_label=t("Lehrmaterial", "Study material"),
-                                       strip_family=single_family)
+                                       strip_family=single_family, answered=answered())
+            # Nach ECO-Code sortieren, Lehrmaterial zuletzt (variation_outline selbst bleibt
+            # in der Reihenfolge der Kapitel).
+            misc_name = t("Lehrmaterial", "Study material")
+            groups = sorted(groups, key=lambda g: (g["name"] == misc_name, eco_sort_key(g["name"])))
             cache[slot] = (key, cache[slot][1], groups)
             if fam_free:
                 try:
@@ -3124,6 +3248,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_board.set_flipped(color == chess.BLACK)
         self.reptree_board.set_board(chess.Board())
         self.reptree_train_btn.setEnabled(bool(groups))
+        self.reptree_all_btn.setEnabled(bool(groups))
         if not groups:
             self.reptree_title.setText("")
             self.reptree_sub.setText("")
@@ -3140,7 +3265,7 @@ class MainWindow(QtWidgets.QMainWindow):
         nv_en = "named variation" if nvar == 1 else "named variations"
         var_de = "Linie" if variations == 1 else "Linien"
         var_en = "line" if variations == 1 else "lines"
-        gaps_n = len(self._reptree_gap_map)
+        gaps_n = sum(g["gaps"] for g in groups)       # = die Lücken, die in der Liste stehen
         luecke = "Lücke" if gaps_n == 1 else "Lücken"
         gap_en = "gap" if gaps_n == 1 else "gaps"
         gaps_de = f" · ⚠ {gaps_n} {luecke}" if gaps_n else ""
@@ -3164,7 +3289,14 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:  # noqa: BLE001 — Anzeige darf nie am Hinweis scheitern
             pass
         self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
-        self.reptree_tree.activate_group(0)    # Entwurf: die erste Variante ist aufgeklappt und gewählt
+        restored = self.reptree_tree.restore_view_state(snap) if snap else None
+        if restored is None:
+            self.reptree_tree.set_expanded(0, False)
+            self.reptree_tree.activate_group(0)    # Entwurf: die erste Variante ist aufgeklappt und gewählt
+        elif restored[0] == "move":                # Brett, Titel, Knöpfe wie vor dem Neuaufbau
+            self._reptree_move_selected(restored[1], restored[2])
+        else:
+            self._reptree_group_selected(restored[1])
 
     @staticmethod
     def _fit_row(item, widget) -> None:
@@ -3257,8 +3389,21 @@ class MainWindow(QtWidgets.QMainWindow):
         if group is None:
             return
         items = self._reptree_group_user_items(group)
-        if items:
+        if items and self._confirm_big_round(len(items)):
             self._run_position_session(items, t("VARIANTE ÜBEN", "TRAIN VARIATION"), kind="targeted")
+
+    def _confirm_big_round(self, n: int) -> bool:
+        """Bei sehr großen Runden (> BIG_ROUND) vorher fragen; Vorgabe Nein."""
+        if n <= BIG_ROUND:
+            return True
+        shown = f"{n:,}".replace(",", ".") if i18n.language() == "de" else f"{n:,}"
+        box = QtWidgets.QMessageBox
+        answer = box.question(
+            self, t("Große Runde", "Large round"),
+            t(f"Diese Variante hat {shown} Stellungen. Alle in einer Runde üben?",
+              f"This variation has {shown} positions. Train all of them in one round?"),
+            box.Yes | box.No, box.No)
+        return answer == box.Yes
 
     def _reptree_set_target(self, kind, group=None, fen=None) -> None:
         """Legt fest, WAS der Haupt-Button übt, und passt seine Beschriftung an —
@@ -3290,7 +3435,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.reptree_title.setText(raw)
             n = group.get("lines", 0)
             lw = t("Linie", "line") if n == 1 else t("Linien", "lines")
-            self.reptree_sub.setText((code + ", " if code else "") + f"{n} {lw}")
+            # Eine einzelne Stellung hat keine »43 Linien« (das ist die Zahl der Variante).
+            size = t("1 Stellung", "1 position") if kind == "position" else f"{n} {lw}"
+            self.reptree_sub.setText((code + ", " if code else "") + size)
         else:
             scope, lines = getattr(self, "_reptree_scope", ("", 0))
             self.reptree_title.setText(scope[:1].upper() + scope[1:])
@@ -3305,7 +3452,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._run_position_session([item], t("STELLUNG ÜBEN", "DRILL POSITION"), kind="targeted")
         elif kind == "variation" and payload:
             items = self._reptree_group_user_items(payload)
-            if items:
+            if items and self._confirm_big_round(len(items)):
                 self._run_position_session(items, t("VARIANTE ÜBEN", "TRAIN VARIATION"), kind="targeted")
         else:
             self._reptree_train()
@@ -3340,8 +3487,40 @@ class MainWindow(QtWidgets.QMainWindow):
             self._reptree_set_target("variation", group=group)
         else:
             self._reptree_set_target("repertoire")
-        self._reptree_gap = self._reptree_gap_map.get(board.epd()) if r.get("is_gap") else None
+        self._reptree_gap = None
+        if r.get("is_gap"):
+            target = self._reptree_gap_target(group, r)
+            if target is not None:
+                self._reptree_gap = {"tree": target[0], "node_id": target[1], "epd": board.epd(), "line": ""}
+            else:                                   # Rückfall: Lücke über die Stellung suchen
+                self._reptree_gap = self._reptree_gap_map.get(board.epd())
         self.reptree_gap_btn.setEnabled(self._reptree_gap is not None)
+
+    def _reptree_gap_target(self, group, r):
+        """(Kapitel, Knoten) im Editor, das genau die angeklickte Zugfolge enthält. Dieselbe
+        Stellung kann über zwei Zugfolgen in zwei Kapiteln stehen -> nach dem Pfad suchen,
+        nicht nach der Stellung. Ein Kapitel, in dem der Knoten Blatt ist, hat Vorrang."""
+        gtree = (group or {}).get("tree")
+        nid = r.get("node_id")
+        if gtree is None or nid not in gtree.nodes:
+            return None
+        path = gtree.path_to(nid)
+        trees, _color = self._reptree_selected_trees()
+        found = []
+        for tr in trees:
+            if tr.start_fen:
+                continue
+            node = tr.root
+            for uci in path:
+                node = tr.child_with_move(node.id, uci)
+                if node is None:
+                    break
+            if node is not None:
+                found.append((tr, node.id, not node.children_ids))
+        if not found:
+            return None
+        best = next((f for f in found if f[2]), found[0])
+        return best[0], best[1]
 
     def _reptree_fill_gap(self) -> None:
         """Springt zur Lücke im Editor, damit man die fehlende Antwort eintragen kann."""
@@ -3569,10 +3748,10 @@ class MainWindow(QtWidgets.QMainWindow):
         import hashlib
         from opening_trainer import disk_cache
         from opening_trainer.comments import is_instructional
-        from opening_trainer.tree_session import (_tree_signature, build_user_position_index,
+        from opening_trainer.tree_session import (GAP_SCHEMA, _tree_signature, build_user_position_index,
                                                   repertoire_gaps)
         trees = [tr for tr in self.tree_store.all() if not is_instructional(tr.name)]
-        key = hashlib.blake2b(repr(([(tr.id, _tree_signature(tr)) for tr in trees], _code_stamp())
+        key = hashlib.blake2b(repr(([(tr.id, _tree_signature(tr)) for tr in trees], GAP_SCHEMA, _code_stamp())
                                    ).encode("utf-8"), digest_size=16).hexdigest()
         if getattr(self, "_gap_memo", ("", []))[0] == key:
             return self._gap_memo[1]
@@ -3904,6 +4083,10 @@ class MainWindow(QtWidgets.QMainWindow):
                   "Practise »Due today« first." if has_rep else
                   "Load a repertoire first — then there are positions to blitz."))
             return
+        # Stellungsbuch beider vorkommender Farben JETZT bauen (kann ~1 s dauern), damit
+        # die Uhr nach »Los« nicht darauf wartet.
+        for _col in {c for _tr, _nid, c in pool}:
+            self._transposition_book(_col)
         self._blitz_timer.stop()                   # »Neu« mitten in der Runde: alte Uhr anhalten
         self._drill_pause_token = None             # stehende Idee einer Übung nicht mitnehmen
         self.drill_next_btn.setVisible(False)
@@ -3941,15 +4124,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_learn_check.setVisible(False)
         self.drill_solution_btn.setVisible(False)  # Blitz: kein Zug-Verraten (Knopf + Taste)
         self.blitz_bar.setVisible(True)
+        self._blitz_reserve_name_height(True)      # Uhr/Punkte springen nicht mit der Namenslänge
         self._blitz_update_labels()
         self._due_queue = self._blitz_shuffled()
         self._due_total = len(self._due_queue)
         self.stack.setCurrentIndex(10)
         self._blitz_present_current()
         self.blitz_go_btn.setVisible(True)
-        self._drill_tone("")
+        self._drill_tone("", t("Bereit?", "Ready?"))   # vor »Los« ist noch niemand »am Zug«
         self.tree_drill_status.setText(t("Bereit? »Los« (oder Enter) startet die Uhr.",
                                          "Ready? »Go« (or Enter) starts the clock."))
+
+    def _blitz_reserve_name_height(self, on: bool) -> None:
+        """Im Blitz Platz für 3 Namenszeilen fest reservieren (oben ausgerichtet), sonst
+        springen Uhr und Punktestand, wenn der Eröffnungsname 1–3 Zeilen hat. Aus = normal."""
+        lab = self.tree_drill_name
+        if on:
+            lab.ensurePolished()                   # Schrift aus dem Stylesheet, nicht die Vorgabe
+            probe = QtWidgets.QLabel("X\nX\nX")      # so hoch, wie Qt drei Zeilen wirklich setzt
+            probe.setFont(lab.font())
+            m = lab.contentsMargins()
+            h = probe.sizeHint().height() + m.top() + m.bottom()
+            lab.setMinimumHeight(h)
+            lab.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
+        else:
+            lab.setMinimumHeight(0)
+            lab.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)   # QLabel-Vorgabe
 
     def _blitz_go(self) -> None:
         """»Los«: erst jetzt läuft die Uhr, erst jetzt sind Züge möglich."""
@@ -3957,14 +4157,18 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._blitz_waiting = False
         self.blitz_go_btn.setVisible(False)
+        self._drill_tone("")                       # »Bereit?« weg, normale Überschrift
         self.tree_drill_status.setText(t("Du bist am Zug.", "Your move."))
         self._blitz_update_labels()
         self._blitz_timer.start()
 
-    def _drill_tone(self, tone: str) -> None:
-        """Statuszeile einfärben: "ok" = grün (richtig), "bad" = rot (falsch), "" = normal."""
-        title = {"ok": t("Richtig", "Correct"), "bad": t("Leider falsch", "Not quite")}.get(
-            tone, t("Du bist am Zug", "Your move"))
+    def _drill_tone(self, tone: str, title: str | None = None) -> None:
+        """Statuszeile einfärben: "ok" = grün (richtig), "bad" = rot (falsch), "" = normal.
+        ``title`` überschreibt die Überschrift (Farbe/tone bleibt) — für Zustände, in denen
+        »Du bist am Zug« nicht stimmt (Lösung, Linienende, Zeit abgelaufen …)."""
+        if title is None:
+            title = {"ok": t("Richtig", "Correct"), "bad": t("Leider falsch", "Not quite")}.get(
+                tone, t("Du bist am Zug", "Your move"))
         if hasattr(self, "drill_title"):
             self.drill_title.setText(title)
             self.drill_title.setProperty("tone", tone)
@@ -4078,8 +4282,9 @@ class MainWindow(QtWidgets.QMainWindow):
             m = chess.Move.from_uci(sol.uci)
             board.show_solution(m.from_square, m.to_square)
         san = self._reptree_germ(expected_san or (sol.san if sol else "")) or "—"
-        self._drill_tone("")                     # gezeigt = blau, nicht »du warst richtig«
-        self.tree_drill_status.setText(t(f"Richtig ist {san}", f"The move is {san}"))
+        self._drill_tone("", t("Lösung", "Solution"))   # gezeigt = blau, nicht »du warst richtig«
+        self.tree_drill_status.setText(t(f"Richtig ist {san}", f"The move is {san}")
+                                       + self._also_prepared_text(expected_san))
         QtCore.QTimer.singleShot(BLITZ_ANSWER_MS, lambda: self._blitz_after_pause(round_id))
 
     def _blitz_tick(self) -> None:
@@ -4111,7 +4316,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._blitz_busy = False
         self._blitz_update_labels()                # Uhr nicht mehr rot
         self.drill_solution_btn.setVisible(True)   # nach Ablauf darf man nachsehen (zählt nicht mehr)
-        self._drill_tone("")
+        self._drill_tone("", t("Zeit abgelaufen", "Time's up"))
         self.tree_drill_status.setText(self._blitz_result_text(t("⏱ Zeit!", "⏱ Time!")))
         self.tree_drill_feedback.setText("")
 
@@ -4137,6 +4342,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.blitz_bar.setVisible(False)
         self.blitz_go_btn.setVisible(False)
         self.drill_solution_btn.setVisible(True)
+        self._blitz_reserve_name_height(False)    # Namens-Platz nur im Blitz reserviert
         self._blitz_ended = bool(left_page and was_running)
         if self._blitz_ended:
             self._tree_trainer = None
@@ -4144,11 +4350,12 @@ class MainWindow(QtWidgets.QMainWindow):
             b = self.tree_drill_board
             b.correct_squares = b.solution_squares = b.wrong_square = None
             b.update()
-            self._drill_tone("")
+            self._drill_tone("", t("Runde beendet", "Round ended"))
             self.tree_drill_status.setText(self._blitz_result_text(t("Blitz-Runde beendet:", "Blitz round ended:")))
             self.tree_drill_feedback.setText("")
             self.tree_drill_line.setText("")
             self.tree_drill_note.setVisible(False)
+        self._drill_sync_solution_btn()           # nie fälschlich grau bleiben (und ohne Trainer grau)
 
     def _drill_positions_for_fens(self, fens, eyebrow: str, kind: str = "targeted") -> None:
         """Lenkt die alten Einzelstellungs-Drills (Statistik-Fehler, »Fehler
@@ -4476,6 +4683,16 @@ class MainWindow(QtWidgets.QMainWindow):
             tr is not None and not tr.is_finished() and tr.is_user_turn()
             and not self._drill_learn_active and not self._tree_drill_wrong)
         self.drill_panel.set_state(bar_state(True, blitz=self._blitz, answer_open=answer_open))
+        self._drill_sync_solution_btn()
+
+    def _drill_sync_solution_btn(self) -> None:
+        """»Lösung zeigen« nur, wo es einen eigenen Zug zu zeigen gibt: nicht am Linienende,
+        nicht beim Gegnerzug (manueller Modus), nicht ohne Trainer/Farbe. Sichtbarkeit
+        (Blitz) regeln die Aufrufer wie bisher — hier nur aktiv/grau."""
+        tr = self._tree_trainer
+        ok = bool(tr is not None and tr.node.id in tr.tree.nodes    # im Editor gelöscht?
+                  and not tr.is_finished() and tr.is_user_turn())
+        self.drill_solution_btn.setEnabled(ok)
 
     def _drill_update_context(self) -> None:
         """Vereinte Ansicht: zeigt die Linie bis hierher (»wo bin ich?«) und die
@@ -4483,6 +4700,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self._tree_trainer
         if tr is None:
             self.tree_drill_line.setText("")
+            self.tree_drill_note.setText("")
             self.tree_drill_note.setVisible(False)
             return
         # Zugfolge »wie im Buch«: 1.e4 c6 2.d4 d5 (englische Notation, Entscheidung 2026-12-01)
@@ -4547,9 +4765,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tree_drill_board.set_flipped(tr.side == chess.BLACK)
         self.tree_drill_board.set_board(tr.board, last_move=last)
         if tr.is_finished():
+            self._drill_tone("", t("Linie zu Ende", "End of line"))
             self.tree_drill_status.setText(t("Linie zu Ende 🎉 — »Neu« startet von vorn.",
                                              "End of line 🎉 — »Restart« to begin again."))
         elif not tr.is_user_turn():
+            self._drill_tone("", t("Gegner am Zug", "Opponent to move"))
             opp = self._tcolor(chess.WHITE if tr.side == chess.BLACK else chess.BLACK)
             opts = self._reptree_germ(", ".join(sorted(tr.opponent_moves().values())))
             self.tree_drill_status.setText(t(
@@ -4714,8 +4934,10 @@ class MainWindow(QtWidgets.QMainWindow):
             # Im Blitz keinen verratenden Hinweis zeigen — nur »nochmal«.
             hint = ""
             if not self._blitz and result.expected_san:
-                hint = "  " + t("Richtig wäre:", "Correct would be:") + " " + self._reptree_germ(result.expected_san)
+                hint = ("  " + t("Richtig wäre:", "Correct would be:") + " " + self._reptree_germ(result.expected_san)
+                        + self._also_prepared_text(result.expected_san))
             self._drill_tone("bad")
+            self.tree_drill_feedback.setText("")     # »✓ …« der vorigen Antwort gilt nicht für den Fehler
             self.tree_drill_status.setText(t("✗ Noch nicht.", "✗ Not yet.") + hint)
             self._drill_sync_eval()          # Antwort steht fest (falsch) -> Balken zeigen
             return
@@ -4742,26 +4964,34 @@ class MainWindow(QtWidgets.QMainWindow):
             if retry and passed:
                 self._due_retry_ok += 1
             today = date.today()
-            card = self.position_schedule.card_for(epd_before)
-            if retry and not passed:
-                # Nachfrage wieder falsch: die Karte steht schon auf »heute fällig« —
-                # nicht ein zweites Mal bestrafen (Leichtigkeit nicht weiter senken).
-                new_card = card
+            if not self._due_session:
+                # Freies Durchspielen lässt den Lernplan unberührt (Achim 2026-12-20: »Ohne Uhr
+                # und ohne Lernplan«) — keine Karte ändern/speichern, keine »Sitzt«-Zeile.
+                # Trefferquote/Fehlerliste (stats_store) unten bleiben wie bisher.
+                self.tree_drill_feedback.setText(t("✓ Richtig.", "✓ Correct.") if passed else
+                                                 t("✓ Richtig, mit Hilfe.", "✓ Correct, with help."))
             else:
-                # Nicht fällige Karte + richtig = Lernplan bleibt (kein Aufblähen durch
-                # mehrfaches Üben am selben Tag); ein Fehler setzt immer zurück.
-                # Nachfrage richtig = wie eine bestandene Wiederholung: morgen wieder.
-                new_card = review_if_due(card, passed, today)
-                self.position_schedule.set_card(epd_before, new_card)
-                self.position_schedule.save(self.position_schedule_path)
-            self._show_next_review(new_card, passed)
+                card = self.position_schedule.card_for(epd_before)
+                if retry and not passed:
+                    # Nachfrage wieder falsch: die Karte steht schon auf »heute fällig« —
+                    # nicht ein zweites Mal bestrafen (Leichtigkeit nicht weiter senken).
+                    new_card = card
+                else:
+                    # Nicht fällige Karte + richtig = Lernplan bleibt (kein Aufblähen durch
+                    # mehrfaches Üben am selben Tag); ein Fehler setzt immer zurück.
+                    # Nachfrage richtig = wie eine bestandene Wiederholung: morgen wieder.
+                    new_card = review_if_due(card, passed, today)
+                    self.position_schedule.set_card(epd_before, new_card)
+                    self.position_schedule.save(self.position_schedule_path)
+                self._show_next_review(new_card, passed)
             if tr.switched_chapter:                 # Zugumstellung: richtig, anderes Kapitel
                 chap = self._tname(tr.switched_tree or tr.switched_chapter)
                 note = (t(f"Dein Zug steht im Kapitel »{chap}«.", f"Your move is in the chapter »{chap}«.")
                         if self._due_session else
                         t(f"Dein Zug steht im Kapitel »{chap}« — dort geht es weiter.",
                           f"Your move is in the chapter »{chap}« — continuing there."))
-                self.tree_drill_feedback.setText(self.tree_drill_feedback.text() + "\n" + note)
+                fb = self.tree_drill_feedback.text()
+                self.tree_drill_feedback.setText(fb + "\n" + note if fb else note)
             # Bei »mit Hilfe« (passed=False) den zuvor gespielten FALSCHEN Zug
             # protokollieren, nicht den jetzt korrekten — sonst zeigt die Statistik
             # als »du spieltest« immer den richtigen Zug.
@@ -5134,12 +5364,16 @@ class MainWindow(QtWidgets.QMainWindow):
         trees = self.tree_store.by_side("white" if color == chess.WHITE else "black")
         sig = (color, id(self.tree_store), hash(tuple(
             (t.id, nid, n.move_uci, n.parent_id) for t in trees for nid, n in t.nodes.items())))
+        # Je Farbe ein Eintrag: sonst baut jeder Farbwechsel (Blitz W/S) das Buch neu (~1 s).
         cache = getattr(self, "_transpo_cache", None)
-        if cache is None or cache[0] != sig:
+        if not isinstance(cache, dict):
+            cache = self._transpo_cache = {}
+        entry = cache.get(color)
+        if entry is None or entry[0] != sig:
             node_tree = {nid: tr for tr in trees for nid in tr.nodes}
-            cache = (sig, {"alt_book": build_position_book(trees, color), "alt_trees": node_tree})
-            self._transpo_cache = cache
-        return cache[1]
+            entry = (sig, {"alt_book": build_position_book(trees, color), "alt_trees": node_tree})
+            cache[color] = entry
+        return entry[1]
 
     def _show_next_review(self, card, passed: bool) -> None:
         """Macht die Spaced-Repetition-Mechanik sichtbar: wann die Stellung wieder
@@ -5172,6 +5406,31 @@ class MainWindow(QtWidgets.QMainWindow):
         elif self._drill_tree is not None:
             self._start_tree_drill(self._drill_tree)
 
+    def _also_prepared_text(self, named_san: str | None = None) -> str:
+        """Zusatz »(auch Rg1)« mit den übrigen vorbereiteten eigenen Zügen der Stellung, die
+        der Trainer gerade zeigt (SAN, alphabetisch, nur legale, ohne den schon genannten
+        ``named_san``). Leer, wenn es keinen weiteren gibt."""
+        tr = self._tree_trainer
+        if tr is None:
+            return ""
+        named = named_san
+        if named is None:
+            sol = tr.expected_solution()
+            named = sol.san if sol else None
+        sans = set()
+        for uci in tr.expected_moves():
+            try:
+                mv = chess.Move.from_uci(uci)
+            except ValueError:
+                continue
+            if mv in tr.board.legal_moves:
+                sans.add(tr.board.san(mv))
+        sans.discard(named)
+        if not sans:
+            return ""
+        lst = ", ".join(self._reptree_germ(s) for s in sorted(sans))
+        return " " + t(f"(auch {lst})", f"(also {lst})")
+
     def _tree_drill_solution(self) -> None:
         tr = self._tree_trainer
         if tr is None or (self._blitz and not self._blitz_over):   # laufender Blitz: geschenkter Punkt
@@ -5191,11 +5450,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._drill_update_context()
             self.tree_drill_board._clear_wrong()     # nie Rot und Grün zugleich
             self.tree_drill_board.show_solution(move.from_square, move.to_square)
-            text = t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san)
+            text = (t("Lösung:", "Solution:") + " " + self._reptree_germ(sol.san)
+                    + self._also_prepared_text(sol.san))
             if self._blitz_over:                 # Endstand bleibt stehen, Lösung darunter
                 self.tree_drill_feedback.setText(text)
             else:
-                self._drill_tone("")
+                self._drill_tone("", t("Lösung", "Solution"))
                 self.tree_drill_status.setText(text)
             self._drill_sync_eval()
 
@@ -9411,6 +9671,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _reptree_show(self, side_name, family=None) -> None:
         """Öffnet die Repertoire-Baum-Seite, vorselektiert auf Seite (und Familie)."""
+        self._reptree_state = None        # ausdrücklicher Sprung: keine alte Ansicht wiederherstellen
+        self._reptree_opened = True
         idx = 1 if side_name == "black" else 0
         self.reptree_side_combo.blockSignals(True)
         self.reptree_side_combo.setCurrentIndex(idx)

@@ -162,6 +162,12 @@ def identify_opening(moves_uci) -> str | None:
             if entry:
                 fam = _eco_to_family(entry[0])
                 if fam:
+                    # Bogo-Indisch (E11) und das Damenbauernspiel ohne c2c4 (D00-D05)
+                    # sind eigene Familien, nicht »Damenindisch«/»Damengambit«.
+                    if fam == "Damenindisch" and "bogo" in entry[1].lower():
+                        return "Bogo-Indisch"
+                    if fam == "Damengambit" and "c2c4" not in moves[:k]:
+                        return "Damenbauernspiel"
                     return fam
                 break
     # 3) Rückfall: kuratierte Mini-Tabelle.
@@ -198,6 +204,8 @@ _FAMILY_ECO_KEYWORDS = {
     "London-System": ("london", "jobava"),
     "Torre-Angriff": ("torre",),
     "Damengambit": ("queen's gambit",),
+    "Damenbauernspiel": ("queen's gambit",),      # wie Damengambit: Kapitelnamen bleiben gleich
+    "Bogo-Indisch": ("queen's indian", "bogo"),   # wie Damenindisch
     "Damengambit Abgelehnt": ("queen's gambit declined", "qgd"),
     "Damengambit Angenommen": ("queen's gambit accepted", "qga"),
     "Slawische Verteidigung": ("slav",),

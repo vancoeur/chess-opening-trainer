@@ -156,6 +156,10 @@ def test_broken_due_date_counts_as_due_instead_of_crashing():
 # --- Oberfläche: Frei durchspielen 4× am selben Tag ----------------------
 
 def test_free_play_repeats_do_not_push_positions_weeks_away(tmp_path, monkeypatch):
+    # Entscheidung Achim 2026-12-20: Frei durchspielen lässt den Lernplan ganz unberührt.
+    # Der Schutz gegen Aufblähen (review_if_due) ist oben direkt geprüft
+    # (test_repeated_correct_answers_same_day_do_not_inflate_interval) und für eine gezielte
+    # Runde in tests/test_uebungsseite_maengel.py.
     from PySide6 import QtWidgets
     import qt_app.main_window as mw
     _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -174,5 +178,7 @@ def test_free_play_repeats_do_not_push_positions_weeks_away(tmp_path, monkeypatc
             m = win._tree_trainer.board.parse_san(san)
             win._tree_drill_on_move(m.from_square, m.to_square)
     card = win.position_schedule.card_for(epd)
-    assert card.interval_days == 1                       # vorher: 20 Tage
-    assert "1" in win.tree_drill_feedback.text()         # Rückmeldung nennt den echten Abstand
+    assert card == Card()                                # Karte weiterhin neu/unverändert
+    assert win.position_schedule.card_for(epd).reps == 0
+    fb = win.tree_drill_feedback.text()
+    assert "Wiederholung" not in fb and "review" not in fb   # keine »nächste Wiederholung«-Zeile
