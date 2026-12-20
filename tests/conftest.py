@@ -34,3 +34,24 @@ def _isolated_qsettings(monkeypatch, tmp_path):
             return super().value(key, defaultValue, type=type)
 
     monkeypatch.setattr(QtCore, "QSettings", _TestSettings)
+
+
+@pytest.fixture(autouse=True)
+def _leave_nothing_behind():
+    """Jeder Test räumt hinter sich auf (2026-12-20): viele Tests schließen ihr Fenster nicht.
+    Lief darin noch eine Bewertung, brach Qt später mitten in einem fremden Test ab (»QThread:
+    Destroyed while thread is still running«, nur wenn alle Tests in einem Stück laufen, also auf
+    GitHub). Auch die Sprache und offene Dialoge wirkten in spätere Tests hinein."""
+    from PySide6 import QtWidgets
+    from qt_app import i18n
+    from qt_app.board_panel import _LIVE_SERVICES
+    language = i18n.language()
+    yield
+    for service in list(_LIVE_SERVICES):
+        service.shutdown()
+    for _ in range(20):
+        dialog = QtWidgets.QApplication.activeModalWidget()
+        if dialog is None:
+            break
+        dialog.hide()
+    i18n.set_language(language)

@@ -24,10 +24,9 @@ def _win(tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()
     monkeypatch.setattr(mw, "data_dir", lambda: data)
-    win = mw.MainWindow()
     from qt_app import i18n
-    i18n.set_language("en")
-    return win
+    i18n.set_language("en")                          # vor dem Fenster: dessen Knöpfe sind sonst deutsch
+    return mw.MainWindow()
 
 
 def _load_black(win, tmp_path):
