@@ -149,6 +149,8 @@ STATUSES = {
     "beibehalten": ("Beibehalten", "Kept"), "aenderung_vorgeschlagen": ("Änderung vorgeschlagen", "Change proposed"),
     "aenderung_bestaetigt": ("Änderung bestätigt", "Change confirmed"),
     "zurueckgestellt": ("Bewusst zurückgestellt", "Deliberately deferred"),
+    # Achim 2026-12-17: Vorschlag als Anhang gespeichert — die Eröffnung bleibt unverändert
+    "vorschlag_gespeichert": ("Vorschlag gespeichert", "Proposal saved"),
 }
 END_DELIBERATE, END_NEEDS_WORK = "bewusst_abgeschlossen", "weiter_untersuchen"
 OPEN_STATUSES = ("offen", "in_untersuchung", "nachanalyse", "aenderung_vorgeschlagen")   # noch nicht entschieden

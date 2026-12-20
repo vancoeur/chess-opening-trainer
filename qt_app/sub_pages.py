@@ -211,11 +211,11 @@ class SourcesPage(QtWidgets.QScrollArea):
 class ProfilesPage(QtWidgets.QScrollArea):
     FIELDS = (("depth", ("Suchtiefe", "Depth")), ("multipv", ("Varianten", "Variations")),
               ("threads", ("Rechenkerne", "Cores")), ("hash_mb", ("Speicher (MB)", "Memory (MB)")))
-    DESCR = {"schnell": ("Für einen ersten Überblick", "For a first overview"),
+    DESCR = {"schnell": ("Gleich genau, lässt dem Mac mehr Rechenkerne frei", "Just as accurate, leaves the Mac more free cores"),
              "theorie": ("Voreinstellung", "Default"),
              "tiefe": ("Für einzelne schwierige Stellungen", "For single difficult positions"),
              "referenz": ("Liefert bei jedem Lauf dasselbe Ergebnis", "Gives the same result on every run")}
-    NAMES = {"schnell": ("Schnell", "Quick"), "theorie": ("Theorieanalyse", "Theory analysis"),
+    NAMES = {"schnell": ("Schonend", "Gentle"), "theorie": ("Theorieanalyse", "Theory analysis"),
              "tiefe": ("Tiefe", "Deep"), "referenz": ("Referenz", "Reference")}
 
     def __init__(self, win) -> None:
@@ -296,6 +296,7 @@ class ProfilesPage(QtWidgets.QScrollArea):
         self._caps = None
 
     def refresh(self) -> None:
+        from opening_trainer.engine_config import minimum
         win = self.win
         caps, _err = win._engine_probe(win.engine_settings.stockfish_path or "")
         self._caps = caps
@@ -303,7 +304,8 @@ class ProfilesPage(QtWidgets.QScrollArea):
             b = caps.bounds()
             for (key, field), w in self.fields.items():
                 if field != "clear_hash":
-                    w.setRange(int(b[field][0]), int(b[field][1]))
+                    lo, hi = int(b[field][0]), int(b[field][1])
+                    w.setRange(min(max(lo, minimum(field) or 0), hi), hi)
         self.fill(win.engine_settings.profiles)
         self.warn.setText("")
 

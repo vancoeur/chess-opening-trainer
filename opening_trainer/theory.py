@@ -26,7 +26,7 @@ import chess.engine
 from opening_trainer import engine_eval as ee
 from opening_trainer.engine_analysis import (Candidate, PositionAnalysis, analyse_move,
                                              analyse_position, analysis_key,
-                                             engine_fingerprint, position_only, _candidate,
+                                             CACHE_SPEED, engine_fingerprint, position_only, _candidate,
                                              _info_complete)
 
 # --- Prüfprioritäten ----------------------------------------------------------
@@ -140,7 +140,8 @@ class ThresholdSettings:
                 return default
             if not (0 <= vals[0] <= vals[1] <= vals[2] <= 100_000):
                 return default                       # unsinnige Reihenfolge -> Standard
-            return kind(*vals)
+            # Schwellen ordnen, sie verstecken nichts: ab dem Standardwert ist alles ein Befund
+            return kind(min(vals[0], default.investigate), *vals[1:])
         d = d if isinstance(d, dict) else {}
         mp = DEFAULT_MAX_PLIES                         # Altdatei / unsinniger Wert -> Standard
         if "max_plies" in d:
@@ -296,14 +297,33 @@ class PlanPreview:
     max_plies: int | None
 
 
+def content_key(trees, max_plies: int | None) -> tuple:
+    """Was an den Kapiteln geprüft wird: Name und alle Züge bis zur Grenze, unabhängig von der Reihenfolge.
+    Ändert sich das Repertoire nach der Analyse, ändert sich dieser Schlüssel."""
+    out = []
+    for tr in trees:
+        seen, stack = set(), [(tr.root_id, 0, 0)]
+        while stack:
+            nid, path, n = stack.pop()
+            if max_plies is not None and n >= max_plies:
+                continue
+            for c in tr.children_of(nid):
+                p = hash((path, c.move_uci))
+                seen.add(p)
+                stack.append((c.id, p, n + 1))
+        out.append((tr.name, tr.start_fen, hash(frozenset(seen))))
+    return tuple(sorted(out, key=repr))
+
+
 def plan_preview(trees, color: chess.Color, history: bool, max_plies: int | None,
-                 cache=None, depth: int | None = None) -> PlanPreview:
+                 cache=None, depth: int | None = None, multipv: int | None = None,
+                 clear_hash: bool | None = None, engine_ids=None) -> PlanPreview:
     full = build_plan(trees, color, history)
     lim = full if max_plies is None else build_plan(trees, color, history, max_plies)
     cached = 0
     if cache is not None and depth is not None:
         from opening_trainer.analysis_cache import cached_position_keys
-        have = cached_position_keys(cache, depth)
+        have = cached_position_keys(cache, depth, multipv, clear_hash, engine_ids)
         cached = sum(1 for t in lim.tasks if t.key in have)
     return PlanPreview(full.total, lim.total, cached, max_plies)
 
@@ -527,43 +547,63 @@ class TheoryRunner:
         self.compare = compare_same_conditions
         self.limit = profile.limit()
         self.engine_id = ""
+        self.cache_id = ""              # Ablage im Zwischenspeicher: ohne Kerne/Speicher
+        self._task_depth: int | None = None
 
     # -- Cache-Helfer --
     def _depth(self) -> int:
-        return int(self.profile.depth)
+        """Suchtiefe der laufenden Stellung: die des Profils — oder die größere einer gespeicherten
+        Analyse. Zusatzsuchen rechnen gleich tief, sonst wären ihre Werte nicht vergleichbar."""
+        return int(self._task_depth or self.profile.depth)
+
+    def _use_depth(self, depth: int | None) -> None:
+        from dataclasses import replace as _replace
+        self._task_depth = depth
+        self.limit = (self.profile if depth is None else _replace(self.profile, depth=int(depth))).limit()
+
+    def _cached(self, find):
+        """Im Zwischenspeicher suchen: unabhängig von Kernen/Speicher, sonst unter der genauen Kennung (Altbestand)."""
+        if self.cache is None:
+            return None
+        hit = find(self._key_id())
+        return hit if hit is not None or self._key_id() == self.engine_id else find(self.engine_id)
+
+    def _key_id(self) -> str:
+        return self.cache_id or self.engine_id
 
     def _analysis(self, task: PositionTask) -> tuple[PositionAnalysis, bool]:
         board = task.board()
-        if self.cache is not None:
-            hit = self.cache.analysis(self.engine_id, self._depth(), task.key)
-            if hit is not None:
-                try:
-                    return PositionAnalysis.from_dict(hit), True
-                except (KeyError, TypeError, ValueError):
-                    pass
+        self._use_depth(None)
+        hit = self._cached(lambda eid: self.cache.analysis(eid, self._depth(), task.key))
+        if hit is not None:
+            try:
+                pa = PositionAnalysis.from_dict(hit)
+                self._use_depth(max(int(pa.depth_requested or 0), self._depth()))
+                return pa, True
+            except (KeyError, TypeError, ValueError):
+                pass
         pa = analyse_position(self.engine, board, self.limit, self.profile.multipv,
                               self.engine_id, history=self.plan.history,
                               clear_hash_first=self.profile.clear_hash,
                               should_stop=self.should_cancel)
         if self.cache is not None:
-            self.cache.put_analysis(self.engine_id, self._depth(), task.key, pa.to_dict())
+            self.cache.put_analysis(self._key_id(), self._depth(), task.key, pa.to_dict())
         return pa, False
 
     def _root(self, task: PositionTask, board: chess.Board, move: chess.Move) -> tuple[Candidate, bool]:
-        if self.cache is not None:
-            hit = self.cache.root_move(self.engine_id, self._depth(), task.key, move.uci())
-            if hit is not None:
-                try:
-                    return Candidate.from_dict(hit), True
-                except (KeyError, TypeError, ValueError):
-                    pass
+        hit = self._cached(lambda eid: self.cache.root_move(eid, self._depth(), task.key, move.uci()))
+        if hit is not None:
+            try:
+                return Candidate.from_dict(hit), True
+            except (KeyError, TypeError, ValueError):
+                pass
         if self.profile.clear_hash:
             from opening_trainer.engine_analysis import clear_hash
             clear_hash(self.engine)
         cand, complete = analyse_move(self.engine, board, move, self.limit, self.plan.history,
                                       should_stop=self.should_cancel)
         if self.cache is not None:
-            self.cache.put_root_move(self.engine_id, self._depth(), task.key, move.uci(),
+            self.cache.put_root_move(self._key_id(), self._depth(), task.key, move.uci(),
                                      cand.to_dict(), complete)
         return cand, complete
 
@@ -572,7 +612,7 @@ class TheoryRunner:
         """Bester Zug und Repertoirezug in EINER Suche (root_moves=[beide], MultiPV 2)
         -> Vergleich unter gleichen Suchbedingungen."""
         key = f"cmp:{best.uci()},{rep.uci()}"
-        data = self.cache.root_move(self.engine_id, self._depth(), task.key, key) if self.cache else None
+        data = self._cached(lambda eid: self.cache.root_move(eid, self._depth(), task.key, key))
         if data is None:
             b = position_only(board) if not self.plan.history else board.copy()
             if self.profile.clear_hash:
@@ -595,7 +635,7 @@ class TheoryRunner:
                 return None
             data = got
             if self.cache is not None:
-                self.cache.put_root_move(self.engine_id, self._depth(), task.key, key, data, complete)
+                self.cache.put_root_move(self._key_id(), self._depth(), task.key, key, data, complete)
         b_ev = Candidate.from_dict(data[best.uci()]).eval
         r_ev = Candidate.from_dict(data[rep.uci()]).eval
         return self.thresholds.verdict(ee.judge(b_ev, r_ev, board.turn)), b_ev, r_ev
@@ -624,6 +664,9 @@ class TheoryRunner:
                 pass
             self.engine_id = engine_fingerprint(self.engine, self.engine_path, self.profile.multipv,
                                                 self.profile.clear_hash, self.plan.history)
+            # »Referenz« (Hash leeren) verspricht wiederholbare Ergebnisse: dort zählen auch Kerne und Speicher
+            self.cache_id = self.engine_id if self.profile.clear_hash else engine_fingerprint(
+                self.engine, self.engine_path, self.profile.multipv, False, self.plan.history, CACHE_SPEED)
             report.engine_id = self.engine_id
             try:
                 from opening_trainer.engine_analysis import engine_info
@@ -724,7 +767,8 @@ class TheoryRunner:
         prio = self.thresholds.priority(verdict.loss_cp, mate)
         cmp_loss = cmp_kind = cmp_b = cmp_r = None
         if (self.compare and not same and best is not None
-                and PRIO_RANK[prio] >= PRIO_RANK[PRIO_HIGH]):
+                # feste Grenze dazu: eine hochgestellte Schwelle darf die Kontrollsuche nicht ausschalten
+                and (PRIO_RANK[prio] >= PRIO_RANK[PRIO_HIGH] or (verdict.loss_cp or 0) >= Thresholds().high)):
             res = self._compare(task, board, chess.Move.from_uci(best.move_uci), move)
             if res is not None:
                 v2, cmp_b, cmp_r = res

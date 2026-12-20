@@ -149,6 +149,58 @@ class CappedScroll(QtWidgets.QScrollArea):
         return super().eventFilter(obj, event)
 
 
+class RowList(QtWidgets.QListWidget):
+    """Liste mit mehrzeiligen Zeilen (fetter Titel, graue Zeilen, Zahl rechts). Die Höhe jeder Zeile
+    richtet sich nach der wirklichen Breite — nichts wird abgeschnitten oder überlappt."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("findlist")
+        self.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+
+    def add_row(self, title: str, subs, value: str = "", data=None) -> None:
+        it = QtWidgets.QListWidgetItem()
+        it.setData(QtCore.Qt.UserRole, data)
+        w = QtWidgets.QWidget()
+        w.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
+        h = QtWidgets.QHBoxLayout(w)
+        h.setContentsMargins(14, 10, 14, 10)
+        v = QtWidgets.QVBoxLayout()
+        v.setSpacing(2)
+        for text, name in [(title, "steptitle")] + [(s, "hint") for s in subs]:
+            lab = QtWidgets.QLabel(text)
+            lab.setObjectName(name)
+            lab.setWordWrap(True)
+            lab.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            v.addWidget(lab)
+        h.addLayout(v, 1)
+        if value:
+            val = QtWidgets.QLabel(value)
+            val.setObjectName("steptitle")
+            val.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            h.addWidget(val)
+        self.addItem(it)
+        self.setItemWidget(it, w)
+        self._fit(it)
+
+    def _fit(self, it) -> None:
+        w = self.itemWidget(it)
+        if w is None:
+            return
+        for lab in w.findChildren(QtWidgets.QLabel):
+            lab.ensurePolished()
+        w.layout().invalidate()
+        hint = QtCore.QSize(10, w.layout().totalHeightForWidth(max(120, self.viewport().width())))
+        if it.sizeHint() != hint:
+            it.setSizeHint(hint)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        for i in range(self.count()):
+            self._fit(self.item(i))
+
+
 class ThinProgress(QtWidgets.QWidget):
     """Dünner Fortschrittsbalken (8 px, abgerundet) wie im Entwurf."""
 
@@ -389,3 +441,24 @@ class TrendBars(QtWidgets.QWidget):
             f.setWeight(QtGui.QFont.DemiBold)
             p.setFont(f)
             p.drawText(QtCore.QRectF(x - 8, base - h - 20, 64, 18), QtCore.Qt.AlignCenter, f"{round(v * 100)} %")
+
+
+class WrapLabel(QtWidgets.QLabel):
+    """Umbrechender Text, der nie gestaucht wird: die Mindesthöhe folgt Breite und Inhalt."""
+
+    def __init__(self, text: str = "") -> None:
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def _fit(self) -> None:
+        h = self.heightForWidth(self.width()) if self.text() else 0
+        if h >= 0 and h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
+    def setText(self, text: str) -> None:  # noqa: N802 — Qt-Name
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt-Name
+        super().resizeEvent(event)
+        self._fit()

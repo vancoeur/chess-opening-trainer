@@ -257,7 +257,10 @@ def test_merge_followed_by_removing_the_other_copy_is_a_coverage_loss():
     repl = _confirmed(text, "replace_move", 0, "A", ["e2e4", "e7e5", "g1f3", "b8c6"],
                       {"old_uci": "f1c4", "new_uci": "f1b5"})
     r = rc.apply_confirmed(text, [merge, repl], chess.WHITE)
-    assert not r["ok"] and r["coverage_losses"] and r["text"] is None
+    # seit 2026-12-17 wird ein eigener Zug nie mehr samt Fortsetzung gelöscht: schon das Ersetzen
+    # wird abgelehnt — erst recht entsteht keine Fassung mit Abdeckungsverlust
+    assert not r["ok"] and r["text"] is None
+    assert any("abgeschaltet" in e["error"] for e in r["errors"])
 
 
 # =====================================================================================================

@@ -28,7 +28,7 @@ def test_language_switch_is_live(tmp_path, monkeypatch):
 
     win._set_language("en")                                 # live umschalten
     assert win.lib_title.text() == "All openings"          # sofort englisch
-    assert win.stack.count() == 20                          # Oberfläche intakt (inkl. Start-Hub, Repertoire-Baum, Theorieanalyse)
+    assert win.stack.count() == 21                          # Oberfläche intakt (inkl. Start-Hub, Repertoire-Baum, Theorieanalyse, Offene Vorschläge)
     from qt_app import i18n
     assert i18n.language() == "en"
 

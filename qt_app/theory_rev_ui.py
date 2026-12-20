@@ -441,15 +441,33 @@ class RevisionPanelMixin:
                 out.append((p, i, rc.chapter_fingerprint(raw, games, i, p.name)))
         return out
 
+    def _files_of(self, occs: list) -> list[set]:
+        """Je Fundstelle die Quelldateien, in denen ihr Kapitel steht. Jede Datei wird nur einmal gelesen;
+        bei nur einer Quelldatei gar nicht."""
+        paths = [Path(e.get("path", "")) for e in (self.report.sources or [])]
+        if len(paths) == 1:
+            return [{paths[0]} for _o in occs]
+        out = [set() for _o in occs]
+        for p in paths:
+            if not p.is_file():
+                continue
+            games = rc.read_games(p.read_bytes().decode("utf-8", "replace"))
+            for k, o in enumerate(occs):
+                if rc.locate_chapters(games, o["chapter"], o["history_uci"], p.name):
+                    out[k].add(p)
+        return out
+
     def _choose_occurrence(self, occs: list, obj=None):
         """Stellung mit mehreren Fundstellen: ausdrückliche Auswahl (vorausgewählt = gezeigte Zeile)."""
-        items = [f"{self._ch(o['chapter'])} · {ttab.book_path(o['path']) or t('(Start)', '(start)')}" for o in occs]
+        items = [self._ch(o["chapter"]) for o in occs]
+        if len(set(items)) < len(items) or len({o["path"] for o in occs}) > 1:   # Zugfolge nur, wenn sie unterscheidet
+            items = [f"{n} · {ttab.book_path(o['path']) or t('(Start)', '(start)')}" for n, o in zip(items, occs)]
         cur = next((k for k, o in enumerate(occs) if obj is not None and o["chapter"] == getattr(obj, "chapter", None)
                     and o["path"] == getattr(obj, "path", None)), 0)
         item, ok = QtWidgets.QInputDialog.getItem(
-            self, t("Fundstelle wählen", "Choose occurrence"),
-            t("Diese Stellung kommt mehrfach vor. Für welche Fundstelle gilt der Vorschlag?",
-              "This position occurs several times. Which occurrence is the proposal for?"), items, cur, False)
+            self, t("Kapitel wählen", "Choose chapter"),
+            t("Diese Stellung kommt mehrfach vor. Zu welchem Kapitel gehört der Vorschlag?",
+              "This position occurs several times. Which chapter is the proposal for?"), items, cur, False)
         return occs[items.index(item)] if ok and item in items else None
 
     def _choose_chapter(self, chapter: str, cands: list):
@@ -534,6 +552,9 @@ class RevisionPanelMixin:
         old_seg = QtWidgets.QLineEdit()
         old_seg.setPlaceholderText(t("nur Zugreihenfolge: bisherige Teilfolge (SAN)", "move order only: current segment (SAN)"))
         keep = QtWidgets.QCheckBox(t("alten Zug als Nebenvariante behalten", "keep old move as sideline"))
+        # Achim 2026-12-17: der alte Zug wird nie mehr samt Fortsetzung gelöscht
+        keep.setChecked(True)
+        keep.setEnabled(False)
         text = QtWidgets.QLineEdit()
         text.setPlaceholderText(t("Kommentar (nur Kommentar-Vorschlag)", "comment (comment proposal only)"))
         why = QtWidgets.QLineEdit()
@@ -673,6 +694,13 @@ class RevisionPanelMixin:
         box.exec()
         return box.clickedButton() is yes
 
+    def _source_dirs(self) -> list:
+        """Geladene Quell-ORDNER: dort darf keine neue Fassung landen (würde doppelt geübt)."""
+        win = getattr(self, "win", None)
+        store = getattr(win, "settings_store", None)
+        srcs = list(getattr(getattr(store, "settings", None), "pgn_sources", ()) or ())
+        return [s for s in srcs if Path(s).is_dir()]
+
     def build_new_version(self, out_dir: str | None = None) -> str | None:
         """Bestätigte Vorschläge je Quelldatei auf eine KOPIE anwenden; neue Datei + Unterschied."""
         confirmed = [p for p in self.rev_state.proposals if p["status"] == rc.CONFIRMED]
@@ -691,7 +719,11 @@ class RevisionPanelMixin:
             if src is None:
                 texts.append(t(f"✗ {fname}: Quelldatei nicht gefunden", f"✗ {fname}: source file not found"))
                 continue
-            res = rc.write_revised_version(src, confirmed, out_dir, color)
+            try:
+                res = rc.write_revised_version(src, confirmed, out_dir, color, forbidden_dirs=self._source_dirs())
+            except rc.ChangeError as e:
+                texts.append(f"✗ {fname}: {e}")
+                continue
             pending = [e for e in res.get("errors", []) if e.get("needs_reconfirmation")]
             if pending and not res["ok"]:
                 # Zielkapitel inhaltlich verändert: jede Zuordnung einzeln ausdrücklich bestätigen lassen
@@ -704,7 +736,8 @@ class RevisionPanelMixin:
                 if asked:
                     self.save_rev_state()
                     confirmed = [p for p in self.rev_state.proposals if p["status"] == rc.CONFIRMED]
-                    res = rc.write_revised_version(src, confirmed, out_dir, color)
+                    res = rc.write_revised_version(src, confirmed, out_dir, color,
+                                                   forbidden_dirs=self._source_dirs())
             md = rc.diff_markdown(res)
             if res["ok"]:
                 self.rev_state.record_validation(rv.VAL_NEW_VERSION, ok=True, file=fname, output=res["output"],

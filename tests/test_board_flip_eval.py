@@ -181,7 +181,8 @@ def test_every_board_has_flip_button_and_eval_bar(tmp_path, monkeypatch):
     boards = win.findChildren(BoardView)
     assert len(boards) >= 7
     for b in boards:
-        if b is win.home_board or b is win.home_gap_board or b is win.theory_page.flow.board:          # Startseite/Heute fällig: bewusst ohne Balken/Drehknopf (Entwurf)
+        if b is win.home_board or b is win.home_gap_board or b is win.theory_page.flow.board \
+                or b is win.proposals_page.board:   # Vorschläge: Vergleichstabelle statt Balken (Entwurf E2)          # Startseite/Heute fällig: bewusst ohne Balken/Drehknopf (Entwurf)
             continue
         panel = b.parentWidget()
         assert isinstance(panel, BoardPanel), b

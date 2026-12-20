@@ -365,6 +365,11 @@ def _apply_one(games, p: dict, color: chess.Color | None) -> dict:
     if k == "replace_move":
         if color is not None and board.turn != color:
             raise ChangeError("Ersetzen nur für eigene Züge (Repertoirefarbe am Zug)")
+        if not prm.get("keep_old", False):
+            # Achim 2026-12-17: ein eigener Zug wird NIE mehr samt Fortsetzung gelöscht.
+            # Vorschläge werden als Anhang gespeichert (opening_trainer/proposals.py).
+            raise ChangeError("Zug ersetzen ohne den alten Zug zu behalten ist abgeschaltet — "
+                              "der Vorschlag wird als Anhang gespeichert")
         old = next((v for v in node.variations if v.move.uci() == prm["old_uci"]), None)
         if old is None:
             raise ChangeError(f"zu ersetzender Zug {prm['old_uci']} nicht vorhanden")
@@ -576,18 +581,39 @@ def _end_preserved(before_games, after_games, line) -> bool:
     return b.epd() in positions_of([after_games[i]])
 
 
-def write_revised_version(src, proposals: list, out_dir=None, color: chess.Color | None = None) -> dict:
+def _inside(path: Path, folders) -> bool:
+    try:
+        rp = path.resolve()
+    except OSError:
+        rp = path
+    for f in folders or ():
+        try:
+            fp = Path(f).resolve()
+        except OSError:
+            fp = Path(f)
+        if fp == rp or fp in rp.parents:
+            return True
+    return False
+
+
+def write_revised_version(src, proposals: list, out_dir=None, color: chess.Color | None = None,
+                          forbidden_dirs=()) -> dict:
     """Neue Repertoirefassung als NEUE Datei neben das Ziel (nie überschreiben); Original
     bleibt byte-gleich. Rückgabe: Prüfergebnis inkl. Pfad."""
     from datetime import date
 
     from opening_trainer.theory_export import unique_path
     src = Path(src)
+    target_dir = Path(out_dir or src.parent)
+    if _inside(target_dir, forbidden_dirs):
+        # Eine neue Fassung in einem geladenen Quellordner würde sofort mitgeladen und doppelt geübt.
+        raise ChangeError("Dieser Ordner wird als Repertoire geladen — die neue Fassung würde doppelt "
+                          "geübt. Bitte einen anderen Ordner wählen.")
     raw = src.read_bytes()
     res = apply_confirmed(raw.decode("utf-8", "replace"), proposals, color, file=src.name,
                           source_sha=source_sha256(raw))
     if res["ok"]:
-        target = unique_path(Path(out_dir or src.parent) / f"{src.stem}_revidiert_{date.today().isoformat()}.pgn")
+        target = unique_path(target_dir / f"{src.stem}_revidiert_{date.today().isoformat()}.pgn")
         target.write_text(res["text"], encoding="utf-8")
         res["output"] = str(target)
     res["source_unchanged"] = src.read_bytes() == raw

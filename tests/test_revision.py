@@ -217,8 +217,9 @@ def test_replace_move_with_and_without_keeping_the_old_line():
     assert keep["ok"] and not keep["removed_lines"] and "5. Qxg4 ( 5. Nf3 )" in keep["text"]
     drop = rc.apply_confirmed(PGN, [_prop("replace_move", ALAPIN, {"old_uci": "g1f3", "new_uci": "d1g4",
                                                                    "line_uci": ["b8c6"]})], chess.WHITE)
-    assert drop["ok"] and drop["removed_lines"][0]["san"].endswith("Bg4 Nf3") and not drop["unintended_losses"]
-    assert "Qxg4 Nc6" in drop["text"]
+    # Achim 2026-12-17: der alte Zug wird nie mehr samt Fortsetzung gelöscht
+    assert not drop["ok"] and drop["text"] is None
+    assert "abgeschaltet" in drop["errors"][0]["error"]
 
 
 def test_unconfirmed_or_rejected_proposals_change_nothing():
@@ -285,7 +286,7 @@ def test_write_revised_version_never_touches_the_source(tmp_path):
     src = tmp_path / "rep.pgn"
     src.write_text(PGN, encoding="utf-8")
     raw = src.read_bytes()
-    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
+    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": True})
     r1 = rc.write_revised_version(src, [p], color=chess.WHITE)
     r2 = rc.write_revised_version(src, [p], color=chess.WHITE)
     assert r1["source_unchanged"] and src.read_bytes() == raw
@@ -293,11 +294,31 @@ def test_write_revised_version_never_touches_the_source(tmp_path):
     assert "Hinzugefügte Varianten" in rc.diff_markdown(r1)
 
 
+def test_revised_version_is_never_written_into_a_loaded_source_folder(tmp_path):
+    src = tmp_path / "rep.pgn"
+    src.write_text(PGN, encoding="utf-8")
+    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4", "keep_old": True})
+    with pytest.raises(rc.ChangeError, match="doppelt"):
+        rc.write_revised_version(src, [p], tmp_path, chess.WHITE, forbidden_dirs=[tmp_path])
+    sub = tmp_path / "unter"
+    sub.mkdir()
+    with pytest.raises(rc.ChangeError):
+        rc.write_revised_version(src, [p], sub, chess.WHITE, forbidden_dirs=[tmp_path])
+    other = tmp_path.parent / (tmp_path.name + "_andere")
+    other.mkdir()
+    assert rc.write_revised_version(src, [p], other, chess.WHITE, forbidden_dirs=[tmp_path])["ok"]
+    assert not list(tmp_path.glob("*_revidiert_*"))
+
+
 # --- Fassungsvergleich ---------------------------------------------------------------------
 def test_compare_versions_resolved_open_and_examination_status():
     old = _rep()
-    p = _prop("replace_move", list(ALAPIN), {"old_uci": "g1f3", "new_uci": "d1g4"})
-    new_text = rc.apply_confirmed(PGN, [p], chess.WHITE)["text"]
+    # von Hand geänderte neue Fassung (Ersetzen samt Löschen macht das Programm nicht mehr selbst)
+    games = rc.read_games(PGN)
+    node = rc.find_node(games[0], list(ALAPIN))
+    node.variations.remove(next(v for v in node.variations if v.move.uci() == "g1f3"))
+    node.add_variation(chess.Move.from_uci("d1g4"))
+    new_text = "\n\n".join(str(g) for g in games) + "\n"
     new = _rep(text=new_text)
     c = rcmp.compare_versions(old, new)
     assert any(x["position_key"].startswith("rn2kbnr/pp2pppp") for x in c["findings_resolved"])

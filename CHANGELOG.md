@@ -9,6 +9,56 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- »Edit profile …« in the Accuracy window opens the engine settings in front of it; before, they opened behind it and
+  »Done« seemed dead.
+- Engine settings: »Save« checks a typed Stockfish path first; a wrong path is no longer stored and no longer blocks
+  »Save« afterwards.
+- Theory analysis: another move is only proposed after a reproducible check (each move calculated on its own and
+  measured twice, master practice, material). Everything else is listed under »For info« with the reason.
+- A move that still leaves you clearly better is no longer called a mistake, only »good, … even stronger«; a proposal
+  without any master games says so.
+- Adopting, noting or undoing a proposal and the repertoire editor never overwrite comments or marks that were added
+  to the PGN file outside the app.
+- After the Stockfish analysis the findings are the next step right away; comparing with master practice is optional.
+- Theory analysis: the result no longer depends on settings. The search depth cannot be set too low, deeper earlier
+  results are always reused, changed thresholds never hide a finding, and scrolling no longer changes a value.
+- Theory analysis: the page says how long a run takes, which later moves are not checked, and what is missing
+  (chapters without a colour, access to master games), each with a link that fixes it. Clearer labels.
+- Theory analysis works with every setting and without any setup: all profiles calculate deeply enough (»Quick« is now
+  »Gentle«: just as accurate, fewer cores), a time limit cuts no position short, the file decides the colour, and
+  without a Lichess token Stockfish alone proposes clear improvements (from 0.75 pawns).
+- Theory analysis: the tick and the results are only shown as current for the selection they belong to. After another
+  colour, file, chapter, limit or depth, or a change to the repertoire, the page, the findings and the table say so.
+- Theory analysis: after a stopped run the page says how many positions are still unchecked instead of an all-clear.
+- Theory analysis: chapters without a colour are never guessed; the app asks which colour you play before it starts.
+- Theory analysis: results already calculated are reused whatever the number of cores or memory, and the preview counts
+  exactly what the run will reuse. Extreme thresholds no longer empty the table or skip the control search.
+- Findings without master data no longer mention »0 master games«; the finding is shown as open.
+- Findings: the continuation after the other move is shown for up to 10 moves and can be played through on the board.
+- A move that is listed twice in a PGN chapter keeps both comments when the chapter is written back.
+
+### Offene Vorschläge: Abspiele, Vorzeichen, Warnungen (2026-12-18)
+- Tabelle »Deine Abspiele«: jede vorbereitete Gegnerantwort nach beiden Zügen, die stärkste Antwort oben; Fehler des Gegners werden genannt.
+- Bewertungen wie in der Schachliteratur: + = Weiß steht besser, dazu in Worten, wer besser steht.
+- Warnung bei weniger als 20 Meisterpartien und wenn der neue Zug Material kostet.
+- Vor dem Aufnehmen steht, welche Abspiele noch keine eigene Antwort haben; unnötige Kapitelfrage beim Speichern entfällt.
+
+**New: proposals as attachments.** »Review findings« no longer changes an opening: »Save as proposal« stores
+the engine move as an attachment (your PGN file stays unchanged) and compares both moves ten moves deep in the
+background (Stockfish at the position, master games, main line and worst case). The new page »Open proposals«
+shows the comparison; there you decide: adopt as a sideline or new main move into exactly one chapter (backup,
+count check, exact undo), only note it as a comment, or reject it. Open proposals are marked ◆ in the repertoire
+tree. Earlier »Take« decisions were converted into open proposals.
+
+**Safer: a move of your repertoire is never deleted with its continuation any more.** Replacing a move
+without keeping the old one is switched off everywhere; a new repertoire version can no longer be saved into a
+folder that is loaded as repertoire (it would be trained twice); writing a chapter back refuses when a comment
+stands before a variation (it would have been lost silently).
+
+**Fixed: castling in the master database:** the database writes castling as »king takes rook«; the theory
+analysis compared it letter by letter, so your O-O counted as »never played by masters« and an opponent's castling
+could show up as a missing reply. Castling now matches everywhere, also for data already stored.
+
 **Changed: »Due today« looks like the former start page again:** headline, buttons and next position on top, the
 openings with most due below and your repertoire beside them; the full list is one click away.
 

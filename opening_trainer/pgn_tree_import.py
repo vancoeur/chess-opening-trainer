@@ -32,9 +32,14 @@ def _add_variations(tree: RepertoireTree, pgn_node: chess.pgn.GameNode, tree_nod
         move = variation.move
         if move is None:
             continue
-        child = tree.add_child(tree_node_id, move.uci(),
-                               comment=(variation.comment or "").strip(),
+        comment = (variation.comment or "").strip()
+        twin = tree.child_with_move(tree_node_id, move.uci())   # derselbe Zug steht doppelt in der Datei
+        child = tree.add_child(tree_node_id, move.uci(), comment=comment,
                                nags=sorted(variation.nags))    # !, ?, !! … als NAGs erhalten
+        if twin is not None:                                   # beide Kommentare und Zeichen behalten
+            if comment and comment not in (child.comment or ""):
+                child.comment = f"{child.comment} {comment}".strip()
+            child.nags = sorted(set(child.nags) | set(variation.nags))
         _add_variations(tree, variation, child.id)
 
 

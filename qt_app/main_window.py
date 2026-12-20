@@ -191,6 +191,7 @@ QPushButton#tabbtn:checked {{ color: {t['accent']}; border-bottom: 2px solid {t[
 QLabel#name    {{ {qss("befundsatz")} color: {t['text']}; }}
 QLabel#drillname {{ {qss("unterabschnitt")} color: {t['text']}; }}
 QLabel#hint    {{ color: {t['muted']}; {qss("klein")} }}
+QLabel#propwarn {{ color: {t['warn']}; font-weight: bold; {qss("klein")} }}
 QLabel#note    {{ color: {t['muted']}; {qss("klein")} }}
 QLabel#status  {{ {qss("text")} color: {t['text']}; }}
 QLabel#due     {{ color: {t['muted']}; {qss("beschriftung")} }}
@@ -1640,10 +1641,9 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self.editor_tree
         if tr is None or tr.headers.get("_auto") != "1":
             return
-        from opening_trainer.pgn_writeback import _comments
-        from opening_trainer.tree_sync import tree_move_paths
+        from opening_trainer.pgn_writeback import snapshot
         if tr.id not in self._wb_state:
-            self._wb_state[tr.id] = (tree_move_paths(tr), _comments(tr))
+            self._wb_state[tr.id] = snapshot(tr)
 
     def _editor_decouple(self, tr) -> None:
         """Altes Verhalten: Auto-Baum wird dauerhafter Editor-Baum (Auto-Marke weg,
@@ -1679,18 +1679,16 @@ class MainWindow(QtWidgets.QMainWindow):
         tr = self.editor_tree
         if tr is None or tr.id not in self._wb_state or tr.headers.get("_auto") != "1":
             return
-        from opening_trainer.pgn_writeback import WritebackError, _comments, write_chapter_back
-        from opening_trainer.tree_sync import tree_move_paths
+        from opening_trainer.pgn_writeback import WritebackError, snapshot, write_chapter_back
         src_name = tr.headers.get("_source") or ""
         # Seite steht nicht in der Datei, sondern in der Seiten-Zuordnung je Kapitel
         if tr.side in ("white", "black", "none") and \
                 self.opening_sides.side_of(src_name, tr.name) != tr.side:
             self.opening_sides.set_side(src_name, tr.name, tr.side)
             self.opening_sides.save(self.sides_path)
-        before_paths, before_comments = self._wb_state[tr.id]
-        after = (tree_move_paths(tr), _comments(tr))
-        if after == (before_paths, before_comments):
-            return                                   # Züge + Kommentare unverändert
+        before, after = self._wb_state[tr.id], snapshot(tr)
+        if after["marks"] == before["marks"]:
+            return                                   # Züge, Kommentare und Zeichen unverändert
         path = self._source_file_for(src_name)
         try:
             if path is None:
@@ -1700,7 +1698,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 raise WritebackError(t("die Beispiel-Datei gehört zum Programm",
                                        "the sample file is part of the program"))
             first = path not in self._wb_backed_up
-            res = write_chapter_back(path, before_paths, tr, data_dir() / "PGN-Sicherungen",
+            res = write_chapter_back(path, before, tr, data_dir() / "PGN-Sicherungen",
                                      make_backup=first)
         except (WritebackError, OSError) as exc:
             self._editor_decouple(tr)
@@ -2886,6 +2884,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reptree_tree = MoveTextView()
         self.reptree_tree.groupActivated.connect(self._reptree_group_selected)
         self.reptree_tree.moveActivated.connect(self._reptree_move_selected)
+        self.reptree_tree.proposalRequested.connect(lambda pid: self._open_proposals_page(pid))
         self.reptree_tree.trainRequested.connect(self._reptree_train_group)
         col.addWidget(self.reptree_tree, 1)
 
@@ -3042,7 +3041,8 @@ class MainWindow(QtWidgets.QMainWindow):
         abgesichert, damit eine fehlschlagende die Datenänderung nicht sabotiert."""
         for fn in (self._refresh_library, self._reptree_refresh_families,
                    self._refresh_repertoire_tree, self._refresh_home,
-                   self._refresh_due_overview, lambda: self.sources_page.refresh()):
+                   self._refresh_due_overview, lambda: self.sources_page.refresh(),
+                   lambda: self.theory_page.refresh_selection() if self.stack.currentIndex() == 14 else None):
             try:
                 fn()
             except Exception:  # noqa: BLE001 — Anzeige-Auffrischung darf die Operation nie brechen
@@ -3151,6 +3151,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Eröffnungen« Weiß/Schwarz zuordnen, damit sie hier erscheinen.",
                 f"  ⚠ {unassigned} opening(s) with no side assigned — set White/Black in "
                 "»All openings« so they show up here."))
+        try:                                          # ◆ an Zügen mit offenem Vorschlag (Entwurf E3)
+            groups = self.proposal_center.decorate(groups, color)
+        except Exception:  # noqa: BLE001 — Anzeige darf nie am Hinweis scheitern
+            pass
         self.reptree_tree.set_groups(groups, self._reptree_germ)   # erst nur die Namen (zugeklappt)
         self.reptree_tree.activate_group(0)    # Entwurf: die erste Variante ist aufgeklappt und gewählt
 
@@ -5345,6 +5349,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 pass
             self._explorer_reply = None
 
+        center = getattr(self, "proposal_center", None)
+        if center is not None:
+            try:
+                center.shutdown()           # Vergleichsrechnung der Vorschläge beenden
+            except Exception:  # noqa: BLE001
+                pass
         page = getattr(self, "theory_page", None)
         if page is not None:
             try:
@@ -5507,7 +5517,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return ", ".join(parts)
 
     # ---- Engine-Einstellungen (Pfad, Identität, Analyseprofile) -------------
-    _PROFILE_LABELS = {"schnell": ("Schnellprüfung", "Quick check"),
+    _PROFILE_LABELS = {"schnell": ("Schonend", "Gentle"),
                        "theorie": ("Theorieanalyse", "Theory analysis"),
                        "tiefe": ("Tiefenanalyse", "Deep analysis"),
                        "referenz": ("Referenz", "Reference")}
@@ -5557,15 +5567,16 @@ class MainWindow(QtWidgets.QMainWindow):
     def _show_engine_settings(self) -> None:
         """Dialog: Stockfish-Pfad + Identität + drei bearbeitbare Analyseprofile.
         Grenzen der Eingabefelder kommen aus den UCI-Optionen der Engine."""
-        from opening_trainer.engine_config import PROFILE_ORDER
-        dlg = QtWidgets.QDialog(self)
+        from opening_trainer.engine_config import PROFILE_ORDER, minimum
+        # an das gerade offene Fenster hängen (»Genauigkeit«) — sonst öffnet es sich dahinter und blockiert es
+        dlg = QtWidgets.QDialog(QtWidgets.QApplication.activeModalWidget() or self)
         dlg.setWindowTitle(t("Engine-Einstellungen", "Engine settings"))
         lay = QtWidgets.QVBoxLayout(dlg)
         intro = QtWidgets.QLabel(t(
-            "Gilt für Analysen (künftiger Theorie-Modus). Training, Sparring und die "
-            "Repertoire-Prüfung bleiben unverändert.",
-            "Applies to analyses (future theory mode). Training, sparring and the "
-            "repertoire check stay unchanged."))
+            "Gilt nur für die Theorieanalyse und ist ab Werk richtig eingestellt. Höhere Werte rechnen genauer, "
+            "brauchen aber länger. Zu niedrige Werte lässt die App nicht zu. Mit Zeitlimit rechnet sie genau bis Tiefe 22.",
+            "Applies only to the theory analysis and is set correctly out of the box. Higher values are more accurate "
+            "but slower. Values that are too low are not accepted. With a time limit it calculates exactly to depth 22."))
         intro.setWordWrap(True)
         intro.setObjectName("hint")
         lay.addWidget(intro)
@@ -5598,6 +5609,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if field == "time_limit_s":
                     w.setDecimals(1)
                     w.setSingleStep(1.0)
+                w.setRange(0, 33554432)        # weit, bis die Engine ihre Grenzen nennt; sonst kappt Qt bei 99
                 grid.addWidget(w, r, c)
                 self._eng_fields[(key, field)] = w
         clear_row = len(self._PROFILE_FIELDS) + 1
@@ -5625,7 +5637,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._eng_fields[(key, "clear_hash")].setChecked(bool(p.clear_hash))
 
         def apply_caps() -> None:
-            caps, err = self._engine_probe(self._eng_path.text())
+            self._eng_probed = self._eng_path.text().strip()
+            caps, err = self._engine_probe(self._eng_probed)
             self._eng_caps = caps
             if caps is None:
                 self._eng_info.setText("✗ " + err)
@@ -5639,7 +5652,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if field == "time_limit_s":
                     w.setRange(0.0, float(hi))        # 0 = kein Zeitlimit
                 else:
-                    w.setRange(int(lo), int(hi))
+                    w.setRange(min(max(int(lo), minimum(field) or 0), int(hi)), int(hi))
 
         def on_browse() -> None:
             path, _ = QtWidgets.QFileDialog.getOpenFileName(dlg, t("Stockfish wählen", "Choose Stockfish"))
@@ -5648,6 +5661,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 apply_caps()
 
         def on_save() -> None:
+            if self._eng_path.text().strip() != self._eng_probed:
+                apply_caps()                   # eingetippter Pfad: erst prüfen, dann speichern
             settings, hard, soft = self._engine_settings_from_dialog()
             if hard:
                 self._eng_warn.setText("✗ " + hard)
@@ -5657,6 +5672,7 @@ class MainWindow(QtWidgets.QMainWindow):
             from qt_app.engine import set_custom_stockfish
             set_custom_stockfish(settings.stockfish_path)
             dlg.accept()
+            self.theory_page.settings_changed()
 
         browse.clicked.connect(on_browse)
         probe_btn.clicked.connect(apply_caps)
@@ -5668,7 +5684,11 @@ class MainWindow(QtWidgets.QMainWindow):
         fill(self.engine_settings.profiles)
         self._eng_dialog = dlg
         self._eng_save = on_save
-        dlg.open()
+        if dlg.parent() is self:
+            dlg.open()
+        else:                          # eigenes Fenster mittig davor; angehängt ragte es unten aus dem Bildschirm
+            dlg.setWindowModality(QtCore.Qt.ApplicationModal)
+            dlg.show()
 
     def _engine_settings_from_dialog(self):
         """Werte aus dem Dialog lesen und gegen die Engine prüfen.
@@ -6066,6 +6086,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.addWidget(self._build_due_overview_page())  # 11
         self.stack.addWidget(self._build_home_page())          # 12  (Start-Hub)
         self.stack.addWidget(self._build_repertoire_tree_page())  # 13  (Repertoire-Baum)
+        from qt_app.proposals_ui import ProposalCenter, ProposalsPage
+        if getattr(self, "proposal_center", None) is None:     # bleibt beim Sprachwechsel (Rechnung läuft weiter)
+            self.proposal_center = ProposalCenter(self, data_dir)   # Vorschläge als Anhang (vor der Theorieseite)
         from qt_app.theory_page import TheoryPage
         self.theory_page = TheoryPage(self)
         self.stack.addWidget(self.theory_page)                    # 14  (Theorieanalyse)
@@ -6080,6 +6103,14 @@ class MainWindow(QtWidgets.QMainWindow):
         from qt_app.flow_pages import SummaryPage
         self.summary_page = SummaryPage(self)
         self.stack.addWidget(self.summary_page)                   # 19  (Runde beendet)
+        self.proposals_page = ProposalsPage(self)
+        self.stack.addWidget(self.proposals_page)                 # 20  (Offene Vorschläge)
+        try:                         # einmalig: alte »Übernehmen«-Bestätigungen -> offene Vorschläge
+            self.proposal_center.migrate_legacy(self.theory_page)
+        except Exception:  # noqa: BLE001 — darf den Start nie verhindern
+            pass
+        # liegengebliebene Vergleichsrechnungen erst nach dem Start fortsetzen (Start nicht bremsen)
+        QtCore.QTimer.singleShot(20000, self.proposal_center.resume)
         ui_style.apply_app_rules(UI_THEMES[self._ui_theme])
         ui_style.mark_menu_buttons(self)
         self.setStyleSheet(build_style(UI_THEMES[self._ui_theme]))
@@ -6245,6 +6276,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def _open_profiles_page(self) -> None:
         self.profiles_page.refresh()
         self.stack.setCurrentIndex(17)
+
+    def _open_proposals_page(self, select_id: str | None = None) -> None:
+        self.stack.setCurrentIndex(20)
+        self.proposals_page.refresh(select_id)
 
     def _open_new_version_page(self) -> None:
         self.new_version_page.refresh()

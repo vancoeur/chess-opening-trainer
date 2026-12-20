@@ -25,6 +25,7 @@ class MoveTextView(QtWidgets.QTextBrowser):
     groupActivated = QtCore.Signal(object)
     moveActivated = QtCore.Signal(object, object)
     trainRequested = QtCore.Signal(object)
+    proposalRequested = QtCore.Signal(str)      # ◆-Hinweis angeklickt (Vorschlags-Kennung)
 
     def __init__(self, parent=None, show_heads: bool = True) -> None:
         super().__init__(parent)
@@ -136,6 +137,8 @@ class MoveTextView(QtWidgets.QTextBrowser):
             self.activate_group(int(rest))
         elif kind == "train":
             self.trainRequested.emit(self._groups[int(rest)])
+        elif kind == "prop":
+            self.proposalRequested.emit(rest)
         elif kind == "mv":
             gi, _, nid = rest.partition(":")
             self.activate_move(int(gi), nid)
@@ -189,8 +192,11 @@ class MoveTextView(QtWidgets.QTextBrowser):
         indent = INDENT_PX * min(depth, MAX_INDENT)
         pieces = []
         comments = []
+        notes = []
         for i, m in enumerate(seg["moves"]):
             txt = html.escape(self._germ(book_move_text(m, i == 0)))
+            if m.get("mark"):
+                txt += "&nbsp;" + html.escape(m["mark"])
             cls = "own" if m.get("is_user_move") else ""
             shown = txt
             if self._selected == (gi, m["node_id"]):
@@ -202,6 +208,9 @@ class MoveTextView(QtWidgets.QTextBrowser):
             if m.get("is_gap"):
                 warn = f'<span style="font-size:{max(7, round(self.font().pointSizeF() * 0.7))}pt;">⚠</span>'
                 pieces.append(f'&nbsp;<span class="gap">{warn}&nbsp;{t("Lücke", "gap")}</span>')
+            if m.get("note"):
+                ntext, nid = m["note"]
+                notes.append(f'<a class="go" href="prop:{html.escape(nid)}">◆ {html.escape(ntext)}</a>')
             cmt = clean_comment_text(m.get("comment") or "")   # [%csl]/[%cal]-Codes raus
             if cmt:
                 short = cmt if len(cmt) <= 140 else cmt[:137] + "…"
@@ -211,6 +220,8 @@ class MoveTextView(QtWidgets.QTextBrowser):
             weight = "bold" if own else "normal"
             parts.append(f'<p style="margin:0 0 3px {indent}px; line-height:140%;">'
                          f'<span style="font-weight:{weight};">{mv}</span> <span class="cmt">{cm}</span></p>')
+        for nt in notes:
+            parts.append(f'<p style="margin:0 0 3px {indent}px; line-height:140%;">{nt}</p>')
         for b in seg["branches"]:
             self._render_segment(parts, gi, b, depth + 1, True)
 

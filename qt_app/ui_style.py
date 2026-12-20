@@ -130,9 +130,12 @@ class Combo(QtWidgets.QComboBox):
 
 
 class UiPolisher(QtCore.QObject):
-    """App-weiter Filter: runde Menüs, Pfeil an Knöpfen mit Menü."""
+    """App-weiter Filter: runde Menüs, Pfeil an Knöpfen mit Menü; Mausrad verstellt keine Werte."""
 
     def eventFilter(self, obj, ev):  # noqa: N802
+        if ev.type() == QtCore.QEvent.Wheel and isinstance(obj, (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox)):
+            ev.ignore()                  # beim Blättern darf sich keine Einstellung ändern: weiter an die Seite
+            return True
         if ev.type() == QtCore.QEvent.Polish:
             if isinstance(obj, QtWidgets.QMenu) and not obj.testAttribute(QtCore.Qt.WA_TranslucentBackground):
                 obj.setWindowFlags(obj.windowFlags() | QtCore.Qt.FramelessWindowHint

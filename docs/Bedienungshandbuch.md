@@ -414,9 +414,12 @@ Du findest sie in der Seitenleiste unter **Erkunden → Theorieanalyse**.
 
 ### 16.1 Vorbereitung
 
-- **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ Freigegeben …"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
-- **Lichess-Token** (für Schritt ②): Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
-- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *Tiefe in Halbzügen*; das Suchprofil (Standard „Theorieanalyse" = Tiefe 22) steht unter **Feineinstellungen → Weitere Einstellungen → Genauigkeit & Quellen …**.
+- **PGN fehlerfrei:** Die Analyse startet nur, wenn alle beteiligten PGN-Dateien vollständig eingelesen wurden (Zeile **„✓ … Kapitel fehlerfrei gelesen"**). Steht dort ein ✗, zeigt **Datei → PGN-Fehlerprotokoll**, was zu korrigieren ist.
+- **Lichess-Token** (freiwillig, für Schritt ②): Ohne ihn prüft Stockfish allein und schlägt andere Züge ab 0,75 Bauern Unterschied vor. Lichess verlangt einen kostenlosen Token (beginnt mit „lip_"). Eintragen auf der Theorieseite unter **Feineinstellungen → Weitere Einstellungen → Lichess-Token …**.
+- **Auswahl:** *Umfang* (ganzes Repertoire einer Farbe · eine PGN-Datei · einzelne Kapitel), *Farbe*, *bis zu welchem Zug*. Mehr musst du nicht einstellen: Die Rechentiefe ist ab Werk richtig und lässt sich nicht zu niedrig stellen. Höhere Werte und andere Suchprofile stehen unter **Feineinstellungen → Weitere Einstellungen**.
+- **Was fehlt, steht im Kasten rechts:** Kapitel ohne Farbe, der Zugang zu Meisterpartien und wie viele spätere Züge ungeprüft bleiben.
+- **Kapitel ohne Farbe:** Wählst du sie einzeln oder als Datei, fragt die App vor dem Start, welche Farbe du spielst.
+- **Der Haken gilt nur für das, was oben gewählt ist.** Wählst du etwas anderes oder änderst du dein Repertoire, verschwindet er, und die Seite sagt, wozu die Ergebnisse gehören. Nach einem Abbruch steht dort, wie viele Stellungen noch ungeprüft sind.
 
 ### 16.2 Die drei Arbeitsschritte
 
@@ -427,9 +430,9 @@ Darüber steht in einer Zeile, was gerade läuft oder welcher Bericht geladen is
 Maus darauf halten).
 
 ① **Mit Stockfish rechnen** — wähle, *was* geprüft wird (ganzes Repertoire, eine Datei oder
-einzelne Kapitel), die *Farbe* und *wie tief* (bis N Halbzüge oder ganze Linien), dann
+einzelne Kapitel), die *Farbe* und *bis zu welchem Zug* (bis Zug N oder ganze Linien), dann
 **„Analyse starten"**. Rechts steht vorher, wie viele Stellungen das sind und wie lange es
-ungefähr dauert. Für ein großes Repertoire sind das beim ersten Mal **ein bis zwei Stunden**.
+ungefähr dauert. Für ein großes Repertoire sind das beim ersten Mal **mehrere Stunden**.
 Du kannst jederzeit **abbrechen**; ein neuer Start setzt fort, denn fertige Stellungen liegen
 im **Zwischenspeicher**. Ist der Schritt erledigt, klappt er zu (**„Auswahl ändern"** öffnet
 ihn wieder).

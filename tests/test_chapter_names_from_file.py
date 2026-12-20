@@ -88,11 +88,11 @@ def test_edited_chapter_with_old_name_is_not_built_twice(tmp_path):
 
 
 def test_writeback_finds_renamed_and_legacy_chapters(tmp_path):
-    from opening_trainer.pgn_writeback import locate_chapter
+    from opening_trainer.pgn_writeback import locate_chapter, snapshot
     from opening_trainer.tree_sync import tree_move_paths
     tr = import_pgn_text(KAT, "white", "k.pgn")[1]
     for name in (tr.name, "? (2)"):
-        start, end = locate_chapter(KAT, name, tree_move_paths(tr), "white", "k.pgn")
+        start, end = locate_chapter(KAT, name, snapshot(tr), "white", "k.pgn")
         assert "1. d4 d5 2. c4" in KAT[start:end]
 
 
