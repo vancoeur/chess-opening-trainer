@@ -2415,11 +2415,19 @@ class MainWindow(QtWidgets.QMainWindow):
         right.addStretch(1)
         self.home_stats.setFixedWidth(42 * 8)
         columns.addWidget(self.home_stats, 0, QtCore.Qt.AlignTop)
-        self._page_shortcut(page, "Return", lambda: self.due_overview_all_btn.click()
-                            if self.due_overview_all_btn.isEnabled() else None)
+        self._page_shortcut(page, "Return", self._due_return_key)
         self._due_page = page
         page.installEventFilter(self)
         return page
+
+    def _due_return_key(self) -> None:
+        """Eingabetaste auf »Heute fällig«: ein mit der Tastatur gewählter Knopf (z. B. »Üben« einer
+        Zeile) gilt, sonst startet die ganze Runde."""
+        focused = QtWidgets.QApplication.focusWidget()
+        if isinstance(focused, QtWidgets.QAbstractButton) and self._due_page.isAncestorOf(focused):
+            focused.click()
+        else:
+            self.due_overview_all_btn.click()          # gesperrt -> Qt tut nichts
 
     def _set_due_full(self, full: bool) -> None:
         self._due_full = full
@@ -3421,7 +3429,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_start_btn = QtWidgets.QPushButton("")
         self.home_start_btn.setObjectName("primary")
         self.home_start_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self.home_start_btn.clicked.connect(self._open_due_overview)
+        self.home_start_btn.clicked.connect(lambda: self._start_due_session())
         self.home_start_btn.setVisible(False)
         outer.addWidget(self.home_start_btn)
 
@@ -3555,8 +3563,8 @@ class MainWindow(QtWidgets.QMainWindow):
         recall_items = self._pending_recall_items(skip=due_items)
         due_total = len(due_items) + len(recall_items)
         self._set_due_badge(due_total)
-        self.home_start_btn.setText(t(f"Heute üben — {due_total} Stellungen",
-                                      f"Train today — {due_total} positions"))
+        self.home_start_btn.setText(t("Heute üben — ", "Train today — ")
+                                    + n_(due_total, "Stellung", "Stellungen", "position", "positions"))
         self.home_start_btn.setVisible(bool(due_total))
         self.home_empty.setVisible(not has_rep)
         self.home_gap.setVisible(has_rep)
@@ -4520,7 +4528,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.drill_eyebrow.setText(label.capitalize())
 
     def _drill_update_progress(self) -> None:
-        """Kopfzeile: »Noch N fällig, M heute geübt« + dünner Balken (nur in Runden)."""
+        """Kopfzeile: »Noch N Zugfolgen, M heute geübt« + dünner Balken (nur in Runden).
+        »Heute fällig« übt Zugfolgen; eine davon kann mehrere fällige Stellungen enthalten."""
         on = bool(getattr(self, "_due_session", False)) and getattr(self, "_due_total", 0) > 0 and not self._blitz
         self.drill_progress_lbl.setVisible(on)
         self.drill_progress_bar.setVisible(on)
@@ -4528,9 +4537,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         left = len(self._due_queue)
         practised = self._day().practised
-        self.drill_progress_lbl.setText(t(
-            f"<b>Noch {left} fällig</b>, {practised} heute geübt",
-            f"<b>{left} still due</b>, {practised} practised today"))
+        if self._line_mode:
+            rest = t(f"Noch {n_(left, 'Zugfolge', 'Zugfolgen', '', '')}", f"{n_(left, '', '', 'line', 'lines')} left")
+        else:
+            rest = t(f"Noch {left} fällig", f"{left} still due")
+        self.drill_progress_lbl.setText(f"<b>{rest}</b>, " + t(f"{practised} heute geübt", f"{practised} practised today"))
         done = self._due_total - left
         self.drill_progress_bar.set_fraction(done / self._due_total if self._due_total else 0.0)
 
@@ -6195,7 +6206,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._nav_icon_keys: dict = {}
         _shortcut_tips: dict[int, tuple[str, str]] = {
             12: ("Kürzel ⌘1", "Shortcut ⌘1"),
-            11: ("Kürzel ⌘D", "Shortcut ⌘D"),
+            11: ("⌘D startet die Runde sofort", "⌘D starts the round right away"),
             10: ("Kürzel ⌘T", "Shortcut ⌘T"),
             13: ("Kürzel ⌘R", "Shortcut ⌘R"),
             1:  ("Kürzel ⌘2", "Shortcut ⌘2"),
@@ -6493,7 +6504,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 kind = getattr(self, "_due_kind", "due")
                 return {"due": 11, "weak": 12}.get(kind, NAV_NONE)   # gezielt: kein Eintrag
             return 10                        # Frei durchspielen
-        return {8: 7, 0: 12, 16: 15, 17: 15, 18: 14, 19: 11}.get(page, page)
+        return {8: 7, 0: 12, 16: 15, 17: 15, 18: 14, 19: 11, 20: 14}.get(page, page)
 
     def _update_nav_active(self, page: int) -> None:
         if page == 10 and hasattr(self, "drill_top"):
@@ -6573,6 +6584,7 @@ class MainWindow(QtWidgets.QMainWindow):
             17: t("Analyseprofile", "Analysis profiles"),
             18: t("Neue Fassung", "New version"),
             19: t("Runde beendet", "Round finished"),
+            20: t("Offene Vorschläge", "Open proposals"),
         }
         return names.get(index, "")
 

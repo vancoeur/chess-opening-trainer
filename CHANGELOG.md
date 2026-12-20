@@ -9,6 +9,11 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- Home page: a »Train today« button with the number of positions starts today's round directly.
+- »Due today«: Return starts the round, or the opening whose »Train« button is selected with the keyboard.
+- While practising, the header counts the remaining lines (one line can contain several due positions); Escape ends the
+  round. The sidebar shows the keyboard shortcuts.
+- »Open proposals« has a window title and is marked under »Theory analysis« in the sidebar.
 - »Edit profile …« in the Accuracy window opens the engine settings in front of it; before, they opened behind it and
   »Done« seemed dead.
 - Engine settings: »Save« checks a typed Stockfish path first; a wrong path is no longer stored and no longer blocks
