@@ -22,8 +22,9 @@ Prüfe, welche Agenten-/Hook-Version tatsächlich installiert ist.
 
 ## Schnell iterieren — NICHT bei jeder Änderung das Bundle bauen
 - **Tests (Sekunden, immer zuerst):**
-  `QT_QPA_PLATFORM=offscreen python3 -m pytest -q`
-  (bei Hängern in der Hintergrund-Shell hilft `-p no:cacheprovider`).
+  `python3 .claude/hooks/ot_guard.py test tests/test_NAME.py` oder `… test --full`
+  (in einer Testumgebung unter `.claude/worktrees/`: `../../hooks/ot_guard.py`). Läuft mit eigenem
+  Benutzerverzeichnis; `pytest` nicht direkt aufrufen, weil dann Achims echtes Verzeichnis gilt.
   Aktuell ~423 Tests, müssen grün bleiben.
 - **App aus dem Quellcode starten (Sekunden, zum Ausprobieren):**
   `python3 qt_main.py`
