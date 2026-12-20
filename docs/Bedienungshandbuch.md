@@ -292,9 +292,13 @@ Scrollen mehr.
 Hier **baust und korrigierst** du Bäume.
 
 - Oben den Baum wählen oder **„Neuer Baum"** (fragt die Seite).
-- **Zug aufs Brett spielen** = anhängen oder navigieren. So baust du Varianten: an einer Stellung einen zweiten eigenen Zug oder weitere Gegner-Antworten hinzufügen.
-- Die **eingerückte Zugliste** rechts ist klickbar (💬 = Kommentar).
-- Knöpfe: **„Zur Hauptlinie"**, **„Zug löschen"**, **„✏ Kommentar"**, **Seite**, **„Als PGN exportieren"**, **„🗑 Baum löschen"**. Jede Änderung wird sofort gespeichert. Stammt das Kapitel aus einer PGN-Datei, schreibt die App **genau dieses Kapitel in die Datei zurück**; vor der ersten Änderung legt sie eine Kopie der alten Datei im Ordner **PGN-Sicherungen** (Datenordner) an. Geht das nicht sicher, bleibt die Änderung nur in der App (mit Hinweis). Die mitgelieferten Beispiele werden nie beschrieben.
+- **Zug aufs Brett spielen** = anhängen oder navigieren. So baust du Varianten: an einer Stellung einen zweiten eigenen Zug oder weitere Gegner-Antworten hinzufügen. Zieht ein Bauer auf die letzte Reihe, fragt die App nach der Figur.
+- Die **eingerückte Zugliste** rechts ist klickbar; Kommentare stehen grau hinter dem Zug. **‹ ›** gehen einen Zug zurück oder vor. Verlässt du den Editor und kommst zurück, stehst du wieder an derselben Stelle.
+- **Kommentar:** Zug wählen und in das Feld unter der Zugliste schreiben. Gespeichert wird, sobald du weiterspielst, einen anderen Zug wählst, die Seite wechselst oder die App beendest. Geschweifte Klammern werden zu runden, weil PGN-Dateien sie nicht erlauben.
+- **„Zur Hauptlinie machen"** rückt die Variante eine Stufe nach vorn; bei verschachtelten Varianten drückst du mehrmals. Der Knopf ist grau, wenn der Zug schon in der Hauptlinie steht.
+- **Weiß / Schwarz / Keine** legt fest, für welche Farbe das Kapitel geübt wird. Die App fragt nach, wenn es dann nicht mehr geübt wird oder wenn andere Kapitel derselben Datei mitwechseln.
+- Weitere Knöpfe: **„Diesen Baum üben"**, **„Neuer Baum"**, **„Als PGN exportieren"**, **„Baum löschen"**.
+- **Speichern:** Jede Änderung wird sofort gespeichert. Stammt das Kapitel aus einer PGN-Datei, schreibt die App **genau dieses Kapitel in die Datei zurück**; vor der ersten Änderung legt sie eine Kopie der alten Datei im Ordner **PGN-Sicherungen** (Datenordner) an. Ist die Datei gerade gesperrt, versucht die App es bei der nächsten Änderung und beim Beenden noch einmal. Geht das Zurückschreiben nicht sicher, bleibt die Änderung nur in der App (mit Hinweis). Die mitgelieferten Beispiele werden nie beschrieben.
 - **„Zug löschen"** fragt vorher nach und sagt, wie viele Züge dahinter mitgehen. **„Rückgängig"** (⌘Z) nimmt die letzten Änderungen zurück (Zug eintragen, löschen, zur Hauptlinie, Kommentar, Seite). Bloßes Anklicken eines vorhandenen Zuges ändert nichts.
 
 ---

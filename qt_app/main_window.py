@@ -219,6 +219,7 @@ QPushButton#more {{ background: {t['card']}; border: 1px solid {t['border']}; bo
 QPushButton#more:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#more:pressed {{ background: {t['press']}; }}
 QPushButton#more:disabled {{ background: {t['bg']}; color: {t['muted']}; border: 1px solid {t['border']}; }}
+QPushButton#linkbtn:disabled, QPushButton#dangerlink:disabled {{ color: {t['muted']}; text-decoration: none; background: transparent; border: none; }}
 QPushButton#boardflip {{ background: {t['card']}; border: 1px solid {t['border']}; border-radius: {R}px; padding: 0px; color: {t['text']}; font-size: 14px; font-weight: 700; }}
 QPushButton#boardflip:hover {{ background: {t['hover']}; border-color: {t['accent']}; }}
 QPushButton#boardflip:pressed {{ background: {t['press']}; }}
@@ -794,6 +795,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_history = EditHistory()   # Rückgängig im Editor (⌘Z)
         # B6 Zurückschreiben: Stand je Kapitel vor der ersten Änderung, Sicherung je Datei 1× pro Sitzung
         self._wb_state: dict = {}
+        self._wb_retry: dict = {}       # Kennung -> (Dateiname, Stand davor): Datei war kurz gesperrt
+        self._editor_comment_for = None  # (Baum-Kennung, Knoten), zu dem das Kommentarfeld gehört
+        self._editor_comment_loaded = ""  # Feldinhalt beim Anzeigen (nur Getipptes wird gespeichert)
+        self._editor_opening = False     # _open_editor/_editor_open_at zeichnen selbst
         self._wb_backed_up: set = set()
         self._wb_backup_of: dict = {}
         self.editor_node = None        # aktueller Knoten (ID) im Editor
@@ -1077,6 +1082,7 @@ class MainWindow(QtWidgets.QMainWindow):
         Lernplan, Statistik) liegen auf self und überleben den Neuaufbau. Was nur in
         Widgets stand (Theorieseite, Ergebnislisten, Bretter), wird danach aus dem
         gemerkten Zustand wieder angezeigt (``_restore_pages_after_rebuild``)."""
+        self._editor_comment_commit()         # offener Kommentar geht beim Neuaufbau nicht verloren
         geo = self.saveGeometry()
         idx = self.stack.currentIndex() if getattr(self, "stack", None) is not None else 0
         page = getattr(self, "theory_page", None)
@@ -1356,6 +1362,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # ---- Repertoire-Editor (Bäume bauen/korrigieren) --------------------
     def _build_editor_page(self) -> QtWidgets.QWidget:
         from qt_app.ui_blocks import SegCombo
+        self._editor_comment_for = None      # neues, leeres Feld (auch nach Sprachwechsel): gehört noch zu keinem Zug
         page = QtWidgets.QWidget()
         top = QtWidgets.QHBoxLayout(page)
         top.setContentsMargins(44, 36, 44, 24)
@@ -1459,6 +1466,9 @@ class MainWindow(QtWidgets.QMainWindow):
         head.addWidget(self.editor_move_title, 1)
         self.editor_promote_btn = QtWidgets.QPushButton(t("Zur Hauptlinie machen", "Make main line"))
         self.editor_promote_btn.setObjectName("linkbtn")
+        self.editor_promote_btn.setToolTip(t(
+            "Rückt diese Variante eine Stufe nach vorn. Bei verschachtelten Varianten mehrmals drücken.",
+            "Moves this variation one level forward. For nested variations, press several times."))
         self.editor_promote_btn.clicked.connect(lambda: self._editor_promote())
         self.editor_delete_btn = QtWidgets.QPushButton(t("Zug löschen", "Delete move"))
         self.editor_delete_btn.setObjectName("dangerlink")
@@ -1498,8 +1508,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """Kopf über dem Kommentarfeld: gewählter Zug + dessen Kommentar."""
         tr = self.editor_tree
         on_move = (tr is not None and self.editor_node in tr.nodes and self.editor_node != tr.root_id)
-        for w in (self.editor_promote_btn, self.editor_delete_btn, self.editor_comment_edit):
+        for w in (self.editor_delete_btn, self.editor_comment_edit):
             w.setEnabled(on_move)
+        # »Zur Hauptlinie« nur, wenn es noch etwas nach vorn zu rücken gibt
+        self.editor_promote_btn.setEnabled(bool(on_move and tr.promotable(self.editor_node)))
         self.editor_comment_edit.blockSignals(True)
         if not on_move:
             self.editor_move_title.setText(t("Kein Zug gewählt", "No move selected"))
@@ -1518,32 +1530,67 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.editor_comment_edit.toPlainText() != node.comment:
                 self.editor_comment_edit.setPlainText(node.comment)
         self.editor_comment_edit.blockSignals(False)
+        # Zu welchem Zug gehört der Feldinhalt? Daran hängt das Speichern (nie am »aktuellen« Zug).
+        self._editor_comment_for = (tr.id, node.id) if on_move else None
+        self._editor_comment_loaded = self.editor_comment_edit.toPlainText()
 
     def _editor_comment_commit(self) -> None:
-        tr = self.editor_tree
-        if tr is None or self.editor_node not in tr.nodes or self.editor_node == tr.root_id:
+        """Kommentarfeld sichern — immer in den Zug, zu dem es angezeigt wurde
+        (``_editor_comment_for``), auch wenn der Editor schon woanders steht."""
+        edit = getattr(self, "editor_comment_edit", None)
+        target = getattr(self, "_editor_comment_for", None)
+        if edit is None or target is None:
             return
-        node = tr.nodes[self.editor_node]
-        text = self.editor_comment_edit.toPlainText().strip()
+        tr = self.tree_store.get(target[0])
+        if tr is None or target[1] not in tr.nodes or target[1] == tr.root_id:
+            return
+        from opening_trainer.comments import pgn_safe_comment
+        node = tr.nodes[target[1]]
+        if edit.toPlainText() == self._editor_comment_loaded:
+            return                               # nichts getippt: nie einen anderswo geänderten Kommentar überschreiben
+        text = pgn_safe_comment(edit.toPlainText())    # PGN-Klammern würden den Kommentar zerreißen
         if text == (node.comment or "").strip():
             return
-        self._editor_snapshot(t("Kommentar", "Comment"))
-        self._editor_make_permanent()
-        node.comment = text
-        self._editor_save()
-        self._editor_render_list()
+        cur = (self.editor_tree, self.editor_node)
+        self.editor_tree, self.editor_node = tr, target[1]
+        try:
+            self._editor_snapshot(t("Kommentar", "Comment"))
+            self._editor_make_permanent()
+            node.comment = text
+            self._editor_save()
+        finally:
+            self.editor_tree, self.editor_node = cur
+        self._editor_comment_loaded = edit.toPlainText()
+        if cur[0] is tr and cur[1] == target[1]:
+            if edit.toPlainText() != text:
+                edit.blockSignals(True)
+                edit.setPlainText(text)
+                edit.blockSignals(False)
+                self._editor_comment_loaded = edit.toPlainText()
+            self._editor_render_list()
 
     def _open_editor(self) -> None:
         trees = self.tree_store.all()
-        if self.editor_tree is None or self.editor_tree.id not in self.tree_store.trees:
+        keep = self.editor_tree is not None and self.editor_tree.id in self.tree_store.trees
+        if self.editor_tree is not None and not keep and trees:
+            self._editor_revalidate()            # Datei wurde von außen geändert: dasselbe Kapitel neu holen
+            keep = True
+        if not keep:
             self.editor_tree = trees[0] if trees else None
-        self.stack.setCurrentIndex(9)
+        self._editor_opening = True              # wir zeichnen selbst (kein _editor_revalidate)
+        try:
+            self.stack.setCurrentIndex(9)
+        finally:
+            self._editor_opening = False
         if self.editor_tree is None:
             self._editor_refresh_combo()
             self._editor_new_tree()
             return
         self._editor_refresh_combo()
-        self._editor_goto_node(self.editor_tree.root_id)
+        # Stelle behalten: wer den Editor wieder öffnet, steht dort, wo er aufgehört hat
+        node = self.editor_node if keep and self.editor_node in self.editor_tree.nodes \
+            else self.editor_tree.root_id
+        self._editor_goto_node(node)
 
     def _editor_refresh_combo(self) -> None:
         self.editor_tree_combo.blockSignals(True)
@@ -1569,6 +1616,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._editor_goto_node(tree.root_id)
 
     def _editor_new_tree(self) -> None:
+        self._editor_comment_commit()
         from opening_trainer.repertoire_tree import RepertoireTree
         name, ok = QtWidgets.QInputDialog.getText(
             self, t("Neuer Baum", "New tree"), t("Name des Repertoires:", "Repertoire name:"))
@@ -1591,6 +1639,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_goto_node(tree.root_id)
 
     def _editor_delete_tree(self) -> None:
+        self._editor_comment_commit()
         from opening_trainer.repertoire_tree import RepertoireTree
         if self.editor_tree is None:
             return
@@ -1624,6 +1673,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._editor_history.forget_tree(self.editor_tree.id)
         self.tree_store.remove(self.editor_tree.id)
+        self._editor_comment_for = None          # das Kapitel gibt es nicht mehr
         self._editor_save()
         trees = self.tree_store.all()
         if trees:
@@ -1635,18 +1685,85 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_refresh_combo()
         self._editor_goto_node(self.editor_tree.root_id)
 
+    def _editor_from_file(self, tr) -> bool:
+        """Kapitel einer PGN-Datei — auch wenn die Datei gerade nur kurz gesperrt ist."""
+        return tr.headers.get("_auto") == "1" or tr.id in self._wb_retry
+
+    def _editor_followers(self, tr, code: str) -> int:
+        """Wie viele andere Kapitel derselben Datei mitwechseln, wenn ``tr`` auf ``code`` kommt."""
+        if not self._editor_from_file(tr):
+            return 0
+        import types
+        src = tr.headers.get("_source") or tr.headers.get("_from_source") or ""
+        line = types.SimpleNamespace(source_name=src, name=tr.name)
+        return self._side_followers(line, code)
+
+    def _editor_apply_followers(self, also: int, revalidate: bool = True) -> None:
+        """Mitläufer-Kapitel sofort nachführen: Neuaufbau aus Zuordnung + Dateien."""
+        if not also:
+            return
+        QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.WaitCursor))
+        try:
+            self._sync_auto_trees()
+            if revalidate:
+                self._editor_revalidate()
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+
     def _editor_side_changed(self, _index: int) -> None:
-        if self.editor_tree is None:
+        self._editor_comment_commit()
+        tr = self.editor_tree
+        if tr is None:
             return
         code = self.editor_side_combo.currentData()
-        if code and code != self.editor_tree.side:
-            self._editor_snapshot(t("Seite ändern", "Change side"))
-            self._editor_make_permanent()
-            self.editor_tree.set_side(code)
-            self._editor_save()
-            self.editor_board.set_flipped(self.editor_tree.side == "black")
+        if not code or code == tr.side:
+            return
+        old = tr.side
+        also = self._editor_followers(tr, code)
+        if self._editor_from_file(tr) and ((code == "none" and old in ("white", "black")) or also):
+            many = t(f" Mit geändert: {n_(also, 'Kapitel', 'Kapitel', '', '')} aus derselben Datei "
+                     "ohne eigene Zuordnung.",
+                     f" Also changed: {n_(also, '', '', 'chapter', 'chapters')} from the same file "
+                     "without an assignment of their own.") if also else ""
+            name = self._tname(tr) or t("(ohne Namen)", "(unnamed)")
+            if code == "none":
+                title = t("Eröffnung nicht mehr üben?", "Stop practising this opening?")
+                text = t(f"{name} wird dann nicht mehr geübt. Dein Lernstand bleibt erhalten und ist wieder "
+                         "da, sobald du Weiß oder Schwarz wählst.",
+                         f"{name} will then no longer be practised. Your progress is kept and is back as "
+                         "soon as you pick White or Black.") + many
+            else:
+                title = t("Farbe ändern?", "Change colour?")
+                text = t(f"Die Farbe von {name} wird geändert.", f"The colour of {name} will be changed.") + many
+            answer = QtWidgets.QMessageBox.question(
+                self, title, text,
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            if answer != QtWidgets.QMessageBox.Yes:
+                self.editor_side_combo.blockSignals(True)       # Schalter zurück, nichts ändern
+                self.editor_side_combo.setCurrentIndex(max(0, self.editor_side_combo.findData(old)))
+                self.editor_side_combo.blockSignals(False)
+                return
+        # Farbwechsel-Schnappschuss: Rückgängig stellt dann auch die Farbe zurück
+        self._editor_history.push(tr, self.editor_node, t("Seite ändern", "Change side"), side_change=True)
+        self._editor_update_undo()
+        self._editor_make_permanent()
+        tr.set_side(code)
+        self._editor_save()
+        self._editor_apply_followers(also)
+        tr = self.editor_tree
+        if tr is not None:
+            self.editor_board.set_flipped(tr.side == "black")
             self.editor_board.set_board(self._editor_pos)
             self._editor_render_list()           # eigene Züge (fett) + Lücken hängen an der Seite
+        if tr is None or tr.id not in self._wb_retry:   # Warnung »Datei gesperrt« nicht überdecken
+            self._editor_side_note(code, also)
+
+    def _editor_side_note(self, code: str, also: int) -> None:
+        label = {"white": t("Weiß", "White"), "black": t("Schwarz", "Black")}.get(
+            code, t("Keine, das Kapitel wird nicht geübt", "None, the chapter is not practised"))
+        self._editor_note(t(f"✓ Farbe gespeichert: {label}.", f"✓ Colour saved: {label}.")
+                          + (t(f" Mit geändert: {n_(also, 'Kapitel', 'Kapitel', '', '')}.",
+                               f" Also changed: {n_(also, '', '', 'chapter', 'chapters')}.") if also else ""))
 
     def _editor_pos_for_node(self, node_id: str) -> chess.Board:
         board = chess.Board(self.editor_tree.start_fen) if self.editor_tree.start_fen else chess.Board()
@@ -1662,6 +1779,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._editor_goto_node(self.editor_tree.root_id)
 
     def _editor_goto_node(self, node_id: str) -> None:
+        self._editor_comment_commit()            # vor dem Wechsel: Feldinhalt gehört noch zum alten Zug
         if self.editor_tree is None or node_id not in self.editor_tree.nodes:
             return
         self.editor_node = node_id
@@ -1695,12 +1813,75 @@ class MainWindow(QtWidgets.QMainWindow):
         bleibt mit seiner Datei verbunden; ``_editor_save`` schreibt die Änderung in die
         Datei zurück. Nur wenn das nicht sicher geht, wird es wie früher abgekoppelt
         (``_editor_decouple``)."""
+        if self.editor_tree is not None:
+            self._editor_reconnect(self.editor_tree)   # war die Datei nur kurz gesperrt: wieder verbinden
         tr = self.editor_tree
         if tr is None or tr.headers.get("_auto") != "1":
             return
         from opening_trainer.pgn_writeback import snapshot
         if tr.id not in self._wb_state:
             self._wb_state[tr.id] = snapshot(tr)
+
+    def _editor_reconnect(self, tr) -> None:
+        """Kapitel, das wegen einer kurz gesperrten Datei abgekoppelt wurde, wieder mit
+        seiner Datei verbinden (Stand vor der misslungenen Änderung = Vergleichsstand)."""
+        entry = self._wb_retry.pop(tr.id, None)
+        if entry is None:
+            return
+        src_name, before = entry
+        tr.headers.pop("_edited", None)
+        tr.headers.pop("_from_source", None)
+        tr.headers["_auto"] = "1"
+        tr.headers["_source"] = src_name
+        self._wb_state[tr.id] = before
+
+    def _editor_retry_pending(self) -> None:
+        """Noch nicht geschriebene Änderungen gesperrter Dateien erneut versuchen."""
+        pending = getattr(self, "_wb_retry", None)
+        if not pending:
+            return
+        cur = self.editor_tree
+        try:
+            for tid in list(pending):
+                tr = self.tree_store.get(tid)
+                if tr is None:
+                    pending.pop(tid, None)
+                    continue
+                self.editor_tree = tr
+                self._editor_reconnect(tr)
+                self._editor_save()          # scheitert es wieder, steht der Eintrag erneut in _wb_retry
+        finally:
+            self.editor_tree = cur
+
+    def _editor_revalidate(self) -> None:
+        """Nach einem Neuaufbau (Sync) zeigt der Editor evtl. ein Kapitel-Objekt, das es im
+        Bestand nicht mehr gibt: auf das gleichnamige neue Kapitel derselben Quelle umstellen."""
+        tr = self.editor_tree
+        if tr is None:
+            return
+        if self.tree_store.get(tr.id) is tr:
+            node = tr.nodes.get(self.editor_node)
+            shown = self._editor_comment_for
+            if self.editor_side_combo.currentData() != tr.side or node is None or (
+                    shown == (tr.id, node.id) and node.comment != self._editor_comment_loaded):
+                self._editor_goto_node(self.editor_node if node else tr.root_id)   # anderswo geändert
+            return
+        src = tr.headers.get("_source") or tr.headers.get("_from_source")
+        same = [c for c in self.tree_store.all() if c.name == tr.name
+                and (c.headers.get("_source") or c.headers.get("_from_source")) == src]
+        rest = self.tree_store.all()
+        new = same[0] if len(same) == 1 else (rest[0] if rest else None)
+        node = self.editor_node
+        self.editor_tree = new
+        self._editor_note("")
+        self._editor_refresh_combo()
+        if new is None:
+            self.editor_node = None
+            self._editor_render_list()
+            self._editor_show_node()
+        else:
+            self._editor_goto_node(node if node in new.nodes else new.root_id)
+        self._editor_update_undo()
 
     def _editor_decouple(self, tr) -> None:
         """Altes Verhalten: Auto-Baum wird dauerhafter Editor-Baum (Auto-Marke weg,
@@ -1757,7 +1938,21 @@ class MainWindow(QtWidgets.QMainWindow):
             first = path not in self._wb_backed_up
             res = write_chapter_back(path, before, tr, data_dir() / "PGN-Sicherungen",
                                      make_backup=first)
-        except (WritebackError, OSError) as exc:
+        except OSError as exc:
+            # Datei nur kurz gesperrt (z. B. Cloud-Sync): wie bisher absichern, aber merken —
+            # die nächste Änderung bzw. das Beenden versucht es noch einmal.
+            self._wb_retry[tr.id] = (src_name, before)
+            self._editor_decouple(tr)
+            self.tree_store.save(self.trees_path)
+            self._editor_note(t(
+                f"⚠ Die Datei »{src_name}« ist gerade nicht beschreibbar ({exc}). Die Änderung ist "
+                "in der App gespeichert; die App versucht es bei der nächsten Änderung und beim "
+                "Beenden noch einmal.",
+                f"⚠ The file »{src_name}« cannot be written right now ({exc}). The change is saved "
+                "in the app; the app will try again at the next change and when quitting."))
+            return
+        except WritebackError as exc:
+            self._wb_retry.pop(tr.id, None)
             self._editor_decouple(tr)
             self.tree_store.save(self.trees_path)
             self._editor_note(t(
@@ -1767,6 +1962,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"({exc}). The file is unchanged."))
             return
         self._wb_state[tr.id] = after
+        self._wb_retry.pop(tr.id, None)
         if first:
             self._wb_backed_up.add(path)
             self._wb_backup_of[path] = res.get("backup")
@@ -1781,10 +1977,27 @@ class MainWindow(QtWidgets.QMainWindow):
                "of the data folder." if backup else "")))
 
     def _editor_on_move(self, from_square: int, to_square: int) -> None:
+        self._editor_comment_commit()
         if self.editor_tree is None or self.editor_node is None:
             return
+        promotion = None
+        piece = self._editor_pos.piece_at(from_square)
+        if (piece is not None and piece.piece_type == chess.PAWN
+                and chess.square_rank(to_square) in (0, 7)
+                and chess.Move(from_square, to_square, promotion=chess.QUEEN) in self._editor_pos.legal_moves):
+            # Umwandlung: Figur wählen lassen (nur bei legalem Zug fragen)
+            names = [(t("Dame", "Queen"), chess.QUEEN), (t("Turm", "Rook"), chess.ROOK),
+                     (t("Läufer", "Bishop"), chess.BISHOP), (t("Springer", "Knight"), chess.KNIGHT)]
+            choice, ok = QtWidgets.QInputDialog.getItem(
+                self, t("Umwandlung", "Promotion"),
+                t("In welche Figur soll der Bauer umgewandelt werden?", "Promote the pawn to which piece?"),
+                [n for n, _p in names], 0, False)
+            if not ok:
+                self.editor_board.set_board(self._editor_pos)       # Zug zurücknehmen: Brett neu zeichnen
+                return
+            promotion = dict(names)[choice]
         try:
-            move = self._editor_pos.find_move(from_square, to_square)
+            move = self._editor_pos.find_move(from_square, to_square, promotion)
         except ValueError:
             return
         if not any(self.editor_tree.nodes[c].move_uci == move.uci()
@@ -1796,17 +2009,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._editor_goto_node(child.id)
 
     def _editor_promote(self) -> None:
+        self._editor_comment_commit()
         if self.editor_tree and self.editor_node and self.editor_node != self.editor_tree.root_id:
-            parent = self.editor_tree.nodes[self.editor_node].parent_id
-            if parent and self.editor_tree.nodes[parent].children_ids[:1] == [self.editor_node]:
-                return                                  # ist schon Hauptlinie: nichts ändern
+            target = self.editor_tree.promotable(self.editor_node)
+            if target is None:
+                return                                  # ist schon ganz Hauptlinie: nichts ändern
             self._editor_snapshot(t("Zur Hauptlinie", "To main line"))
             self._editor_make_permanent()
-            self.editor_tree.promote(self.editor_node)
+            self.editor_tree.promote(target)            # eine Stufe pro Druck
             self._editor_save()
             self._editor_render_list()
+            self.editor_promote_btn.setEnabled(self.editor_tree.promotable(self.editor_node) is not None)
 
     def _editor_delete(self) -> None:
+        self._editor_comment_commit()
         if not self.editor_tree or not self.editor_node or self.editor_node == self.editor_tree.root_id:
             return
         parent = self.editor_tree.nodes[self.editor_node].parent_id
@@ -1866,32 +2082,57 @@ class MainWindow(QtWidgets.QMainWindow):
     def _editor_undo(self) -> None:
         """Letzte Editor-Änderung zurücknehmen (stellt das ganze Kapitel wieder her)."""
         from opening_trainer.repertoire_tree import RepertoireTree
+        self._editor_comment_commit()            # offener Text wird erst gesichert; Undo nimmt dann nur ihn zurück
+        # Nach einem Neuaufbau fehlt der Vergleichsstand des Kapitels -> aus dem Bestand holen
+        lid = self._editor_history.last_tree_id()
+        current = self.tree_store.get(lid) if lid else None
+        if current is not None:
+            self.editor_tree = current
+            self._editor_make_permanent()
         snap = self._editor_history.pop()
         if snap is None:
             return
         tree = RepertoireTree.from_dict(snap.tree_data)
+        if current is not None and current.headers.get("_auto") == "1":
+            tree.headers = dict(current.headers)   # Verbindung zur Datei behalten (war sie kurz gesperrt, fehlt sie im Schritt)
+        also = 0
+        if snap.keeps_side and current is not None:
+            tree.side = current.side             # anderswo gesetzte Farbe bleibt
+        elif not snap.keeps_side:
+            also = self._editor_followers(tree, tree.side)   # VOR dem Speichern: alte Farbe, Mitläufer
         self.tree_store.trees[tree.id] = tree
         self.editor_tree = tree                  # vor dem Speichern: Zurückschreiben nimmt das aktuelle Kapitel
         self._editor_save()
+        self._editor_apply_followers(also, revalidate=False)
+        tree = self.tree_store.get(tree.id) or self.editor_tree or tree
+        self.editor_tree = tree
+        self._editor_comment_for = None          # sonst würde der zurückgenommene Text aus dem Feld wieder gespeichert
         self._editor_refresh_combo()
         node = snap.node_id if snap.node_id in tree.nodes else tree.root_id
         self._editor_goto_node(node)
+        if not snap.keeps_side and tree.id not in self._wb_retry:
+            self._editor_side_note(tree.side, also)
         self._editor_update_undo()
 
     def _editor_comment(self) -> None:
+        self._editor_comment_commit()
         if not self.editor_tree or not self.editor_node or self.editor_node == self.editor_tree.root_id:
             return
         node = self.editor_tree.nodes[self.editor_node]
         text, ok = QtWidgets.QInputDialog.getMultiLineText(
             self, t("Kommentar", "Comment"), t("Kommentar zu diesem Zug:", "Comment on this move:"), node.comment)
-        if ok and text.strip() != node.comment:
+        from opening_trainer.comments import pgn_safe_comment
+        text = pgn_safe_comment(text)
+        if ok and text != node.comment:
             self._editor_snapshot(t("Kommentar", "Comment"))
             self._editor_make_permanent()
-            node.comment = text.strip()
+            node.comment = text
             self._editor_save()
             self._editor_render_list()
+            self._editor_show_node()
 
     def _editor_export(self) -> None:
+        self._editor_comment_commit()
         if self.editor_tree is None:
             return
         from opening_trainer.pgn_tree_export import export_trees
@@ -3319,7 +3560,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _reptree_colors(self) -> dict:
         th = UI_THEMES[self._ui_theme]
-        return {"accent": th["accent"], "muted": th["muted"], "text": th["text"], "sel": th["sel"],
+        # Dunkel: Listenwert hebt die Auswahl zu wenig vom Hintergrund ab -> eigener Blauton
+        sel = th["sel"] if self._ui_theme == "light" else "#34506f"
+        return {"accent": th["accent"], "muted": th["muted"], "text": th["text"], "sel": sel,
                 "on_accent": th["on_accent"], "line": th["border"],
                 "bad": "#c0392b" if self._ui_theme == "light" else "#ef8a7d"}
 
@@ -3532,8 +3775,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def _editor_open_at(self, tree, node_id) -> None:
         if tree is None or tree.id not in self.tree_store.trees:
             return
+        self._editor_comment_commit()            # Kommentar des bisherigen Kapitels zuerst sichern
         self.editor_tree = tree
-        self.stack.setCurrentIndex(9)
+        self._editor_opening = True              # wir zeichnen selbst (kein _editor_revalidate)
+        try:
+            self.stack.setCurrentIndex(9)
+        finally:
+            self._editor_opening = False
         self._editor_refresh_combo()
         self._editor_goto_node(node_id if node_id in tree.nodes else tree.root_id)
 
@@ -5668,6 +5916,11 @@ class MainWindow(QtWidgets.QMainWindow):
             setattr(self, attr, None)
 
     def closeEvent(self, event) -> None:
+        for step in (self._editor_comment_commit, self._editor_retry_pending):
+            try:
+                step()                        # offener Kommentar; kurz gesperrte Dateien noch einmal
+            except Exception:  # noqa: BLE001 — darf das geordnete Beenden nie verhindern
+                pass
         self._lib_note_flush()
         self._stop_all_threads()
         try:
@@ -5725,6 +5978,8 @@ class MainWindow(QtWidgets.QMainWindow):
         geladenen Quellen + Seiten-Zuordnungen in Sync (speist die Tagessitzung).
         Idempotent, additiv — Editor-Bäume bleiben. Darf den Ablauf nie verhindern."""
         from opening_trainer import pgn_errors, sync_stamp
+        if getattr(self, "_wb_retry", None):
+            self._editor_retry_pending()          # gesperrte Dateien vor dem Neuaufbau nachschreiben
         stamp_path = self.trees_path.parent / "sync_stamp.json"
 
         def current() -> str:
@@ -5740,6 +5995,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
             report = sync_auto_trees(self._effective_sources(), self.opening_sides,
                                      self.schedule_store, self.tree_store, self.position_schedule)
+            # Der frische Stand ist der Dateistand; Rückgängig-Schritte gelöschter Kapitel verfallen.
+            # (Beim ersten Aufruf im __init__ existieren die Attribute noch nicht.)
+            if hasattr(self, "_wb_state"):
+                self._wb_state = {}
+            if hasattr(self, "_editor_history"):
+                self._editor_history.keep_trees(set(self.tree_store.trees))
             self._pgn_issues = list(report.issues)
             self.tree_store.save(self.trees_path)
             self.position_schedule.save(self.position_schedule_path)
@@ -6386,6 +6647,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stack.currentChanged.connect(self._on_page_changed)
 
     def _on_page_changed(self, new: int) -> None:
+        self._editor_comment_commit()
         if self._nav_suppress:
             self._nav_suppress = False
         elif self._nav_current not in (None, 0) and self._nav_current != new:   # 0 = leerer Platzhalter
@@ -6424,6 +6686,8 @@ class MainWindow(QtWidgets.QMainWindow):
         elif new == 13:
             self._reptree_refresh_families()     # Auswahl bleibt erhalten (siehe Methode)
             self._refresh_repertoire_tree()
+        elif new == 9 and not self._editor_opening:
+            self._editor_revalidate()            # Kapitel kann nach einem Neuaufbau veraltet sein
         elif new in (15, 16, 17, 18):
             self._refresh_subpage(new)
 

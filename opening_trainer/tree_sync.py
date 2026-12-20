@@ -78,6 +78,26 @@ def tree_move_paths(tree: RepertoireTree) -> set:
     return paths
 
 
+def same_content(a: RepertoireTree, b: RepertoireTree) -> bool:
+    """Gleicher Inhalt (Startstellung, Züge in gleicher Reihenfolge, Kommentare, NAGs)?
+    Iterativ, weil Bäume sehr tief sein können."""
+    if (a.start_fen or None) != (b.start_fen or None):
+        return False
+    stack = [(a.root, b.root)]
+    while stack:
+        x, y = stack.pop()
+        if x.comment != y.comment or list(x.nags) != list(y.nags):
+            return False
+        if len(x.children_ids) != len(y.children_ids):
+            return False
+        for cx, cy in zip(x.children_ids, y.children_ids):
+            nx, ny = a.nodes[cx], b.nodes[cy]
+            if nx.move_uci != ny.move_uci:
+                return False
+            stack.append((nx, ny))
+    return True
+
+
 def _seed_missing(tree: RepertoireTree, side_color, card, position_schedule,
                   report: SyncReport) -> None:
     """Trägt die lineare Karte nur auf NOCH NICHT vorhandene Stellungen des
@@ -108,8 +128,11 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
     report = SyncReport()
 
     # 1) bisherige Auto-Bäume verwerfen (Editor-Bäume ohne Marke bleiben)
-    for tid in [t.id for t in tree_store.all() if t.headers.get(AUTO) == "1"]:
-        tree_store.remove(tid)
+    # Entfernte Bäume merken: unveränderte Kapitel behalten Objekt und Kennungen.
+    old_by_key: dict = {}
+    for t in [t for t in tree_store.all() if t.headers.get(AUTO) == "1"]:
+        old_by_key.setdefault((t.headers.get("_source"), t.name), []).append(t)
+        tree_store.remove(t.id)
 
     # Kapitel, die der Editor übernommen hat (bearbeitet) -> NICHT als Auto-Baum
     #    neu bauen, sonst stünde die Eröffnung doppelt da (Editor-Version + frische
@@ -166,6 +189,14 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
                     tr.side = chap_side            # ausdrücklich »keine« gilt (Karten bleiben unberührt)
                 tr.headers[AUTO] = "1"
                 tr.headers["_source"] = source_name
+                cands = old_by_key.get((source_name, tr.name), [])
+                for i, old in enumerate(cands):
+                    if same_content(old, tr):
+                        del cands[i]
+                        old.side = tr.side
+                        old.headers = tr.headers
+                        tr = old
+                        break
                 tree_store.add(tr)
                 report.trees += 1
                 auto_paths_by_side.setdefault(tr.side, []).append(tree_move_paths(tr))

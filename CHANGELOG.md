@@ -9,6 +9,11 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- Repertoire editor: a comment you are typing is saved before the next move, with ‹ ›, when changing pages and on quitting.
+- Repertoire editor: a chapter stays linked to its PGN file when a comment contains »}« or the file is briefly locked, and
+  new moves reach the file and the training even after a colour change elsewhere. »Undo« no longer duplicates a chapter.
+- Repertoire editor: changing the colour asks first when training stops or other chapters change too; »Make main line«
+  works step by step from any move; promotions offer all four pieces; the editor returns to the move you left.
 - »All openings«: a note is no longer lost when you quickly select another opening, and its 📝 appears at once.
 - »All openings«: the list shows the colour an opening is really trained with. »None« now takes it out of training after
   a question; your learning progress is kept. Changing the colour is faster, and the app says what changed.

@@ -17,6 +17,7 @@ class Snapshot:
     tree_data: dict
     node_id: str | None
     label: str
+    keeps_side: bool = True      # False: dieser Schritt war ein Farbwechsel (Undo stellt die Farbe zurück)
 
 
 class EditHistory:
@@ -24,10 +25,18 @@ class EditHistory:
         self.limit = limit
         self._steps: list[Snapshot] = []
 
-    def push(self, tree, node_id: str | None, label: str) -> None:
+    def push(self, tree, node_id: str | None, label: str, *, side_change: bool = False) -> None:
         data = copy.deepcopy(tree.to_dict())
-        self._steps.append(Snapshot(tree.id, data, node_id, label))
+        self._steps.append(Snapshot(tree.id, data, node_id, label, not side_change))
         del self._steps[:-self.limit]
+
+    def keep_trees(self, ids) -> None:
+        """Nach einem Neuaufbau nur Schritte behalten, deren Kapitel noch existiert."""
+        ids = set(ids)
+        self._steps = [s for s in self._steps if s.tree_id in ids]
+
+    def last_tree_id(self) -> str | None:
+        return self._steps[-1].tree_id if self._steps else None
 
     def can_undo(self) -> bool:
         return bool(self._steps)

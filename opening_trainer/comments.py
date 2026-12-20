@@ -12,6 +12,12 @@ import re
 _MARKUP = re.compile(r"\[%[^\]]*\]")
 
 
+def pgn_safe_comment(text: str) -> str:
+    """Kommentar für die PGN-Datei: PGN begrenzt Kommentare mit geschweiften Klammern,
+    python-chess entfernt ein ``}`` beim Schreiben -> Klammern werden rund."""
+    return (text or "").strip().replace("{", "(").replace("}", ")")
+
+
 def clean_comment_text(comment: str) -> str:
     """Entfernt ``[%...]``-Anweisungen aus einem Kommentar und liefert den
     lesbaren Resttext (Mehrfach-Leerzeichen zusammengezogen, getrimmt)."""

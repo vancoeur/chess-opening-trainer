@@ -142,6 +142,19 @@ class RepertoireTree:
         siblings.remove(node_id)
         siblings.insert(0, node_id)
 
+    def promotable(self, node_id: str) -> str | None:
+        """Erste Stelle auf dem Weg zur Wurzel, die NICHT erstes Kind ihres Elternknotens
+        ist (= das, was ``promote`` als Nächstes nach vorn rückt). None = schon Hauptlinie."""
+        node = self.nodes.get(node_id)
+        while node is not None and node.parent_id is not None:
+            parent = self.nodes.get(node.parent_id)
+            if parent is None:
+                return None
+            if parent.children_ids and parent.children_ids[0] != node.id:
+                return node.id
+            node = parent
+        return None
+
     def set_side(self, side: str) -> None:
         self.side = side if side in _VALID_SIDES else NONE
 
