@@ -429,7 +429,7 @@ def test_result_in_the_background_never_swaps_the_finding_you_look_at(tmp_path, 
     flow.seg.setCurrentIndex(1)
     flow.refill()
     assert flow.cur.position_key == "a"
-    del ck.want
+    monkeypatch.setattr(ck, "want", type(ck).want.__get__(ck))      # wieder die echte Prüfung
     ck.want([(a.fen, a.move_uci, ["b8c6"])])            # a besteht und wechselt die Liste
     assert ck.wait_idle(8000) and flow._state(a) == "vorschlag"
     assert flow.cur.position_key == "a"

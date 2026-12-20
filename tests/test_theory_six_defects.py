@@ -78,7 +78,7 @@ def test_tick_disappears_when_depth_or_history_changes_but_not_for_speed(tmp_pat
 def test_no_all_clear_after_a_cancelled_run(tmp_path, monkeypatch):
     win, flow, _ck = _flow(tmp_path, monkeypatch, [])
     page = win.theory_page
-    del page._color_steps                                               # hier zählt die echte Anzeige
+    monkeypatch.setattr(page, "_color_steps", type(page)._color_steps.__get__(page))    # hier zählt die echte Anzeige
     page.report.state = th.STATE_CANCELLED
     page.report.progress = th.Progress(total=48357, done=3, state=th.STATE_CANCELLED)
     flow.refresh()
