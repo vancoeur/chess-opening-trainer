@@ -9,6 +9,12 @@ The interface is bilingual (English/German); version numbers follow
 
 ## [Unreleased]
 
+- »All openings«: a note is no longer lost when you quickly select another opening, and its 📝 appears at once.
+- »All openings«: the list shows the colour an opening is really trained with. »None« now takes it out of training after
+  a question; your learning progress is kept. Changing the colour is faster, and the app says what changed.
+- »All openings«: the search finds move sequences (»3.e5 Bf5«), openings are sorted by ECO code, rows with the same name
+  show where they differ, and selection and scroll position stay. »Open in repertoire tree« opens the selected variation.
+- »All openings«: the board is never cut off, Black openings are shown from Black's side, and an empty filter says so.
 - Free play no longer touches the learning plan; accuracy and mistakes are still recorded. A running line continues
   after a visit to another page, and the opening list is sorted with every opening reachable.
 - Blitz: no more pause of about a second when the colour changes, clock and score stay in place, and the heading always

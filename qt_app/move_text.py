@@ -109,6 +109,25 @@ class MoveTextView(QtWidgets.QTextBrowser):
         else:
             bar.setValue(max(0, top - view_h // 2))
 
+    def scroll_to_selected_group(self) -> None:
+        """Kopfzeile der gewählten Variante ins obere Drittel holen (Sprung aus »Alle Eröffnungen«)."""
+        if self._selected is None:
+            return
+        href = f"grp:{self._selected[0]}"
+        block = self.document().begin()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.charFormat().anchorHref() == href:
+                    cur = QtGui.QTextCursor(self.document())
+                    cur.setPosition(frag.position())
+                    bar = self.verticalScrollBar()
+                    bar.setValue(max(0, bar.value() + self.cursorRect(cur).top() - self.viewport().height() // 6))
+                    return
+                it += 1
+            block = block.next()
+
     def selected_node_id(self):
         return self._selected[1] if self._selected else None
 

@@ -3134,16 +3134,17 @@ class MainWindow(QtWidgets.QMainWindow):
         combo.setCurrentIndex(idx if idx >= 0 else 0)
         combo.blockSignals(False)
 
-    def _refresh_all_views(self) -> None:
+    def _refresh_all_views(self, library: bool = True, tree: bool = True, due: bool = True) -> None:
         """Nach JEDER Änderung an Bäumen/Quellen/Seiten ALLE abgeleiteten Ansichten
         nachziehen — nicht nur die Bibliothek. Sonst zeigt eine Liste/Combo/Kachel
         (Repertoire-Baum-Auswahl, Dashboard, Fällig-Übersicht) veralteten Stand, bis
         man die Seite wechselt oder neu startet. Jede Auffrischung ist einzeln
         abgesichert, damit eine fehlschlagende die Datenänderung nicht sabotiert."""
-        for fn in (self._refresh_library, self._reptree_refresh_families,
-                   self._refresh_repertoire_tree, self._refresh_home,
-                   self._refresh_due_overview, lambda: self.sources_page.refresh(),
-                   lambda: self.theory_page.refresh_selection() if self.stack.currentIndex() == 14 else None):
+        fns = ([self._refresh_library] if library else []) + [self._reptree_refresh_families] + \
+              ([self._refresh_repertoire_tree] if tree else []) + [self._refresh_home] + \
+              ([self._refresh_due_overview] if due else []) + [lambda: self.sources_page.refresh(),
+               lambda: self.theory_page.refresh_selection() if self.stack.currentIndex() == 14 else None]
+        for fn in fns:
             try:
                 fn()
             except Exception:  # noqa: BLE001 — Anzeige-Auffrischung darf die Operation nie brechen
@@ -5599,6 +5600,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QThread quit()+wait(); läuft ein Thread nach dem Timeout noch, wird er
         per terminate() zwangsbeendet — denn ein noch laufender Thread im
         Destruktor löst Qts qFatal/abort() aus (SIGABRT beim Programmende)."""
+        self._lib_note_flush()              # offene Notiz sichern (Beenden, Sprachwechsel)
         if getattr(self, "_threads_stopped", False):
             return
         self._threads_stopped = True
@@ -5666,6 +5668,7 @@ class MainWindow(QtWidgets.QMainWindow):
             setattr(self, attr, None)
 
     def closeEvent(self, event) -> None:
+        self._lib_note_flush()
         self._stop_all_threads()
         try:
             self._qsettings.setValue("geometry", self.saveGeometry())
@@ -6899,7 +6902,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.loaded_files_btn = QtWidgets.QPushButton(t("Geladene Dateien", "Loaded files"))
         self.loaded_files_btn.setObjectName("more")
         self.loaded_files_btn.clicked.connect(lambda: self._open_loaded_files())
+        # Meldung zur letzten Zuordnung: in der Kopfzeile zwischen Titel und Knöpfen (kein Höhensprung)
+        self.lib_hint = QtWidgets.QLabel("")
+        self.lib_hint.setObjectName("rowsub")
+        self.lib_hint.setWordWrap(True)
+        self.lib_hint.setTextFormat(QtCore.Qt.PlainText)
+        self.lib_hint.setAlignment(QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft)
+        self._lib_note_key = None
         header.addWidget(title, 1)
+        header.addWidget(self.lib_hint, 2, QtCore.Qt.AlignVCenter)
         for b_ in (self.load_btn, self.load_folder_btn, self.loaded_files_btn):
             header.addWidget(b_, 0, QtCore.Qt.AlignTop)
         outer.addLayout(header)
@@ -6963,6 +6974,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lib_board.set_preferred_square(34)
         self.lib_board.setFixedSize(8 * 34, 8 * 34)
         self.lib_panel = BoardPanel(self.lib_board, self.eval_service)
+        # Brett + Balken dürfen nie abgeschnitten werden: volle Höhe ist die Mindesthöhe.
+        self.lib_panel.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
+        self.lib_panel.setMinimumHeight(self.lib_panel.sizeHint().height())
         sv.addWidget(self.lib_panel, 0, QtCore.Qt.AlignHCenter)
         self.lib_name = QtWidgets.QLabel("")
         self.lib_name.setObjectName("sectitle")
@@ -6995,7 +7009,8 @@ class MainWindow(QtWidgets.QMainWindow):
         sv.addWidget(notel)
         self.lib_note = QtWidgets.QPlainTextEdit()
         self.lib_note.setPlaceholderText(t("Eigener Merktext zu dieser Eröffnung", "Your own note on this opening"))
-        self.lib_note.setFixedHeight(76)
+        self.lib_note.setMinimumHeight(44)
+        self.lib_note.setMaximumHeight(76)
         self.lib_note.textChanged.connect(self._lib_note_changed)
         sv.addWidget(self.lib_note)
         sv.addStretch(1)
@@ -7037,17 +7052,47 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._lib_loading:
             self._lib_note_timer.start()
 
+    def _lib_note_flush(self) -> None:
+        """Läuft der Zeitgeber, anhalten und den Feldtext für die GEMERKTE Eröffnung speichern
+        (nie für die aktuelle Auswahl). Fehlende Widgets (Beenden) dürfen nicht abstürzen."""
+        try:
+            timer = getattr(self, "_lib_note_timer", None)
+            if timer is not None and timer.isActive():
+                timer.stop()
+                self._lib_note_save()
+        except (RuntimeError, AttributeError, OSError):   # auch eine volle Platte stoppt das Beenden nicht
+            pass
+
     def _lib_note_save(self) -> None:
-        line = self._selected_library_line()
-        if line is None:
+        key = getattr(self, "_lib_note_key", None)
+        if key is None:
             return
-        self.line_notes.set_note(line.source_name, line.name, self.lib_note.toPlainText().strip())
+        self.line_notes.set_note(key[0], key[1], self.lib_note.toPlainText().strip())
         self.line_notes.save(self.notes_path)
+        self._lib_update_note_mark(key)
+
+    def _lib_update_note_mark(self, key) -> None:
+        """📝 der betroffenen Zeile sofort neu setzen — nur diese Zeile; Auswahl, Cursor im Feld
+        und Rollposition bleiben."""
+        try:
+            for i in range(self.library_list.count()):
+                it = self.library_list.item(i)
+                d = it.data(QtCore.Qt.UserRole)
+                if d is None or self._is_tree_item(d) or (d.source_name, d.name) != tuple(key):
+                    continue
+                row = self._library_row(d, it.data(QtCore.Qt.UserRole + 1))
+                self.library_list.setItemWidget(it, row)
+                self._fit_row(it, row)
+                return
+        except RuntimeError:
+            pass
 
     def _lib_show_selection(self, data) -> None:
         """Rechte Spalte: Brett, Name, Zeilen der gewählten Eröffnung."""
         import chess as _chess
         from opening_trainer.catalog import mainline_text
+        self._lib_note_flush()                      # Notiz der bisherigen Eröffnung nie verlieren
+        self._lib_note_key = None
         self.lib_side.setVisible(data is not None)
         if data is None:
             return
@@ -7061,6 +7106,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.lib_note.setPlainText("")
                 self.lib_note.setEnabled(False)
                 self.lib_belongs.setEnabled(False)
+                self.lib_board.set_flipped(getattr(data, "side", None) == "black")
             else:
                 name = self._library_title(data)
                 moves_uci = list(getattr(data, "moves_uci", None) or [])
@@ -7070,8 +7116,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.lib_note.setEnabled(True)
                 self.lib_belongs.setEnabled(True)
                 self.lib_note.setPlainText(self.line_notes.note_of(data.source_name, data.name) or "")
+                self._lib_note_key = (data.source_name, data.name)   # dazu gehört das Notizfeld
                 side = self._side_of_line(data)
                 self.lib_belongs.setCurrentIndex({"white": 0, "black": 1}.get(side, 2))
+                self.lib_board.set_flipped(side == "black")
             if len(name) > 6 and name[3:6] == " · ":
                 code, nm = name.split(" · ", 1)
             board = _chess.Board(start) if start else _chess.Board()
@@ -9315,7 +9363,7 @@ class MainWindow(QtWidgets.QMainWindow):
         problems.sort(key=lambda p: -p["count"])
         return problems
 
-    def _library_row(self, line) -> QtWidgets.QWidget:
+    def _library_row(self, line, sub: str | None = None) -> QtWidgets.QWidget:
         import html as _html
         widget = QtWidgets.QWidget()
         widget.setObjectName("libraryrow")
@@ -9335,8 +9383,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # Zugfolge statt Kapitelname: unterscheidet Einträge mit gleichem ECO-Namen.
         from opening_trainer.catalog import mainline_text
         tree = getattr(line, "tree", None)
-        moves = mainline_text(getattr(line, "moves_uci", None) or [],
-                              start_fen=getattr(tree, "start_fen", None) if tree is not None else None)
+        moves = sub if sub is not None else mainline_text(
+            getattr(line, "moves_uci", None) or [],
+            start_fen=getattr(tree, "start_fen", None) if tree is not None else None)
         box.addWidget(name)
         if moves:
             sub = self._plain_label(moves)
@@ -9371,8 +9420,11 @@ class MainWindow(QtWidgets.QMainWindow):
         elif self._side_filter == "none":
             trees = [tr for tr in trees if tr.side not in ("white", "black")]
         if self.search_query:
+            from opening_trainer.catalog import matches_moves
+            from opening_trainer.tree_session import tree_mainline_uci
             trees = [tr for tr in trees
-                     if all(tok in (self._tname(tr) + " " + tr.name).casefold() for tok in self.search_query.split())]
+                     if all(tok in (self._tname(tr) + " " + tr.name).casefold() for tok in self.search_query.split())
+                     or matches_moves(tree_mainline_uci(tr), self.search_query, tr.start_fen)]
         return sorted(trees, key=lambda tr: self._tname(tr).casefold())
 
     # Reihenfolge der Spalten nach erstem Zug — sprachunabhängig per Zug-UCI
@@ -9443,8 +9495,9 @@ class MainWindow(QtWidgets.QMainWindow):
         side = self._side_of_line(line)
         side_rank = {"white": 0, "black": 1}.get(side, 2)
         move_rank = self._FIRST_ORDER_UCI.get(self._first_move_uci(line), 99)
-        return (side_rank, move_rank, self._first_move_uci(line), self._subgroup_label(line),
-                self._library_title(line), list(getattr(line, "moves_uci", []) or []), line.name)
+        from opening_trainer.opening_id import eco_sort_key
+        return (side_rank, move_rank, self._first_move_uci(line), eco_sort_key(self._library_title(line)),
+                list(getattr(line, "moves_uci", []) or []), line.name)
 
     def _add_library_header(self, text: str, level: int = 1) -> None:
         item = QtWidgets.QListWidgetItem()
@@ -9459,8 +9512,58 @@ class MainWindow(QtWidgets.QMainWindow):
         self.library_list.setItemWidget(item, label)
         self._fit_row(item, label)
 
-    def _refresh_library(self) -> None:
-        self.library_list.clear()
+    def _library_item_key(self, data):
+        if data is None:
+            return None
+        if self._is_tree_item(data):
+            return ("T", data.id)
+        return ("L", data.source_name, data.name)
+
+    def _refresh_library(self, fallback_index: int | None = None) -> None:
+        """Baut die Liste neu auf. Die gewählte Eröffnung und die Rollposition bleiben erhalten;
+        ist sie nicht mehr da, wird (bei ``fallback_index``) die Nachbarzeile an derselben Stelle,
+        sonst die erste gewählt."""
+        self._lib_note_flush()
+        items = self.library_list.selectedItems()
+        keep = self._library_item_key(items[0].data(QtCore.Qt.UserRole)) if items else None
+        bar = self.library_list.verticalScrollBar()
+        scroll = bar.value()
+        self.library_list.blockSignals(True)          # kein Zwischenzustand »nichts gewählt« (Flackern)
+        try:
+            self.library_list.clear()
+            self._fill_library_rows()
+        finally:
+            self.library_list.blockSignals(False)
+        rows = [self.library_list.item(i) for i in range(self.library_list.count())]
+        rows = [it for it in rows if it.flags() & QtCore.Qt.ItemIsSelectable
+                and it.data(QtCore.Qt.UserRole) is not None]
+        chosen = next((it for it in rows if keep is not None
+                       and self._library_item_key(it.data(QtCore.Qt.UserRole)) == keep), None)
+        found = chosen is not None
+        if chosen is None and rows:
+            chosen = rows[min(fallback_index, len(rows) - 1)] if fallback_index is not None else rows[0]
+        if chosen is None:
+            self._on_library_selection()              # nichts wählbar: rechte Spalte/Knöpfe aus
+            self.lib_side.setVisible(False)
+            return
+        self.library_list.setCurrentItem(chosen)
+        self.library_list.doItemsLayout()
+        if found:
+            bar.setValue(scroll)
+        self.library_list.scrollToItem(chosen, QtWidgets.QAbstractItemView.EnsureVisible)
+
+    def _lib_empty_text(self) -> str:
+        if self.search_query:
+            return t("Keine Eröffnung gefunden — Suche anpassen.", "No opening found — adjust your search.")
+        if self._side_filter == "none":
+            return t("Keine Eröffnung ohne Zuordnung.", "No opening without an assignment.")
+        if self._side_filter == "white":
+            return t("Noch keine Eröffnung für Weiß.", "No opening for White yet.")
+        if self._side_filter == "black":
+            return t("Noch keine Eröffnung für Schwarz.", "No opening for Black yet.")
+        return t("Noch keine Eröffnung vorhanden.", "No opening yet.")
+
+    def _fill_library_rows(self) -> None:
         editor_trees = self._editor_own_trees()
         if not self.tree_store.all():
             self.library_empty.setVisible(True)
@@ -9469,9 +9572,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.library_empty.setVisible(False)
         self.library_list.setVisible(True)
         lines = sorted(self._filtered_lines(), key=self._category_sort_key)
-        if not lines and not editor_trees and self.search_query:
-            self._add_library_header(t("Keine Eröffnung gefunden — Suche anpassen.", "No opening found — adjust your search."), level=1)
+        if not lines and not editor_trees:
+            self._add_library_header(self._lib_empty_text(), level=1)
             return
+        # Zeilen mit gleichem Titel: Zugfolge bis zur Abweichung (wie »Heute fällig«)
+        from opening_trainer.catalog import line_labels
+        from opening_trainer.comments import clean_chapter_name
+        by_title: dict = {}
+        for line in lines:
+            by_title.setdefault(self._library_title(line), []).append(line)
+        subs: dict = {}
+        for same in by_title.values():
+            if len(same) > 1:
+                labels = line_labels([(list(l.moves_uci or []),
+                                       getattr(getattr(l, "tree", None), "start_fen", None),
+                                       clean_chapter_name(l.name) or l.name) for l in same])
+                subs.update({id(l): lbl for l, lbl in zip(same, labels)})
         group_counts: dict[str, int] = {}
         for line in lines:
             g = self._group_label(line)
@@ -9488,7 +9604,8 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"{head}, {rest} <span style='color:{muted}; font-weight:400; font-size:15px'>{cnt}</span>", level=1)
             item = QtWidgets.QListWidgetItem()
             item.setData(QtCore.Qt.UserRole, line)
-            row = self._library_row(line)
+            item.setData(QtCore.Qt.UserRole + 1, subs.get(id(line)))
+            row = self._library_row(line, subs.get(id(line)))
             item.setSizeHint(row.sizeHint())
             self.library_list.addItem(item)
             self.library_list.setItemWidget(item, row)
@@ -9507,7 +9624,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.library_list.addItem(item)
                 self.library_list.setItemWidget(item, row)
                 self._fit_row(item, row)
-        self._select_first_library_row()
 
     def _select_first_library_row(self) -> None:
         for i in range(self.library_list.count()):
@@ -9579,10 +9695,19 @@ class MainWindow(QtWidgets.QMainWindow):
         # Seite PRO Eröffnung aus der Zuordnung (nicht die Datei-Mehrheit des Baums) —
         # so zeigt die Bibliothek gemischte Dateien korrekt (z. B. die Beispiele:
         # Italienisch=Weiß, Caro/Damengambit=Schwarz).
+        # Eintrag white/black gilt; ausdrücklich »none« = keine Farbe; KEIN Eintrag = Farbe des
+        # Baums (wie im Training) — es wird nichts in opening_sides geschrieben.
         side = self.opening_sides.side_of(line.source_name, line.name)
-        return side if side in ("white", "black") else None
+        if side in ("white", "black"):
+            return side
+        if side == "none":
+            return None
+        tree = getattr(line, "tree", None)
+        own = getattr(tree, "side", None) if tree is not None else getattr(line, "side", None)
+        return own if own in ("white", "black") else None
 
     def _on_search(self, text: str) -> None:
+        self._lib_hint_clear()
         self.search_query = text.strip().casefold()
         self._refresh_library()
 
@@ -9608,21 +9733,27 @@ class MainWindow(QtWidgets.QMainWindow):
             self._group_label(line),
         ]
         haystack = "  ".join(parts).casefold()
-        return all(token in haystack for token in self.search_query.split())
+        if all(token in haystack for token in self.search_query.split()):
+            return True
+        from opening_trainer.catalog import matches_moves      # Suche nach Zügen (»1.e4 c5 2.Nf3«)
+        tree = getattr(line, "tree", None)
+        return matches_moves(getattr(line, "moves_uci", None) or [], self.search_query,
+                             getattr(tree, "start_fen", None) if tree is not None else None)
 
     def _group_text_for_line(self, line) -> str:
         names = [c.name for c in self.repertoire_store.repertoire.categories if c.contains(line)]
         return names[0] if names else ""
 
     def _set_side_filter(self, key) -> None:
+        self._lib_hint_clear()
         self._side_filter = key
         self._side_buttons[key].setChecked(True)
-        titles = {
-            None: t("Deine Eröffnungen", "Your openings"),
-            "white": t("Weiß-Repertoire", "White repertoire"),
-            "black": t("Schwarz-Repertoire", "Black repertoire"),
-            "none": t("Noch keinem Repertoire zugeordnet", "Not assigned to a repertoire yet"),
-        }
+        self._update_lib_sub()
+        self._refresh_library()
+
+    def _update_lib_sub(self) -> None:
+        """Zähler-Zeile (unsichtbar, aber für Tests/Meldungen weiter gepflegt) passend zum Filter."""
+        key = self._side_filter
         trainable = [l for l in self._filtered_lines() if l.moves_uci]
         if key in ("white", "black"):
             side = t("Weiß", "White") if key == "white" else t("Schwarz", "Black")
@@ -9638,7 +9769,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Wähle eine Eröffnung, dann unten zuordnen oder »Im Repertoire-Baum öffnen«. (Doppelklick öffnet direkt.)",
                 "Pick an opening, then assign it below or »Open in repertoire tree«. (Double-click opens directly.)",
             ))
-        self._refresh_library()
 
     def _open_library(self) -> None:
         self._show_refreshed(1, self._refresh_library)
@@ -9658,19 +9788,48 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         data = items[0].data(QtCore.Qt.UserRole)
         if self._is_tree_item(data):                       # Editor-eigener Baum
-            self._reptree_show(data.side, self._tree_family(data))
+            from opening_trainer.tree_session import tree_mainline_uci
+            self._reptree_show(data.side, self._tree_family(data), list(tree_mainline_uci(data)))
             return
         if data is None or not getattr(data, "moves_uci", None):
             return
         side = self._side_of_line(data)
         if side not in ("white", "black"):
-            self._open_repertoire_tree()                   # ohne Seite: Baum normal öffnen
+            # Nicht in eine fremde Eröffnung springen: hier bleiben und sagen, was zu tun ist.
+            self.lib_hint.setText(t(
+                "Diese Eröffnung gehört noch zu keiner Farbe. Wähle rechts Weiß oder Schwarz.",
+                "This opening does not belong to a colour yet. Pick White or Black on the right."))
             return
         from opening_trainer.opening_id import identify_opening
-        self._reptree_show(side, identify_opening(data.moves_uci) or None)
+        self._reptree_show(side, identify_opening(data.moves_uci) or None, list(data.moves_uci))
 
-    def _reptree_show(self, side_name, family=None) -> None:
-        """Öffnet die Repertoire-Baum-Seite, vorselektiert auf Seite (und Familie)."""
+    def _reptree_pick_group(self, path) -> None:
+        """Wählt die Variante, deren Baum die ganze Zugfolge ``path`` enthält (bei mehreren die mit
+        den wenigsten Linien), klappt sie auf und macht sie sichtbar. Ohne Treffer: bleibt die erste."""
+        tv = self.reptree_tree
+        best = None
+        for gi, g in enumerate(tv.groups()):
+            tree = g.get("tree")
+            if tree is None:
+                continue
+            node_id, ok = tree.root_id, True
+            for u in path:
+                child = tree.child_with_move(node_id, u)
+                if child is None:
+                    ok = False
+                    break
+                node_id = child.id
+            if ok and (best is None or g.get("lines", 0) < best[0]):
+                best = (g.get("lines", 0), gi)
+        if best is None:
+            return
+        gi = best[1]
+        tv.set_expanded(gi, False)                 # activate_group schaltet um -> danach sicher offen
+        tv.activate_group(gi)
+
+    def _reptree_show(self, side_name, family=None, path=None) -> None:
+        """Öffnet die Repertoire-Baum-Seite, vorselektiert auf Seite (und Familie) und,
+        wenn ``path`` gegeben ist, auf die Variante, die diese Zugfolge enthält."""
         self._reptree_state = None        # ausdrücklicher Sprung: keine alte Ansicht wiederherstellen
         self._reptree_opened = True
         idx = 1 if side_name == "black" else 0
@@ -9685,7 +9844,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.reptree_family_combo.setCurrentIndex(i)
             self.reptree_family_combo.blockSignals(False)
         self._refresh_repertoire_tree()
+        if path:
+            # Die Auswahl überlebt den Neuaufbau in _on_page_changed: er stellt die gemerkte
+            # Ansicht (aufgeklappt/gewählt) wieder her, weil Seite/Familie/Sprache gleich sind.
+            self._reptree_pick_group(path)
         self.stack.setCurrentIndex(13)
+        if path:                          # erst nach dem Neuaufbau und dem Layout ins Bild rollen
+            QtCore.QTimer.singleShot(0, self.reptree_tree, self.reptree_tree.scroll_to_selected_group)
 
     def _selected_library_line(self):
         """Die ausgewählte LINIE (für Seiten-Zuordnung). Editor-Baum-Zeilen
@@ -9696,7 +9861,13 @@ class MainWindow(QtWidgets.QMainWindow):
         data = items[0].data(QtCore.Qt.UserRole)
         return None if self._is_tree_item(data) else data
 
+    def _lib_hint_clear(self) -> None:
+        hint = getattr(self, "lib_hint", None)
+        if hint is not None:
+            hint.setText("")
+
     def _on_library_selection(self) -> None:
+        self._lib_hint_clear()                      # Hinweis gilt nur bis zur nächsten Nutzer-Auswahl
         items = self.library_list.selectedItems()
         data = items[0].data(QtCore.Qt.UserRole) if items else None
         is_tree = self._is_tree_item(data)
@@ -9708,6 +9879,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _edit_note_selected(self) -> None:
         """Persönliche Notiz zur ausgewählten Eröffnung anlegen/ändern (📝 in der Liste)."""
+        self._lib_note_flush()
         line = self._selected_library_line()
         if line is None:
             return
@@ -9722,21 +9894,72 @@ class MainWindow(QtWidgets.QMainWindow):
         self.line_notes.save(self.notes_path)
         self._refresh_library()
 
+    def _side_followers(self, line, side: str) -> int:
+        """Wie viele ANDERE Kapitel derselben Datei ihre Farbe mitwechseln, wenn ``line`` auf
+        ``side`` gestellt wird: Kapitel ohne eigene Zuordnung folgen der Mehrheit ihrer Datei."""
+        from opening_trainer.opening_sides import OpeningSides
+        from opening_trainer.tree_sync import dominant_side
+        probe = OpeningSides()
+        probe.sides = dict(self.opening_sides.sides)
+        probe.set_side(line.source_name, line.name, side)
+        new = dominant_side(probe, line.source_name)
+        new = new if new in ("white", "black") else None
+        return sum(1 for e in self._catalog()
+                   if e.source_name == line.source_name and e.name != line.name
+                   and self.opening_sides.side_of(e.source_name, e.name) is None
+                   and self._side_of_line(e) != new)
+
     def _assign_selected(self, side: str) -> None:
+        self._lib_note_flush()
         line = self._selected_library_line()
         if line is None:
             return
-        self.opening_sides.set_side(line.source_name, line.name, side)
-        self.opening_sides.save(self.sides_path)
-        self._sync_auto_trees()                    # Auto-Baum-Seite an die Zuordnung angleichen
-        self._set_side_filter(self._side_filter)  # Liste, Titel und Zähler auffrischen
-        self._refresh_all_views()                  # auch Repertoire-Baum/Dashboard/Fällig nachziehen
-        for i in range(self.library_list.count()):  # dieselbe Eröffnung bleibt gewählt (nicht die erste)
-            d = self.library_list.item(i).data(QtCore.Qt.UserRole)
-            if d is not None and not self._is_tree_item(d) and (d.source_name, d.name) == (line.source_name, line.name):
-                self.library_list.setCurrentRow(i)
-                self.library_list.scrollToItem(self.library_list.item(i))
-                break
+        title = self._library_title(line)
+        old = self._side_of_line(line)
+        if side == (old or "none"):
+            return                                 # schon so zugeordnet: nichts neu aufbauen
+        also = self._side_followers(line, side)
+        many = t(f" Mit geändert: {n_(also, 'Eröffnung', 'Eröffnungen', '', '')} aus derselben Datei "
+                 "ohne eigene Zuordnung.",
+                 f" Also changed: {n_(also, '', '', 'opening', 'openings')} from the same file "
+                 "without an assignment of their own.") if also else ""
+        if side == "none" and old in ("white", "black"):
+            answer = QtWidgets.QMessageBox.question(
+                self, t("Eröffnung nicht mehr üben?", "Stop practising this opening?"),
+                t(f"{title} wird dann nicht mehr geübt. Dein Lernstand bleibt erhalten und ist wieder "
+                  "da, sobald du Weiß oder Schwarz wählst.",
+                  f"{title} will then no longer be practised. Your progress is kept and is back as soon "
+                  "as you pick White or Black.") + many,
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            if answer != QtWidgets.QMessageBox.Yes:
+                self.lib_belongs.setCurrentIndex({"white": 0, "black": 1}.get(old, 2))   # Schalter zurück
+                return
+        QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.WaitCursor))
+        try:
+            # Position der gewählten Zeile unter den wählbaren Zeilen (für die Nachbarzeile)
+            pos = 0
+            for i in range(self.library_list.count()):
+                it = self.library_list.item(i)
+                if it.isSelected():
+                    break
+                if it.data(QtCore.Qt.UserRole) is not None and it.flags() & QtCore.Qt.ItemIsSelectable:
+                    pos += 1
+            self.opening_sides.set_side(line.source_name, line.name, side)
+            self.opening_sides.save(self.sides_path)
+            self._sync_auto_trees()                # Auto-Baum-Seite an die Zuordnung angleichen
+            self._update_lib_sub()
+            self._refresh_library(fallback_index=pos)          # Bibliothek nur EINMAL aufbauen
+            # Baum und »Heute fällig« bauen sich beim Öffnen selbst neu auf (_on_page_changed)
+            page = self.stack.currentIndex()
+            self._refresh_all_views(library=False, tree=page == 13, due=page == 11)
+            self.lib_hint.setText(
+                t(f"{title} gehört jetzt zu Weiß.", f"{title} now belongs to White.") if side == "white" else
+                t(f"{title} gehört jetzt zu Schwarz.", f"{title} now belongs to Black.") if side == "black" else
+                t(f"{title} gehört zu keiner Farbe und wird nicht geübt.",
+                  f"{title} belongs to no colour and is not practised."))
+            self.lib_hint.setText(self.lib_hint.text() + many)
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
 
     # Seiten der mitgelieferten Beispiele: Italienisch übt man als Weiß,
     # Caro-Kann und Damengambit-Abgelehnt als Schwarz.

@@ -344,12 +344,22 @@ genau diese Stellung, bis sie sitzt.
 
 ![Bibliothek](handbuch/11_bibliothek.png)
 
-Hier durchsuchst du dein Repertoire, gruppiert nach Seite und erstem Zug. Du kannst
-einzelne Eröffnungen einer **Seite zuordnen** (Weiß/Schwarz), nach Namen **suchen**
-und Notizen hinterlegen. Zum **Üben** wählst du eine Eröffnung und drückst
-**„▶ Im Repertoire-Baum öffnen"** (oder Doppelklick) — das bringt dich mit dieser
-Eröffnung in den **Repertoire-Baum**, den einen Ort fürs gezielte Üben. Selbst im
-Editor gebaute Bäume erscheinen als eigene Sektion.
+Hier durchsuchst du dein Repertoire, gruppiert nach Farbe und erstem Zug und darin nach
+ECO-Code sortiert. Oben wählst du **Alle**, **Weiß**, **Schwarz** oder **Ohne Zuordnung**.
+Das Suchfeld findet Namen, ECO-Codes und Zugfolgen der Hauptlinie (z. B. `B13`, `Panov` oder
+`3.e5 Bf5`).
+
+Rechts siehst du Brett und Zugfolge der gewählten Eröffnung:
+
+- **Im Repertoire-Baum öffnen** (oder Doppelklick) bringt dich zu dieser Variante im
+  **Repertoire-Baum**, dem einen Ort fürs gezielte Üben.
+- **Gehört zu** legt fest, mit welcher Farbe du die Eröffnung übst. Mit **Keinem** wird sie
+  nicht mehr geübt; das Programm fragt vorher nach. Dein Lernstand bleibt erhalten und ist
+  wieder da, sobald du Weiß oder Schwarz wählst.
+- **Notiz** ist dein eigener Merktext. Er wird von selbst gespeichert; in der Liste steht
+  dann 📝 vor dem Namen.
+
+Selbst im Editor gebaute Bäume erscheinen als eigene Sektion.
 
 ---
 

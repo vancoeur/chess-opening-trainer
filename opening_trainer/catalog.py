@@ -12,7 +12,9 @@ Reines Modul (kein Qt), testbar.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from opening_trainer.tree_session import tree_mainline_uci
 
@@ -72,6 +74,69 @@ def mainline_text(moves_uci, max_plies: int = 16, start_fen: str | None = None) 
         return " ".join(parts)
     text = " ".join(parts)
     return text + " …" if len(moves) > max_plies else text
+
+
+@lru_cache(maxsize=4096)
+def _san_sequence(moves_uci: tuple, start_fen: str | None) -> tuple:
+    """((Zugnummer, Weiß am Zug?, SAN klein ohne +/#), …) der ganzen Hauptlinie; bricht bei einem
+    unpassenden Zug ab. Zwischengespeichert, damit Tippen in der Suche flüssig bleibt."""
+    import chess
+    board = chess.Board(start_fen) if start_fen else chess.Board()
+    out: list = []
+    for u in moves_uci:
+        try:
+            mv = chess.Move.from_uci(u)
+            san = board.san(mv)
+        except (ValueError, AssertionError):
+            break
+        out.append((board.fullmove_number, board.turn == chess.WHITE, _norm_san(san)))
+        board.push(mv)
+    return tuple(out)
+
+
+def _norm_san(text: str) -> str:
+    s = text.strip().casefold().replace("+", "").replace("#", "").replace("!", "").replace("?", "")
+    return "o-o-o" if s in ("0-0-0", "o-o-o") else "o-o" if s in ("0-0", "o-o") else s
+
+
+def _parse_move_query(query: str) -> list:
+    """Suchtext → [(Zugnummer|None, Weiß?|None, SAN), …]. »1. e4«, »1.e4 e5«, »3...Bf5«, »3…Bf5«."""
+    text = (query or "").replace("…", "...")
+    text = re.sub(r"(\d+)\s*(\.\.\.|\.)\s*", r" \1\2 ", text)
+    items: list = []
+    number = None
+    for tok in text.split():
+        m = re.fullmatch(r"(\d+)(\.\.\.|\.)", tok)
+        if m:
+            number = (int(m.group(1)), m.group(2) == ".")
+            continue
+        san = _norm_san(tok)
+        if not san:
+            continue
+        items.append((number[0], number[1], san) if number else (None, None, san))
+        number = None
+    if number is not None:                       # Zugnummer ohne Zug → kein sinnvoller Zugtext
+        return []
+    return items
+
+
+def matches_moves(moves_uci, query: str, start_fen: str | None = None) -> bool:
+    """Stehen die Suchwörter als ZUSAMMENHÄNGENDE Zugfolge in der ganzen Hauptlinie?
+    Groß/klein, »+« und »#« egal; ganze Züge (kein Teilwort). Steht eine Zugnummer dabei,
+    muss sie (und die Farbe: »3.« Weiß, »3...« Schwarz) stimmen."""
+    wanted = _parse_move_query(query)
+    if not wanted:
+        return False
+    seq = _san_sequence(tuple(moves_uci or ()), start_fen)
+    n = len(wanted)
+    for i in range(len(seq) - n + 1):
+        for k, (num, white, san) in enumerate(wanted):
+            gnum, gwhite, gsan = seq[i + k]
+            if gsan != san or (num is not None and (gnum != num or gwhite != white)):
+                break
+        else:
+            return True
+    return False
 
 
 def line_labels(entries, base: int = 12, longest: int = 16) -> list:

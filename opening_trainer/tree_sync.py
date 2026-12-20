@@ -162,8 +162,8 @@ def sync_auto_trees(sources, sides, schedule, tree_store, position_schedule) -> 
                 # enthalten; die per-Kapitel-Zuordnung schlägt die Datei-Mehrheit,
                 # damit Minderheits-Kapitel nicht auf der falschen Seite landen.
                 chap_side = sides.side_of(source_name, tr.name) or sides.side_of(source_name, old_name)
-                if chap_side in _SIDE_COLOR:
-                    tr.side = chap_side
+                if chap_side in _SIDE_COLOR or chap_side == NONE:
+                    tr.side = chap_side            # ausdrücklich »keine« gilt (Karten bleiben unberührt)
                 tr.headers[AUTO] = "1"
                 tr.headers["_source"] = source_name
                 tree_store.add(tr)
