@@ -3426,13 +3426,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.home_pgn_warn.setVisible(False)
         outer.addWidget(self.home_pgn_warn)
 
-        self.home_start_btn = QtWidgets.QPushButton("")
-        self.home_start_btn.setObjectName("primary")
-        self.home_start_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self.home_start_btn.clicked.connect(lambda: self._start_due_session())
-        self.home_start_btn.setVisible(False)
-        outer.addWidget(self.home_start_btn)
-
         # --- mit Repertoire: die nächste Lücke (Aufbauen; Wiederholen liegt auf »Heute fällig«) ---
         self.home_gap = QtWidgets.QWidget()
         gl = QtWidgets.QHBoxLayout(self.home_gap)
@@ -3563,9 +3556,6 @@ class MainWindow(QtWidgets.QMainWindow):
         recall_items = self._pending_recall_items(skip=due_items)
         due_total = len(due_items) + len(recall_items)
         self._set_due_badge(due_total)
-        self.home_start_btn.setText(t("Heute üben — ", "Train today — ")
-                                    + n_(due_total, "Stellung", "Stellungen", "position", "positions"))
-        self.home_start_btn.setVisible(bool(due_total))
         self.home_empty.setVisible(not has_rep)
         self.home_gap.setVisible(has_rep)
         if has_rep:

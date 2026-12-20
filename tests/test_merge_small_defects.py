@@ -88,20 +88,16 @@ def test_return_without_a_focused_button_starts_the_whole_round(make_win, monkey
     assert win.stack.currentIndex() == 10
 
 
-def test_home_button_starts_the_round(make_win):
-    win = make_win(TWO, "en")
+@pytest.mark.parametrize("lang, text", [("de", "Heute üben"), ("en", "Train today")])
+def test_home_page_has_no_wide_train_today_button(make_win, lang, text):
+    """Achim 2026-12-20: kein breiter Startknopf auf der Startseite."""
+    win = make_win(TWO, lang)
     win._open_home()
     win._refresh_home()
-    win.home_start_btn.click()
-    assert win.stack.currentIndex() == 10
-    assert win._due_session and win._due_kind == "due" and win._line_mode
-
-
-@pytest.mark.parametrize("lang, text", [("de", "Heute üben — 1 Stellung"), ("en", "Train today — 1 position")])
-def test_home_button_singular(make_win, lang, text):
-    win = make_win(ONE, lang)
-    win._refresh_home()
-    assert win.home_start_btn.text() == text
+    home = win.stack.widget(12)
+    buttons = home.findChildren(QtWidgets.QPushButton)
+    assert not [b for b in buttons if b.text().startswith(text)]
+    assert win._nav_badge.text() not in ("", "0")
 
 
 @pytest.mark.parametrize("lang, word", [("de", "startet"), ("en", "starts")])
