@@ -3,6 +3,17 @@
 Persönlicher Schach-Eröffnungstrainer (macOS). Achim ist Nutzer/Auftraggeber,
 kein Programmierer — er denkt in Schach- und Bedien-Begriffen, nicht in Code.
 
+## Agentische Entwicklungsordnung
+Bei jeder Entwicklungs-/Prüfaufgabe gilt ergänzend
+`.claude/ot-agentenhandbuch.md`. Lies beim ersten Bedarf die Kurzordnung,
+Aufrufmatrix und die relevanten Rollen-/Prüfregeln. Du koordinierst als
+Hauptagent die Spezialagenten, vergibst abgegrenzte Aufträge und entscheidest
+nach überprüfbaren Belegen. Nutze nur notwendige Agenten; höchstens zwei
+gleichzeitig und nur einen Schreibenden. Schütze Nutzerdaten; beachte Freigaben,
+unabhängige Prüfungen und Abnahmetore. Bei Konflikten oder fehlenden Nachweisen
+stoppen und melden. Keine automatische Veröffentlichung oder Installation.
+Prüfe, welche Agenten-/Hook-Version tatsächlich installiert ist.
+
 ## Stack
 - **Python 3** · **PySide6** (Qt) · **python-chess** · **Stockfish** (im App-Bundle).
 - Reine Fachlogik in `opening_trainer/`, Qt-Oberfläche in `qt_app/` (Hauptdatei:
